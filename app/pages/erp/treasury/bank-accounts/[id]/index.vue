@@ -13,6 +13,8 @@ import RegisterBankMovementModal from '~/modulos/erp/bank-accounts/components/Re
 import BankChargeRulesPanel from '~/modulos/erp/bank-accounts/components/BankChargeRulesPanel.vue'
 import { exportBankMovementsWorkbook } from '~/modulos/erp/bank-accounts/movement-spreadsheet'
 import { partitionCancelledTreasuryMovements } from '~/utils/treasuryMovementVisibility'
+import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { useCompanyRole } from '~/composables/useCompanyRole'
 
 import LogisticaTable from '~/components/Tablas/LogisticaTable.vue'
 import IntercompanyTreasuryShareButton from '~/components/erp/IntercompanyTreasuryShareButton.vue'
@@ -21,7 +23,9 @@ const route = useRoute()
 const router = useRouter()
 const accountId = route.params.id as string
 
-const { current: account, movements, bankAccounts, init, createTransfer, fetchOne, fetchMovements, fetchMovementDetails, loading } = useBankAccounts()
+const { current: account, movements, bankAccounts, init, createTransfer, fetchOne, fetchMovements, fetchMovementDetails, cancelMovement, loading } = useBankAccounts()
+const { hasPermission } = useRoles()
+const { isOwnerOrAdmin } = useCompanyRole()
 
 const movementModalOpen = ref(false)
 const transferModalOpen = ref(false)
@@ -29,6 +33,12 @@ const transferring = ref(false)
 const movementDetailsOpen = ref(false)
 const movementDetailsLoading = ref(false)
 const selectedMovementDetails = ref<BankAccountMovementDetails | null>(null)
+const confirmingMovementRemoval = ref(false)
+const removingMovement = ref(false)
+const canRemoveSelectedMovement = computed(() => Boolean(
+  selectedMovementDetails.value?.can_cancel_manually
+  && (isOwnerOrAdmin.value || hasPermission('bank_movements.cancel'))
+))
 const exportingMovements = ref(false)
 const toast = useToast()
 const transferDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
@@ -132,6 +142,7 @@ const columns: TableColumn<BankAccountMovement>[] = [
 ]
 
 async function openMovementDetails(movement: BankAccountMovement) {
+  confirmingMovementRemoval.value = false
   movementDetailsOpen.value = true
   movementDetailsLoading.value = true
   selectedMovementDetails.value = null
@@ -142,6 +153,29 @@ async function openMovementDetails(movement: BankAccountMovement) {
     toast.add({ title: 'No se pudo cargar el movimiento', description: error?.data?.message || error?.message, color: 'error' })
   } finally {
     movementDetailsLoading.value = false
+  }
+}
+
+async function removeSelectedMovement() {
+  const movement = selectedMovementDetails.value
+  if (!movement || !canRemoveSelectedMovement.value || !confirmingMovementRemoval.value || removingMovement.value) return
+
+  removingMovement.value = true
+  try {
+    const { refreshed } = await cancelMovement(accountId, movement.id)
+    movementDetailsOpen.value = false
+    confirmingMovementRemoval.value = false
+    toast.add({
+      title: 'Movimiento eliminado',
+      description: refreshed
+        ? 'Se recalcularon el saldo de la cuenta y los saldos del historial.'
+        : 'El saldo fue recalculado. Recargá la página para actualizar la vista.',
+      color: refreshed ? 'success' : 'warning'
+    })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo eliminar el movimiento', description: error?.data?.message || error?.message, color: 'error' })
+  } finally {
+    removingMovement.value = false
   }
 }
 
@@ -381,7 +415,7 @@ async function exportMovements() {
       </div>
     </UPageCard>
 
-    <UModal v-model:open="movementDetailsOpen" title="Detalle del movimiento" :ui="{ content: 'sm:max-w-3xl' }">
+    <UModal v-model:open="movementDetailsOpen" title="Detalle del movimiento" :dismissible="!removingMovement" :close="!removingMovement" :ui="{ content: 'sm:max-w-3xl' }">
       <template #body>
         <div v-if="movementDetailsLoading" class="flex min-h-40 items-center justify-center gap-3 text-sm text-muted">
           <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin" /> Cargando información relacionada…
@@ -396,6 +430,15 @@ async function exportMovements() {
             <div><p class="text-xs text-muted">Saldo después</p><p class="font-medium">{{ formatCurrency(selectedMovementDetails.balance_after, selectedMovementDetails.currency_code) }}</p></div>
             <p v-if="selectedMovementDetails.description" class="text-sm text-muted sm:col-span-3">{{ selectedMovementDetails.description }}</p>
           </section>
+
+          <UAlert
+            v-if="confirmingMovementRemoval && canRemoveSelectedMovement"
+            title="¿Eliminar este movimiento?"
+            description="Se quitará del historial y se recalcularán el saldo de la cuenta y los saldos de los movimientos posteriores."
+            icon="i-lucide-triangle-alert"
+            color="warning"
+            variant="subtle"
+          />
 
           <section v-if="selectedMovementDetails.payment" class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -494,6 +537,22 @@ async function exportMovements() {
           </section>
         </div>
         <div v-else class="py-8 text-center text-sm text-muted">No hay información adicional para este movimiento.</div>
+      </template>
+      <template v-if="canRemoveSelectedMovement" #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <template v-if="confirmingMovementRemoval">
+            <UButton label="Volver" variant="ghost" :disabled="removingMovement" @click="confirmingMovementRemoval = false" />
+            <UButton label="Confirmar eliminación" color="error" :loading="removingMovement" @click="removeSelectedMovement" />
+          </template>
+          <UButton
+            v-else
+            label="Eliminar movimiento"
+            icon="i-lucide-trash-2"
+            color="error"
+            variant="outline"
+            @click="confirmingMovementRemoval = true"
+          />
+        </div>
       </template>
     </UModal>
 

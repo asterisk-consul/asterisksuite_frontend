@@ -61,6 +61,8 @@ const releaseLinkModalOpen = ref(false)
 const releasingLinkCheck = ref<Check | null>(null)
 const releasingLink = ref(false)
 const showOnlyInactivePaymentLinks = ref(false)
+const hideConfirmedInPortfolio = ref(true)
+const hideConfirmedInReview = ref(false)
 const checkFilterValues = ref<Record<string, string>>({})
 
 // Deposit modal state
@@ -204,14 +206,26 @@ const alertFilteredChecks = computed(() => {
   )
   return checks.value.filter(check => matchingIds.has(check.id))
 })
+// Los avisos y la revisión de vínculos también tienen acciones sobre cheques confirmados.
+const isReviewingChecks = computed(() => Boolean(activeAlertFilter.value || showOnlyInactivePaymentLinks.value))
+const hideConfirmed = computed({
+  get: () => isReviewingChecks.value ? hideConfirmedInReview.value : hideConfirmedInPortfolio.value,
+  set: (hide: boolean) => {
+    const preference = isReviewingChecks.value ? hideConfirmedInReview : hideConfirmedInPortfolio
+    preference.value = hide
+  }
+})
+const visibleAlertChecks = computed(() => hideConfirmed.value
+  ? alertFilteredChecks.value.filter(check => check.status !== 'CONFIRMED')
+  : alertFilteredChecks.value)
 const inactivePaymentLinkChecks = computed(() => checks.value.filter(hasInactivePaymentLink))
 const textFilteredChecks = computed(() => {
   const activeFilters = Object.entries(checkFilterValues.value)
     .map(([id, value]) => [id, value.trim().toLocaleLowerCase('es-AR')] as const)
     .filter(([, value]) => value.length > 0)
-  if (!activeFilters.length) return alertFilteredChecks.value
+  if (!activeFilters.length) return visibleAlertChecks.value
 
-  return alertFilteredChecks.value.filter((check) => {
+  return visibleAlertChecks.value.filter((check) => {
     const payments = [
       ...(check.payment ? [check.payment] : []),
       ...(check.payment_allocations ?? []).flatMap(allocation => allocation.payment ? [allocation.payment] : [])
@@ -706,13 +720,16 @@ const sortFields: SortField[] = [
         />
       </div>
 
-      <div v-if="activeAlertFilter" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-default bg-elevated/40 px-3 py-2">
-        <span class="flex items-center gap-2 text-sm text-muted">
-          <UIcon name="i-lucide-filter" class="size-4" />
-          Mostrando {{ activeAlertFilter === 'third-party' ? 'cheques de terceros por resolver' : activeAlertFilter === 'own' ? 'débitos propios por registrar' : `cheques ${activeCheckOwnership === 'own' ? 'propios a pagar' : activeCheckOwnership === 'third-party' ? 'de terceros a cobrar' : 'próximos a vencer'} en ${upcomingAlertDays} día(s)` }}
-          <span class="font-medium text-highlighted">({{ alertFilteredChecks.length }})</span>
-        </span>
-        <UButton label="Ver todos" icon="i-lucide-x" size="xs" variant="ghost" @click="clearAlertFilter" />
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div v-if="activeAlertFilter" class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="flex items-center gap-2 text-sm text-muted">
+            <UIcon name="i-lucide-filter" class="size-4 shrink-0" />
+            Mostrando {{ activeAlertFilter === 'third-party' ? 'cheques de terceros por resolver' : activeAlertFilter === 'own' ? 'débitos propios por registrar' : `cheques ${activeCheckOwnership === 'own' ? 'propios a pagar' : activeCheckOwnership === 'third-party' ? 'de terceros a cobrar' : 'próximos a vencer'} en ${upcomingAlertDays} día(s)` }}
+            <span class="font-medium text-highlighted">({{ visibleAlertChecks.length }})</span>
+          </span>
+          <UButton label="Quitar filtro" icon="i-lucide-x" size="xs" variant="ghost" @click="clearAlertFilter" />
+        </div>
+        <USwitch v-model="hideConfirmed" class="ms-auto" label="Ocultar confirmados" />
       </div>
 
       <AsteriskTable

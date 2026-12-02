@@ -1,21 +1,25 @@
 <script setup lang="ts">
-definePageMeta({ middleware: ['auth'] })
+definePageMeta({ middleware: ['auth', 'party-directory-access'] })
 
 import type { SortingState } from '@tanstack/vue-table'
 import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vue'
 import { storeToRefs } from 'pinia'
-import LogisticaTable from '~/components/Tablas/LogisticaTable.vue'
+import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import ExcelImportDialog from '~/components/documents/ExcelImportDialog.vue'
 import { stakeholdersColumns } from './columns'
 import { useBusinessPartiesStore } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.store'
 import { usePartiesImportExport } from '~/modulos/logistica/master-data/bussiness-parties/composable/usePartiesImportExport'
 import { useTableDelete } from '~/composables/table/useTableDelete'
+import { useSupplierAccess } from '~/modulos/access-control/composables/useSupplierAccess'
+import { usePartyDirectoryAccess } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
 
 const router = useRouter()
 const store = useBusinessPartiesStore()
 const { items: parties, loading } = storeToRefs(store)
 const { importOpen, allowImport, dataActions } = usePartiesImportExport()
 const { deleteMany } = useTableDelete('business_parties')
+const { canReadSuppliers } = useSupplierAccess()
+const { canCreateParty, canEditParty } = usePartyDirectoryAccess()
 
 const sorting = ref<SortingState>([])
 
@@ -29,7 +33,8 @@ function onSortFieldSelect(columnId: string) {
   sorting.value = [{ id: columnId, desc: current?.id === columnId ? !current.desc : false }]
 }
 
-const columns = stakeholdersColumns({ onEdit: openEdit, onSortFieldSelect })
+const editAction = computed(() => canEditParty.value ? openEdit : undefined)
+const columns = computed(() => stakeholdersColumns({ onEdit: editAction.value, onSortFieldSelect, includeSuppliers: canReadSuppliers.value }))
 
 async function handleBulkDelete(rows: any[]) {
   await deleteMany(rows.map(row => row.id))
@@ -85,17 +90,23 @@ const importColumns = [
             <UButton color="neutral" variant="outline" icon="i-lucide-chevron-down" />
           </UDropdownMenu>
         </UFieldGroup>
-        <UButton data-global-create-shortcut class="group/create" label="Nueva parte interesada" icon="i-heroicons-plus" color="primary" variant="solid" aria-keyshortcuts="Alt+N" title="Nueva parte interesada (Alt + N)" @click="() => { void (openCreate()) }">
-          <template #trailing><KeyboardShortcutHint :keys="['Alt', 'N']" size="2xs" reveal-on-hover /></template>
-        </UButton>
+        <ShortcutButton
+          v-if="canCreateParty"
+          data-global-create-shortcut
+          label="Nueva parte interesada"
+          icon="i-heroicons-plus"
+          color="primary"
+          :shortcut-keys="['Alt', 'N']"
+          @click="openCreate"
+        />
       </template>
     </AppPageHeader>
 
-    <LogisticaTable
+    <AsteriskTable
       :loading="loading"
       :data="parties"
       :columns="columns"
-      :on-row-click="openEdit"
+      :on-row-click="editAction"
       :filter-fields="filterFields"
       :sort-fields="sortFields"
       v-model:sorting="sorting"

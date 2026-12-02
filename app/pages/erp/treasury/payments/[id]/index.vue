@@ -615,6 +615,7 @@ const confirmRemoveApplication = async () => {
 
 <template>
   <UPage class="flex w-full min-w-0 flex-col gap-4">
+    <UAlert v-if="currentPayment?.creditor_loan_payment" color="info" variant="soft" title="Movimiento de financiación" :description="`${currentPayment.creditor_loan_payment.loan.party.name} · ${currentPayment.creditor_loan_payment.loan.name}. Su aplicación se administra desde Acreedores.`" :actions="[{ label: 'Ver préstamo', to: `/erp/treasury/creditors/${currentPayment.creditor_loan_payment.loan_id}`, variant: 'link' }]" />
     <AppPageHeader
       :title="isDraft ? (isAdvance ? 'Editar anticipo' : 'Editar pago / cobro') : (isAdvance ? 'Detalle del anticipo' : 'Detalle de pago / cobro')"
       :description="isDraft ? (isAdvance ? 'Anticipo a proveedor o cliente' : 'Modificar pago o cobro en borrador') : 'Solo se pueden editar operaciones en borrador. Esta operación ya no admite cambios.'"

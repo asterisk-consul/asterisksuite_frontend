@@ -74,6 +74,7 @@ export interface BankAccountMovement {
 }
 
 export interface BankAccountMovementDetails extends BankAccountMovement {
+  can_cancel_manually?: boolean
   accounting_entry?: BankMovementAccountingEntry | null
   linked_check?: BankMovementCheckDetails | null
   charge?: {

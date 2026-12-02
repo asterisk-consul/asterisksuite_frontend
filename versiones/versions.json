@@ -1,5 +1,42 @@
 [
  {
+  "version": "0.186.0-alpha",
+  "date": "2026-12-02",
+  "stage": "alpha",
+  "notes": "Comisiones de venta muestra arriba los totales de ventas y cobros por moneda según los filtros aplicados. Permite agrupar y filtrar vendedores por Sillas hoteleras, Dismo y Mercado Libre; empresa y grupo se ven como etiquetas, y los filtros ofrecen opciones del reporte. La explicación de agrupación se consulta desde un ícono de ayuda.",
+  "changes": [
+   { "type": "feat", "scope": "reports", "title": "Mostrar totales de ventas y cobros por moneda sobre los resultados filtrados" },
+   { "type": "feat", "scope": "reports", "title": "Agrupar vendedores en Sillas hoteleras, Dismo y Mercado Libre y permitir filtrar por grupo" },
+   { "type": "feat", "scope": "reports", "title": "Ofrecer opciones presentes en el reporte en los filtros de la tabla e incluir el grupo en Excel y CSV" },
+   { "type": "style", "scope": "reports", "title": "Mostrar empresa y grupo como etiquetas y consultar las reglas de agrupación desde el ícono de ayuda" },
+   { "type": "docs", "scope": "reports", "title": "Documentar los totales, grupos y filtros de Comisiones de venta" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mostrar totales y grupos de vendedores en Comisiones de venta"
+ },
+ {
+  "version": "0.185.0-alpha",
+  "date": "2026-12-02",
+  "stage": "alpha",
+  "notes": "Se incorporan Acreedores y préstamos, Flujo de caja y el reporte multiempresa Comisiones de venta. Inversiones se habilita por empresa; además se separan los permisos de clientes y proveedores y se ajustan bancos, cheques, tareas, notificaciones y fechas de pagos y cobros.",
+  "changes": [
+   { "type": "feat", "scope": "creditors", "title": "Simular y registrar préstamos, ajustar intereses y aplicar devoluciones por cuota" },
+   { "type": "feat", "scope": "cash-flow", "title": "Consultar vencimientos y proyectar saldos de caja y bancos por moneda" },
+   { "type": "feat", "scope": "reports", "title": "Consultar y exportar Comisiones de venta multiempresa con filtros en la tabla y detalle de cobros" },
+   { "type": "feat", "scope": "financial-investments", "title": "Habilitar Inversiones por empresa y anular constituciones sin movimientos posteriores" },
+   { "type": "compat", "scope": "financial-investments", "title": "Conservar la consulta de inversiones antiguas de tipo Otra y limitar las nuevas a plazos fijos y fondos" },
+   { "type": "feat", "scope": "access-control", "title": "Separar permisos de clientes y proveedores en catálogos, formularios e importaciones" },
+   { "type": "fix", "scope": "bank-accounts", "title": "Eliminar movimientos bancarios manuales y recalcular el saldo de la cuenta" },
+   { "type": "fix", "scope": "payments", "title": "Conservar la fecha elegida al completar pagos y cobros y editar borradores" },
+   { "type": "feat", "scope": "tasks", "title": "Consultar el historial de tareas y registrar tiempo restante opcional" },
+   { "type": "feat", "scope": "notifications", "title": "Marcar todas las notificaciones personales como leídas sin ocultarlas" },
+   { "type": "fix", "scope": "checks", "title": "Ocultar cheques confirmados por defecto y conservar los filtros de avisos" },
+   { "type": "docs", "scope": "erp", "title": "Documentar tesorería, reportes, permisos comerciales, tareas y notificaciones" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ampliar tesorería con acreedores y flujo de caja, y sumar comisiones de venta"
+ },
+ {
   "version": "0.184.3-alpha",
   "date": "2026-11-28",
   "stage": "alpha",

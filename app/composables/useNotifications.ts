@@ -8,9 +8,10 @@ export const useNotifications = () => {
   const companyAlertCount = useState('user-notifications:company-alert-count', () => 0)
   const dismissedAlertKeys = useState<string[]>('user-notifications:dismissed-alert-keys', () => [])
   const loading = useState('user-notifications:loading', () => false)
+  const updatingUnread = useState('user-notifications:updating-unread', () => false)
 
   async function refresh(take = 30) {
-    if (loading.value) return
+    if (loading.value || updatingUnread.value) return
     loading.value = true
     try {
       const result = await service.findFeed(take)
@@ -50,13 +51,31 @@ export const useNotifications = () => {
     if (!dismissedAlertKeys.value.includes(key)) dismissedAlertKeys.value.push(key)
   }
 
-  async function markAllRead() {
-    if (!unreadCount.value) return
-    const result = await service.markAllRead()
-    const unreadIds = new Set(items.value.filter(item => !item.read_at).map(item => item.id))
-    items.value = items.value.filter(item => !unreadIds.has(item.id))
-    unreadCount.value = 0
-    totalCount.value = Math.max(0, totalCount.value - (result.updated ?? unreadIds.size))
+  async function updateUnread(action: () => Promise<void>) {
+    if (!unreadCount.value || loading.value || updatingUnread.value) return
+    updatingUnread.value = true
+    try {
+      await action()
+      unreadCount.value = 0
+    } finally {
+      updatingUnread.value = false
+    }
+    await refresh()
+  }
+
+  function markAllRead() {
+    return updateUnread(async () => {
+      const { read_at } = await service.markAllRead()
+      items.value = items.value.map(item => item.read_at ? item : { ...item, read_at })
+    })
+  }
+
+  function dismissAllUnread() {
+    return updateUnread(async () => {
+      const { updated } = await service.dismissAllUnread()
+      items.value = items.value.filter(item => item.read_at)
+      totalCount.value = Math.max(0, totalCount.value - updated)
+    })
   }
 
   async function remove(id: string) {
@@ -76,6 +95,6 @@ export const useNotifications = () => {
   return {
     items, unreadCount, totalCount, companyAlertCount, dismissedAlertKeys, loading,
     refresh, dismissNotification, refreshDismissals, isAlertDismissed, dismissAlert,
-    markAllRead, remove, setCompanyAlertCount
+    markAllRead, dismissAllUnread, remove, setCompanyAlertCount
   }
 }

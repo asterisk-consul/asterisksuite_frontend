@@ -33,6 +33,7 @@ const MODULE_META: Record<string, { label: string; icon: string; order: number; 
       sales: 'Ventas · Todos los tipos',
       'sales.quotes': 'Ventas · Presupuestos',
       'sales.orders': 'Ventas · Órdenes de venta',
+      'sales.customers': 'Ventas · Clientes',
       'sales.invoices': 'Ventas · Facturas',
       'sales.delivery_notes': 'Ventas · Remitos',
       'sales.credit_notes': 'Ventas · Notas de crédito',
@@ -46,6 +47,7 @@ const MODULE_META: Record<string, { label: string; icon: string; order: number; 
       'purchases.credit_notes': 'Compras · Notas de crédito',
       'purchases.debit_notes': 'Compras · Notas de débito',
       'purchases.opening_balances': 'Compras · Saldos iniciales',
+      'purchases.suppliers': 'Compras · Proveedores',
       'purchases.documents': 'Compras · Importación y exportación',
       'purchases.reports': 'Compras · Exportación de reportes',
       document_types: 'Configuración · Tipos de documento',
@@ -107,7 +109,7 @@ const MODULE_META: Record<string, { label: string; icon: string; order: number; 
   },
   treasury: {
     label: 'Tesorería', icon: 'i-lucide-wallet', order: 40,
-    modules: ['treasury', 'cash_boxes', 'cash_box_movements', 'cash_box_renditions', 'cash_box_transfers', 'bank_accounts', 'bank_concepts', 'bank_movements', 'bank_expenses', 'financial_investments', 'payments', 'currency_rates', 'checks', 'credit_cards', 'card_collections', 'card_settlements', 'card_settings', 'card_reports'],
+    modules: ['treasury', 'creditors', 'cash_boxes', 'cash_box_movements', 'cash_box_renditions', 'cash_box_transfers', 'bank_accounts', 'bank_concepts', 'bank_movements', 'bank_expenses', 'financial_investments', 'payments', 'currency_rates', 'checks', 'credit_cards', 'card_collections', 'card_settlements', 'card_settings', 'card_reports'],
     subgroups: {
       payments: 'Pagos',
       'treasury.payments': 'Pagos · Importación y exportación',
@@ -121,6 +123,7 @@ const MODULE_META: Record<string, { label: string; icon: string; order: number; 
       bank_movements: 'Movimientos bancarios',
       bank_expenses: 'Gastos bancarios',
       financial_investments: 'Inversiones financieras',
+      creditors: 'Acreedores y préstamos',
       treasury: 'General',
       currency_rates: 'Tipos de Cambio',
       checks: 'Cheques',

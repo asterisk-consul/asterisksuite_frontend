@@ -14,6 +14,7 @@ import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-mod
 import { useTaskTimerStore } from '~/modulos/erp/tasks/task-timer.store'
 import { usePhotosService } from '~/modulos/logistica/media/photos/photos.service'
 import TaskDescriptionEditor from '~/components/erp/tasks/TaskDescriptionEditor.vue'
+import TaskHistoryPanel from '~/components/erp/tasks/TaskHistoryPanel.vue'
 
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Tareas | AsteriskSuite' })
@@ -40,6 +41,11 @@ const members = ref<TaskMember[]>([])
 const labels = ref<TaskLabel[]>([])
 const categories = ref<TaskCategory[]>([])
 const comments = ref<TaskComment[]>([])
+const taskActivityTab = ref('comments')
+const taskActivityTabs = [
+  { label: 'Comentarios', value: 'comments', slot: 'comments', icon: 'i-lucide-message-square-text' },
+  { label: 'Historial', value: 'history', slot: 'history', icon: 'i-lucide-history' },
+]
 const workLogs = ref<TaskWorkLog[]>([])
 const totalWorkMinutes = ref(0)
 const directWorkMinutes = ref(0)
@@ -849,7 +855,7 @@ async function addWorkLog() {
   const taskId = selectedTask.value?.id
   const minutes = parsedWorkLogMinutes.value
   const remainingMinutes = parsedWorkLogRemainingMinutes.value
-  if (!taskId || minutes == null || minutes < 1 || (workLogRemaining.value.trim() && remainingMinutes == null) || !canEditTask.value) return
+  if (!taskId || addingWorkLog.value || minutes == null || minutes < 1 || remainingMinutes === null || !canEditTask.value) return
   addingWorkLog.value = true
   try {
     await service.addWorkLog(taskId, { minutes, ...(remainingMinutes !== undefined ? { remaining_minutes: remainingMinutes } : {}), description: workLogDescription.value.trim() || undefined })
@@ -867,7 +873,7 @@ async function submitRequiredWorkLog() {
   const action = pendingWorkLogAction.value
   const minutes = parsedRequiredWorkLogMinutes.value
   const remainingMinutes = parsedRequiredWorkLogRemainingMinutes.value
-  if (submittingRequiredWorkLog.value || !action || minutes == null || minutes < 1 || (requiredWorkLogRemaining.value.trim() && remainingMinutes == null)) return
+  if (submittingRequiredWorkLog.value || !action || minutes == null || minutes < 1 || remainingMinutes === null) return
   submittingRequiredWorkLog.value = true
   const workLog: TaskWorkLogInput = { minutes, ...(remainingMinutes !== undefined ? { remaining_minutes: remainingMinutes } : {}), description: requiredWorkLogDescription.value.trim() || undefined }
   try {
@@ -1660,6 +1666,7 @@ async function toggleColumnPreference(column: TaskColumn, key: 'is_pinned' | 'is
 
 function openNewTask(column: TaskColumn) {
   selectedTask.value = null
+  taskActivityTab.value = 'comments'
   comments.value = []
   workLogs.value = []
   totalWorkMinutes.value = 0
@@ -1696,6 +1703,7 @@ function openNewTask(column: TaskColumn) {
 
 function openEditTask(task: TaskRecord, columnId: string) {
   selectedTask.value = task
+  taskActivityTab.value = 'comments'
   comments.value = []
   workLogs.value = []
   totalWorkMinutes.value = 0
@@ -2710,7 +2718,7 @@ onBeforeUnmount(() => {
       <div class="flex flex-col gap-4">
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Tiempo empleado" required><UInput v-model="requiredWorkLogMinutes" placeholder="2w 4d 6h 45m" class="w-full" /></UFormField>
-          <UFormField label="Tiempo restante (opcional)" description="Si lo dejás vacío, conserva la estimación actual."><UInput v-model="requiredWorkLogRemaining" placeholder="Ej.: 3d 2h" class="w-full" /></UFormField>
+          <UFormField label="Tiempo restante (opcional)" description="Si lo dejás vacío, conserva la estimación actual." :error="parsedRequiredWorkLogRemainingMinutes === null ? 'Ingresá una duración válida o dejá este campo vacío.' : undefined"><UInput v-model="requiredWorkLogRemaining" placeholder="Ej.: 3d 2h" class="w-full" /></UFormField>
         </div>
         <p class="text-sm text-muted">Formato: <span class="font-mono">2w 4d 6h 45m</span> · 1w = 5 días laborables, 1d = 8h, h = horas, m = minutos.</p>
         <UFormField label="Detalle (opcional)"><UTextarea v-model="requiredWorkLogDescription" maxlength="500" :rows="2" placeholder="¿En qué se trabajó?" class="w-full" /></UFormField>
@@ -3025,12 +3033,12 @@ onBeforeUnmount(() => {
                   </div>
                   <div class="grid gap-3 sm:grid-cols-2">
                     <UFormField label="Tiempo empleado" required><UInput v-model="workLogMinutes" placeholder="Ej.: 2w 4d 6h 45m" class="w-full" /></UFormField>
-                    <UFormField label="Tiempo restante (opcional)" description="Vacío conserva la estimación actual."><UInput v-model="workLogRemaining" placeholder="Ej.: 3d 2h" class="w-full" /></UFormField>
+                    <UFormField label="Tiempo restante (opcional)" description="Vacío conserva la estimación actual." :error="parsedWorkLogRemainingMinutes === null ? 'Ingresá una duración válida o dejá este campo vacío.' : undefined"><UInput v-model="workLogRemaining" placeholder="Ej.: 3d 2h" class="w-full" /></UFormField>
                   </div>
                   <p class="rounded-md bg-elevated/50 px-3 py-2 text-xs text-muted">Formato: <span class="font-mono text-highlighted">2w 4d 6h 45m</span> · 1w = 5 días laborables, 1d = 8h, h = horas, m = minutos.</p>
                   <div class="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <UFormField label="Detalle (opcional)" class="min-w-0"><UInput v-model="workLogDescription" maxlength="500" placeholder="Análisis, reunión, desarrollo…" class="w-full" /></UFormField>
-                    <UButton type="submit" label="Registrar tiempo" icon="i-lucide-plus" :loading="addingWorkLog" :disabled="parsedWorkLogMinutes == null || parsedWorkLogMinutes < 1 || (workLogRemaining.trim() && parsedWorkLogRemainingMinutes == null)" />
+                    <UButton type="submit" label="Registrar tiempo" icon="i-lucide-plus" :loading="addingWorkLog" :disabled="parsedWorkLogMinutes == null || parsedWorkLogMinutes < 1 || parsedWorkLogRemainingMinutes === null" />
                   </div>
                 </form>
                 <div v-if="workLogs.length" class="divide-y divide-default rounded-lg border border-default px-3">
@@ -3169,22 +3177,32 @@ onBeforeUnmount(() => {
         </div>
 
         <section class="flex min-h-72 min-w-0 flex-col gap-3 border-t border-default pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-          <div class="flex items-center gap-2 font-semibold"><UIcon name="i-lucide-message-square-text" class="size-4" />Comentarios y actividad</div>
-          <UTextarea v-if="selectedTask && hasTaskPermission('tasks.comment')" v-model="commentDraft" :rows="3" maxlength="5000" placeholder="Escribí un comentario…" />
-          <div v-if="selectedTask && hasTaskPermission('tasks.comment')" class="flex justify-end"><UButton label="Publicar comentario" icon="i-lucide-send" size="sm" :loading="commentSaving" :disabled="!commentDraft.trim()" @click="addComment" /></div>
-          <p v-else-if="!selectedTask" class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Guardá la tarea para iniciar la conversación.</p>
-          <p v-else class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Tu rol permite consultar esta tarea, pero no agregar comentarios.</p>
-          <div class="space-y-3 rounded-lg border border-default p-3">
-            <div v-if="commentsLoading" class="flex items-center gap-2 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Cargando comentarios…</div>
-            <p v-else-if="selectedTask && !comments.length" class="py-6 text-center text-sm text-muted">Todavía no hay comentarios.</p>
-            <article v-for="comment in comments" :key="comment.id" class="flex gap-2.5">
-              <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{{ comment.author?.name?.slice(0, 1) ?? 'U' }}</div>
-              <div class="min-w-0 flex-1 rounded-lg bg-elevated/50 p-2.5">
-                <div class="mb-1 flex flex-wrap items-baseline justify-between gap-2"><span class="text-sm font-medium">{{ comment.author?.name ?? 'Usuario' }}</span><time class="text-xs text-muted">{{ formatCommentDate(comment.created_at) }}</time></div>
-                <p class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>
+          <UTabs v-model="taskActivityTab" :items="selectedTask ? taskActivityTabs : taskActivityTabs.slice(0, 1)" variant="link" class="w-full min-w-0">
+            <template #comments>
+              <div class="flex min-w-0 flex-col gap-3 pt-3">
+                <template v-if="selectedTask && hasTaskPermission('tasks.comment')">
+                  <UTextarea v-model="commentDraft" :rows="3" maxlength="5000" placeholder="Escribí un comentario…" />
+                  <div class="flex justify-end"><UButton label="Publicar comentario" icon="i-lucide-send" size="sm" :loading="commentSaving" :disabled="!commentDraft.trim()" @click="addComment" /></div>
+                </template>
+                <p v-else-if="!selectedTask" class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Guardá la tarea para iniciar la conversación.</p>
+                <p v-else class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Tu rol permite consultar esta tarea, pero no agregar comentarios.</p>
+                <div v-if="selectedTask" class="space-y-3 rounded-lg border border-default p-3">
+                  <div v-if="commentsLoading" class="flex items-center gap-2 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Cargando comentarios…</div>
+                  <p v-else-if="!comments.length" class="py-6 text-center text-sm text-muted">Todavía no hay comentarios.</p>
+                  <article v-for="comment in comments" :key="comment.id" class="flex gap-2.5">
+                    <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{{ comment.author?.name?.slice(0, 1) ?? 'U' }}</div>
+                    <div class="min-w-0 flex-1 rounded-lg bg-elevated/50 p-2.5">
+                      <div class="mb-1 flex flex-wrap items-baseline justify-between gap-2"><span class="text-sm font-medium">{{ comment.author?.name ?? 'Usuario' }}</span><time :datetime="comment.created_at" class="text-xs text-muted">{{ formatCommentDate(comment.created_at) }}</time></div>
+                      <p class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>
+                    </div>
+                  </article>
+                </div>
               </div>
-            </article>
-          </div>
+            </template>
+            <template #history>
+              <TaskHistoryPanel v-if="showTaskModal && selectedTask && taskActivityTab === 'history'" :task-id="selectedTask.id" />
+            </template>
+          </UTabs>
         </section>
       </div>
     </template>

@@ -754,8 +754,13 @@ watch(
       && pendingDocumentsChanged
       && dirtySections.value.length === 0
     if (!val) {
-      Object.assign(form, { ...defaultForm })
-      selectedDocs.value.clear()
+      // En alta el modelo puede seguir ausente mientras llegan los catálogos.
+      // Reiniciar solo si el padre quitó un modelo anterior, no por esas cargas:
+      // de lo contrario se pierde la fecha y el anticipo vuelve a los valores iniciales.
+      if (val !== oldValues?.[0]) {
+        Object.assign(form, { ...defaultForm })
+        selectedDocs.value.clear()
+      }
       if (props.saveOnlyWhenDirty && shouldResetSnapshot) void nextTick(resetPaymentDraftSnapshot)
       return
     }

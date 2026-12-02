@@ -1,6 +1,7 @@
 // business-parties.types.ts
 
 export type BusinessPartyType =
+  | 'CREDITOR'
   | 'CUSTOMER'
   | 'SUPPLIER'
   | 'EMPLOYEE'

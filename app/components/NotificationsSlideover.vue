@@ -11,13 +11,15 @@ import type { CheckNotificationAlerts } from '~/modulos/erp/checks/types/checks.
 
 const { isNotificationsSlideoverOpen } = useDashboard()
 const {
-  items: notifications, unreadCount, loading, refresh, dismissNotification, markAllRead, remove,
+  items: notifications, unreadCount, loading, refresh, dismissNotification, markAllRead, dismissAllUnread, remove,
   setCompanyAlertCount, refreshDismissals, dismissAlert: persistAlertDismissal, isAlertDismissed
 } = useNotifications()
 const toast = useToast()
 const fiscalAuthorizationsService = useFiscalAuthorizationsService()
 const notificationsService = useNotificationsService()
 const busyNotificationId = ref<string | null>(null)
+const bulkAction = ref<'read' | 'dismiss' | null>(null)
+const personalActionsBusy = computed(() => busyNotificationId.value !== null || bulkAction.value !== null)
 const fiscalAlerts = ref<any[]>([])
 const treasuryAlerts = ref<any[]>([])
 const stockAlerts = ref<any[]>([])
@@ -286,7 +288,22 @@ async function deleteNotification(notification: UserNotification) {
 }
 
 async function handleMarkAllRead() {
+  if (!unreadCount.value || loading.value || personalActionsBusy.value) return
+  bulkAction.value = 'read'
   try {
+    await markAllRead()
+  } catch {
+    toast.add({ title: 'No se pudieron marcar todas como leídas', color: 'error' })
+  } finally {
+    bulkAction.value = null
+  }
+}
+
+async function handleDismissAllUnread() {
+  if (!unreadCount.value || loading.value || personalActionsBusy.value) return
+  bulkAction.value = 'dismiss'
+  try {
+    await dismissAllUnread()
     const activeCheckAlertKeys = [
       ...(checkAlerts.value.third_party.count ? ['CHECKS:THIRD_PARTY'] : []),
       ...(checkAlerts.value.own.count ? ['CHECKS:OWN'] : []),
@@ -295,10 +312,11 @@ async function handleMarkAllRead() {
     await Promise.all(activeCheckAlertKeys
       .filter(key => !isAlertDismissed(key))
       .map(key => persistAlertDismissal(key)))
-    await markAllRead()
-    setCompanyAlertCount(companyAlertCountFromCurrentAlerts())
   } catch {
-    toast.add({ title: 'No se pudieron marcar las notificaciones', color: 'error' })
+    toast.add({ title: 'No se pudieron ocultar todos los avisos', color: 'error' })
+  } finally {
+    setCompanyAlertCount(companyAlertCountFromCurrentAlerts())
+    bulkAction.value = null
   }
 }
 
@@ -399,17 +417,28 @@ onBeforeUnmount(() => {
 <template>
   <USlideover v-model:open="isNotificationsSlideoverOpen" title="Notificaciones">
     <template #body>
-      <div class="mb-4 flex items-center justify-between">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p class="text-sm text-muted">Asignaciones y avisos de la empresa</p>
-        <UButton
-          v-if="unreadCount > 0"
-          label="Ocultar avisos personales nuevos hasta mañana"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :loading="loading"
-          @click="handleMarkAllRead"
-        />
+        <div v-if="unreadCount > 0 || bulkAction" class="ml-auto flex flex-wrap items-center justify-end gap-1">
+          <UButton
+            label="Ocultar avisos nuevos hasta mañana"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :loading="bulkAction === 'dismiss'"
+            :disabled="loading || personalActionsBusy"
+            @click="handleDismissAllUnread"
+          />
+          <UButton
+            label="Marcar todas como leídas"
+            icon="i-lucide-check-check"
+            size="xs"
+            variant="soft"
+            :loading="bulkAction === 'read'"
+            :disabled="loading || personalActionsBusy"
+            @click="handleMarkAllRead"
+          />
+        </div>
       </div>
 
       <div v-if="notifications.length" class="space-y-1">
@@ -461,7 +490,7 @@ onBeforeUnmount(() => {
               variant="outline"
               size="xs"
               :loading="busyNotificationId === notification.id"
-              :disabled="busyNotificationId !== null"
+              :disabled="personalActionsBusy"
               :aria-label="`Ocultar hasta mañana: ${notification.title}`"
               @click="hideNotification(notification)"
             />
@@ -472,7 +501,7 @@ onBeforeUnmount(() => {
               color="primary"
               variant="solid"
               size="xs"
-              :disabled="busyNotificationId !== null"
+              :disabled="personalActionsBusy"
               @click="openNotification(notification)"
             />
             <UButton
@@ -482,7 +511,7 @@ onBeforeUnmount(() => {
               variant="outline"
               size="xs"
               :loading="busyNotificationId === notification.id"
-              :disabled="busyNotificationId !== null"
+              :disabled="personalActionsBusy"
               :aria-label="`Eliminar: ${notification.title}`"
               @click="deleteNotification(notification)"
             />

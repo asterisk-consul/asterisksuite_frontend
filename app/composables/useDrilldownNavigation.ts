@@ -97,7 +97,7 @@ function filterNavigationTree(
   hasIntercompany: boolean
 ): DrilldownNode[] {
   return nodes.flatMap(node => {
-    const bypassPermissions = isOwnerOrAdmin && !node.strictPermissions
+    const bypassPermissions = isOwner || (isOwnerOrAdmin && !node.strictPermissions)
     if (node.to === '/settings/trash' && !isOwner && !hasPermission('trash.read')) {
       return []
     }

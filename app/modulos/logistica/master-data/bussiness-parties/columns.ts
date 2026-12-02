@@ -9,6 +9,7 @@ import { useIdColumn } from '@/composables/table/useIdColumn'
 type Row = any
 
 const typeConfig: Record<string, { label: string; color: BadgeColor }> = {
+  CREDITOR: { label: 'Acreedor', color: 'info' },
   CUSTOMER: { label: 'Cliente', color: 'success' },
   SUPPLIER: { label: 'Proveedor', color: 'info' },
   EMPLOYEE: { label: 'Empleado', color: 'warning' },

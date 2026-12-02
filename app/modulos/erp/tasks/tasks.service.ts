@@ -203,6 +203,27 @@ export interface TaskWorkLogInput {
   description?: string
 }
 
+export interface TaskHistoryAuthor {
+  id: string
+  name: string
+}
+
+export interface TaskHistoryEntry {
+  id: string
+  occurred_at: string
+  author: TaskHistoryAuthor | null
+  message: string
+  details: string | null
+  minutes: number | null
+  changes: Array<{ label: string; before: string | null; after: string | null }>
+}
+
+export interface TaskHistoryPage {
+  creation: { occurred_at: string; author: TaskHistoryAuthor | null }
+  items: TaskHistoryEntry[]
+  next_cursor: string | null
+}
+
 export interface TaskActiveTimer {
   task_id: string
   task_title: string
@@ -293,6 +314,8 @@ export const useTasksService = () => ({
   createCategory: (body: { name: string; color: string }) => $fetch<TaskCategory>('/api/backend/erp/tasks/categories', { method: 'POST', body }),
   updateCategory: (id: string, body: Partial<Pick<TaskCategory, 'name' | 'color' | 'active'>>) => $fetch<TaskCategory>(`/api/backend/erp/tasks/categories/${id}`, { method: 'PATCH', body }),
   getComments: (taskId: string) => $fetch<TaskComment[]>(`/api/backend/erp/tasks/${taskId}/comments`),
+  getTaskHistory: (taskId: string, cursor?: string, signal?: AbortSignal) =>
+    $fetch<TaskHistoryPage>(`/api/backend/erp/tasks/${taskId}/history`, { query: cursor ? { cursor } : undefined, signal }),
   createComment: (taskId: string, body: { content: string }) => $fetch<TaskComment>(`/api/backend/erp/tasks/${taskId}/comments`, { method: 'POST', body }),
   getChecklists: (taskId: string) => $fetch<TaskChecklist[]>(`/api/backend/erp/tasks/${taskId}/checklists`),
   createChecklist: (taskId: string, title: string) => $fetch<TaskChecklist>(`/api/backend/erp/tasks/${taskId}/checklists`, { method: 'POST', body: { title } }),

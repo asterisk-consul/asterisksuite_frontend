@@ -1,4 +1,6 @@
 const moduleRoutes: Array<{ moduleCode: string; patterns: RegExp[] }> = [
+  { moduleCode: 'CREDITORS', patterns: [/^\/erp\/treasury\/creditors(?:\/|$)/] },
+  { moduleCode: 'FINANCIAL_INVESTMENTS', patterns: [/^\/erp\/treasury\/investments(?:\/|$)/] },
   { moduleCode: 'CRM', patterns: [/^\/erp\/tasks(?:\/(?!shared(?:\/|$))|$)/] },
   { moduleCode: 'MAINTENANCE', patterns: [/^\/logistica\/mantenimiento(?:\/|$)/] },
   { moduleCode: 'INTERNATIONAL_OPERATIONS', patterns: [/^\/operaciones-internacionales(?:\/|$)/] },

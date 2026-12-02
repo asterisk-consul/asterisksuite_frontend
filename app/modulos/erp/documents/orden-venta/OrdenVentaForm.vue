@@ -5,6 +5,7 @@ import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussi
 import { useLocationsService } from '~/modulos/logistica/master-data/locations/locations.service'
 import { partyContactsService } from '~/modulos/logistica/master-data/contacts/service/contacts.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { usePartyDirectoryAccess } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
 
 const props = defineProps<{
   modelValue?: any
@@ -28,6 +29,7 @@ const employeesService = useEmployeesService()
 const businessPartiesService = useBusinessPartiesService()
 const locationsService = useLocationsService()
 const { hasPermission, fetchMyPermissionsIfNeeded, myPermissions } = useRoles()
+const { canEditCustomer } = usePartyDirectoryAccess()
 const { isOwnerOrAdmin } = useCompanyRole()
 const salespeople = ref<SalespersonOption[]>([])
 const sellerOptionsLoading = ref(false)
@@ -115,10 +117,11 @@ const phoneErrors = computed(() => form.delivery_phones.map((phone, index) => {
     : ''
 }))
 const phoneCount = computed(() => form.delivery_phones.filter(phone => phone.trim()).length)
-const canAddDeliveryLocation = computed(() => isOwnerOrAdmin.value || (Boolean(myPermissions.value) && hasPermission('business_parties.update') && hasPermission('locations.create')))
+const canEditCustomerLocations = computed(() => canEditCustomer.value || hasPermission('business_parties.update'))
+const canAddDeliveryLocation = computed(() => isOwnerOrAdmin.value || (canEditCustomerLocations.value && hasPermission('locations.create')))
 const canAddDeliveryContact = computed(() => isOwnerOrAdmin.value || (Boolean(myPermissions.value) && hasPermission('contacts.create')))
 const canSearchDeliveryLocations = computed(() => isOwnerOrAdmin.value || (Boolean(myPermissions.value) && hasPermission('locations.read')))
-const canLinkExistingDeliveryLocation = computed(() => isOwnerOrAdmin.value || (Boolean(myPermissions.value) && hasPermission('business_parties.update')))
+const canLinkExistingDeliveryLocation = computed(() => isOwnerOrAdmin.value || canEditCustomerLocations.value)
 const deliveryItemCanBeAdded = computed(() => deliveryPickerKind.value === 'location' ? canAddDeliveryLocation.value : canAddDeliveryContact.value)
 const deliveryItemValidationErrors = computed(() => {
   if (deliveryPickerKind.value === 'location') {
@@ -852,9 +855,9 @@ defineExpose({ getFormData, validateDeliveryInfo, getDeliveryValidationMessage, 
           <p v-if="props.partyId && !isOwnerOrAdmin && permissionCheckPending" class="text-xs text-muted">Verificando permisos para guardar datos en la ficha del cliente…</p>
           <p v-else-if="props.partyId && permissionCheckFailed" class="text-xs text-warning">No se pudieron verificar los permisos; podés seguir buscando y usar un dato solo en esta OV.</p>
           <p v-else-if="props.partyId && myPermissions && !deliveryItemCanBeAdded" class="text-xs text-muted">
-            {{ deliveryPickerKind === 'location' ? 'Para guardar una dirección en la ficha necesitás business_parties.update y locations.create. Podés usarla solo en esta OV.' : 'Para guardar un contacto en la ficha necesitás contacts.create. Podés usarlo solo en esta OV.' }}
+            {{ deliveryPickerKind === 'location' ? 'Para guardar una dirección en la ficha necesitás permiso para editar el cliente y crear ubicaciones. Podés usarla solo en esta OV.' : 'Para guardar un contacto en la ficha necesitás contacts.create. Podés usarlo solo en esta OV.' }}
           </p>
-          <p v-if="props.partyId && deliveryPickerKind === 'location' && canSearchDeliveryLocations && !canLinkExistingDeliveryLocation" class="text-xs text-muted">Las direcciones del catálogo se pueden usar en esta OV; para asociarlas a la ficha necesitás business_parties.update.</p>
+          <p v-if="props.partyId && deliveryPickerKind === 'location' && canSearchDeliveryLocations && !canLinkExistingDeliveryLocation" class="text-xs text-muted">Podés usar una dirección del catálogo en esta OV. Para asociarla a la ficha necesitás permiso para editar el cliente.</p>
           <UAlert v-if="deliveryItemError && !deliveryPickerAddingNew" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="deliveryItemError" />
 
           <form v-if="deliveryPickerAddingNew" novalidate class="flex max-h-[min(60vh,34rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-default bg-elevated/30 p-4" @submit.prevent="props.partyId && deliveryItemCanBeAdded ? saveDeliveryItem() : useDeliveryItemForOrder()">

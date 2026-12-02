@@ -5,6 +5,7 @@ export interface FinancialInvestment {
   id: string
   type: InvestmentType
   status: InvestmentStatus
+  can_cancel?: boolean
   display_status?: InvestmentStatus
   name: string
   institution_name?: string | null
@@ -45,6 +46,7 @@ export const useFinancialInvestmentsService = () => ({
   summary: () => $fetch<any>(`${base}/summary`),
   findOne: (id: string) => $fetch<FinancialInvestment>(`${base}/${id}`),
   create: (body: any) => $fetch<FinancialInvestment>(base, { method: 'POST', body }),
+  cancel: (id: string) => $fetch<FinancialInvestment>(`${base}/${id}/cancel`, { method: 'POST' }),
   addValuation: (id: string, body: any) => $fetch<FinancialInvestment>(`${base}/${id}/valuations`, { method: 'POST', body }),
   settle: (id: string, body: any) => $fetch<FinancialInvestment>(`${base}/${id}/settle`, { method: 'POST', body }),
   redeem: (id: string, body: any) => $fetch<FinancialInvestment>(`${base}/${id}/redeem`, { method: 'POST', body })

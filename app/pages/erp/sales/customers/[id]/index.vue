@@ -2,7 +2,7 @@
 import { h } from 'vue'
 import { UBadge } from '#components'
 import { NuxtLink } from '#components'
-definePageMeta({ middleware: ['auth'] })
+definePageMeta({ middleware: ['auth', 'party-directory-access'] })
 
 import CustomerHistoryTimeline from '~/components/CustomerHistoryTimeline.vue'
 import LogisticaTable from '~/components/Tablas/LogisticaTable.vue'
@@ -15,6 +15,7 @@ import { DocumentsSalesService } from '~/modulos/erp/sales/services/sales.servic
 import { usePaymentsService } from '~/modulos/erp/payments/service/payments.service'
 import { useCurrentAccountsService } from '~/modulos/erp/current-accounts/service/current-accounts.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { usePartyDirectoryAccess } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
 
 const route = useRoute()
 const router = useRouter()
@@ -33,17 +34,25 @@ const partiesService = useBusinessPartiesService()
 const paymentsService = usePaymentsService()
 const currentAccountsService = useCurrentAccountsService()
 const { hasPermission } = useRoles()
+const { canEditCustomer } = usePartyDirectoryAccess()
+const { isOwnerOrAdmin } = useCompanyRole()
 
 onMounted(async () => {
   loadingData.value = true
   try {
-    const [partyData, docsData, paymentsData, statementData] = await Promise.all([
-      partiesService.findOne(id),
-      DocumentsSalesService.getAll({ party_id: id }),
-      paymentsService.findAll({ party_id: id }),
+    const partyData = await partiesService.findOne(id)
+    if (partyData.type !== 'CUSTOMER' && !partyData.roles?.some(role => role.role === 'CUSTOMER' && role.active)) {
+      throw createError({ statusCode: 404, statusMessage: 'Cliente no encontrado' })
+    }
+    party.value = partyData
+    const [docsData, paymentsData, statementData] = await Promise.all([
+      DocumentsSalesService.getAll({ party_id: id }).catch((error) => {
+        if ((error.statusCode ?? error.status) === 403) return []
+        throw error
+      }),
+      isOwnerOrAdmin.value || hasPermission('payments.read') ? paymentsService.findAll({ party_id: id }) : [],
       currentAccountsService.getStatement(id).catch(() => null)
     ])
-    party.value = partyData
     documents.value = docsData || []
     payments.value = paymentsData || []
     statement.value = statementData
@@ -308,6 +317,7 @@ const paymentTableColumns = buildDocs([
             :to="`/erp/tasks?party_id=${id}`"
           />
           <UButton
+            v-if="canEditCustomer"
             label="Editar"
             icon="i-lucide-pencil"
             variant="outline"
