@@ -10,6 +10,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (company?.role === 'OWNER' && !isReportsIndex) return
 
   const reportReadPermissions = [
+    'treasury.reports.read',
     'management_reports.read',
     'management_reports.management.read',
     'management_reports.consolidated.read',
@@ -32,7 +33,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     documents: 'management_reports.documents.read',
     inventory: 'management_reports.inventory.read',
   }
-  const permission = (to.path.endsWith('/financial-results') || to.path.endsWith('/financial-results-preview'))
+  const permission = (to.path.endsWith('/expenses-by-account') || to.path.endsWith('/expenses-by-account-detail'))
+    ? 'treasury.reports.read'
+    : (to.path.endsWith('/financial-results') || to.path.endsWith('/financial-results-preview'))
     ? 'management_reports.financial_results.read'
     : to.path.endsWith('/sales-products')
       ? 'management_reports.sales_products.read'

@@ -7,6 +7,13 @@ useHead({ title: 'Reportes | AsteriskSuite' })
 const { hasPermission } = useRoles()
 const reports = [
   {
+    title: 'Gastos por cuenta consolidado',
+    description: 'Consolidá Avanzia, Bistro y Condiseño por cuenta y mes, con total neto y descargas Excel y PDF.',
+    icon: 'i-lucide-file-spreadsheet',
+    permission: 'treasury.reports.read',
+    to: '/erp/reports/expenses-by-account',
+  },
+  {
     title: 'Resultado y composición por empresa',
     description: 'Consultá ventas, compras, cobros y pagos, con acceso al detalle que compone cada importe.',
     icon: 'i-lucide-chart-no-axes-combined',
