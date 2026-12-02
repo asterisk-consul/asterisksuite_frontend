@@ -5,6 +5,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const auth = useAuthStore()
   const roles = useRolesStore()
   const company = auth.selectedCompany
+  const companyId = company?.id
+  const userId = auth.user?.id
   const isReportsIndex = to.path === '/erp/reports'
 
   if (company?.role === 'OWNER' && !isReportsIndex) return
@@ -33,20 +35,29 @@ export default defineNuxtRouteMiddleware(async (to) => {
     documents: 'management_reports.documents.read',
     inventory: 'management_reports.inventory.read',
   }
-  const permission = (to.path.endsWith('/expenses-by-account') || to.path.endsWith('/expenses-by-account-detail'))
-    ? 'treasury.reports.read'
-    : (to.path.endsWith('/financial-results') || to.path.endsWith('/financial-results-preview'))
-    ? 'management_reports.financial_results.read'
-    : to.path.endsWith('/sales-products')
-      ? 'management_reports.sales_products.read'
-      : to.path.endsWith('/consolidated')
-        ? viewPermissions[String(to.query.view ?? 'consolidated')] ?? viewPermissions.consolidated
-        : to.path.endsWith('/builder')
-          ? 'management_reports.builder.read'
-          : 'management_reports.management.read'
+  let permission = 'management_reports.management.read'
+  if (to.path.endsWith('/expenses-by-account') || to.path.endsWith('/expenses-by-account-detail')) {
+    permission = 'treasury.reports.read'
+  } else if (to.path.endsWith('/financial-results') || to.path.endsWith('/financial-results-preview')) {
+    permission = 'management_reports.financial_results.read'
+  } else if (to.path.endsWith('/sales-products')) {
+    permission = 'management_reports.sales_products.read'
+  } else if (to.path.endsWith('/sales-ledger')) {
+    permission = 'management_reports.documents.read'
+  } else if (to.path.endsWith('/consolidated')) {
+    permission = viewPermissions[String(to.query.view ?? 'consolidated')] ?? 'management_reports.consolidated.read'
+  } else if (to.path.endsWith('/builder')) {
+    permission = 'management_reports.builder.read'
+  }
 
   try {
-    await roles.fetchMyPermissionsIfNeeded(company?.id, auth.user?.id)
+    if (!companyId || !userId) {
+      return abortNavigation(createError({
+        statusCode: 403,
+        statusMessage: 'Seleccioná una empresa y volvé a iniciar sesión para ver los reportes.',
+      }))
+    }
+    await roles.fetchMyPermissionsIfNeeded(companyId, userId)
   } catch {
     if (company?.role === 'OWNER' && isReportsIndex) return
     return abortNavigation(createError({

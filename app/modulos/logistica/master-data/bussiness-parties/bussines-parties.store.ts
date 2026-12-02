@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useAuthStore } from '~/modulos/auth/auth.store'
+import { useRolesStore } from '~/modulos/access-control/stores/roles.store'
+import { usePartyDirectoryAccess } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
+import { useSupplierAccess } from '~/modulos/access-control/composables/useSupplierAccess'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
 import type {
   BusinessParty,
@@ -11,6 +14,9 @@ import type {
 export const useBusinessPartiesStore = defineStore('businessParties', () => {
   const service = useBusinessPartiesService()
   const authStore = useAuthStore()
+  const roles = useRolesStore()
+  const { canReadCustomers, canReadDirectory } = usePartyDirectoryAccess()
+  const { canReadSuppliers } = useSupplierAccess()
 
   const CACHE_VERSION = 1
   const CACHE_PREFIX = 'asterisk:business-parties'
@@ -37,17 +43,27 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
     items: BusinessParty[]
   }
 
-  const resolveCompanyId = () => {
+  const accessScope = computed(() => {
+    if (!roles.myPermissions && authStore.selectedCompany?.role !== 'OWNER' && authStore.selectedCompany?.role !== 'ADMIN') return null
+    if (!canReadDirectory.value) {
+      if (canReadCustomers.value) return canReadSuppliers.value ? 'commercial' : 'customers'
+      if (roles.myPermissions?.permissions.includes('purchases.suppliers.read')) return 'suppliers'
+    }
+    return canReadSuppliers.value ? 'all' : 'without-suppliers'
+  })
+
+  const resolveCacheContext = () => {
     const companyId = authStore.selectedCompany?.id
       || (import.meta.client ? localStorage.getItem('selectedCompanyId') : null)
-    if (!companyId) return null
-    return `${companyId}:${authStore.user?.id || 'session'}`
+    const userId = authStore.user?.id
+    if (!companyId || !userId) return null
+    return `${companyId}:${userId}:${accessScope.value ?? 'pending'}`
   }
 
   const cacheKey = (companyId: string) => `${CACHE_PREFIX}:${companyId}`
 
   const persistCache = () => {
-    if (!import.meta.client || !currentCompanyId.value) return
+    if (!import.meta.client || !currentCompanyId.value || !accessScope.value) return
 
     try {
       const payload: CachedParties = {
@@ -63,7 +79,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   }
 
   const hydrateCache = (companyId: string) => {
-    if (!import.meta.client) return false
+    if (!import.meta.client || !accessScope.value) return false
 
     try {
       const raw = localStorage.getItem(cacheKey(companyId))
@@ -90,8 +106,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   }
 
   const prepareCompany = () => {
-    const companyId = resolveCompanyId()
-    if (!companyId) return null
+    const companyId = resolveCacheContext()
 
     if (currentCompanyId.value !== companyId) {
       cacheGeneration += 1
@@ -103,11 +118,13 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
       loading.value = false
       refreshing.value = false
       fetchPromise = null
-      hydrateCache(companyId)
+      if (companyId) hydrateCache(companyId)
     }
 
     return companyId
   }
+
+  watch(resolveCacheContext, () => { prepareCompany() })
 
   const invalidateCache = () => {
     const companyId = prepareCompany()
@@ -175,11 +192,10 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
     let request: Promise<BusinessParty[]>
     request = service.findAll()
       .then((data) => {
-        if (requestGeneration === cacheGeneration) {
-          items.value = data
-          usingCache.value = false
-          persistCache()
-        }
+        if (requestGeneration !== cacheGeneration) return items.value
+        items.value = data
+        usingCache.value = false
+        persistCache()
         return data
       })
       .catch((err: any) => {
@@ -207,13 +223,15 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   // LOAD ONE
   // =========================
   const fetchOne = async (id: string) => {
+    const context = prepareCompany()
     try {
       loading.value = true
       const data = await service.findOne(id)
+      if (context !== resolveCacheContext()) throw new Error('Cambió la empresa o el acceso antes de cargar el registro.')
       current.value = data
       return data
     } finally {
-      loading.value = false
+      if (context === resolveCacheContext()) loading.value = false
     }
   }
 
@@ -221,6 +239,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   // CREATE
   // =========================
   const create = async (payload: CreateBusinessPartyInput) => {
+    const context = prepareCompany()
     try {
       loading.value = true
 
@@ -228,13 +247,14 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
       errors.value = {}
 
       const created = await service.create(payload)
+      if (context !== resolveCacheContext()) return created
 
-      prepareCompany()
       items.value = [created, ...items.value.filter(item => item.id !== created.id)]
       persistCache()
 
       return created
     } catch (err: any) {
+      if (context !== resolveCacheContext()) throw err
       errors.value = err?.data?.data?.errors || err?.data?.errors || {}
 
       error.value =
@@ -245,7 +265,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
 
       throw err
     } finally {
-      loading.value = false
+      if (context === resolveCacheContext()) loading.value = false
     }
   }
 
@@ -253,12 +273,14 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   // UPDATEW
   // =========================
   const update = async (id: string, payload: UpdateBusinessPartyInput) => {
+    const context = prepareCompany()
     try {
       loading.value = true
       error.value = null
       errors.value = {}
 
       const updated = await service.update(id, payload)
+      if (context !== resolveCacheContext()) return updated
 
       const index = items.value.findIndex((i) => i.id === id)
       if (index !== -1) {
@@ -273,6 +295,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
 
       return updated
     } catch (err: any) {
+      if (context !== resolveCacheContext()) throw err
       errors.value = err?.data?.data?.errors || err?.data?.errors || {}
 
       error.value =
@@ -283,7 +306,7 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
 
       throw err
     } finally {
-      loading.value = false
+      if (context === resolveCacheContext()) loading.value = false
     }
   }
 
@@ -291,7 +314,9 @@ export const useBusinessPartiesStore = defineStore('businessParties', () => {
   // DELETE
   // =========================
   const remove = async (id: string) => {
+    const context = prepareCompany()
     await service.remove(id)
+    if (context !== resolveCacheContext()) return
 
     items.value = items.value.filter((i) => i.id !== id)
 

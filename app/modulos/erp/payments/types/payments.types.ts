@@ -67,6 +67,7 @@ export interface PaymentCheckSummary {
 }
 
 export interface Payment {
+  creditor_loan_payment?: { loan_id: string; purpose: string; loan: { id: string; name: string; party: { id: string; name: string } } } | null
   id: string
   source_kind?: 'PARTNER_VALE'
   source_id?: string

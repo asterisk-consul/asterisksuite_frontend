@@ -11,6 +11,7 @@ import { useLocations } from '~/modulos/logistica/master-data/locations/composab
 import LocationModal from '~/modulos/logistica/master-data/locations/components/LocationModal.vue'
 import EmployeeLaborData from '~/modulos/erp/employees/components/EmployeeLaborData.vue'
 import PartyFiscalProfileTab from '~/modulos/erp/fiscal/components/PartyFiscalProfileTab.vue'
+import { useSupplierAccess } from '~/modulos/access-control/composables/useSupplierAccess'
 
 export interface ExtraTab {
   label: string
@@ -155,6 +156,7 @@ watch(
 type BusinessPartyTypeOption = { label: string; value: BusinessPartyType }
 
 const typeOptions: BusinessPartyTypeOption[] = [
+  { label: 'Acreedor', value: 'CREDITOR' },
   { label: 'Cliente', value: 'CUSTOMER' },
   { label: 'Proveedor', value: 'SUPPLIER' },
   { label: 'Empleado', value: 'EMPLOYEE' },
@@ -165,11 +167,14 @@ const typeOptions: BusinessPartyTypeOption[] = [
   { label: 'Proveedor de Servicios', value: 'SERVICE_PROVIDER' }
 ]
 
-const availableTypeOptions = computed(() => props.allowedTypes?.length
-  ? typeOptions.filter(option => props.allowedTypes!.includes(option.value))
-  : typeOptions)
+const { canReadSuppliers } = useSupplierAccess()
+const availableTypeOptions = computed(() => typeOptions.filter(option =>
+  (!props.allowedTypes?.length || props.allowedTypes.includes(option.value))
+  && (option.value !== 'SUPPLIER' || canReadSuppliers.value)
+))
 
 const typeLabels: Record<BusinessPartyType, string> = {
+  CREDITOR: 'Acreedor',
   CUSTOMER: 'Cliente',
   SUPPLIER: 'Proveedor',
   EMPLOYEE: 'Empleado',
@@ -380,6 +385,7 @@ const tabs = computed(() => {
 const displayTitle = computed(() => {
   if (props.headerTitle) return props.headerTitle
   const typeLabels: Record<string, string> = {
+    CREDITOR: 'Acreedor',
     CUSTOMER: 'Cliente',
     SUPPLIER: 'Proveedor',
     EMPLOYEE: 'Empleado',

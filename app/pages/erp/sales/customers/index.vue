@@ -1,19 +1,21 @@
 <script setup lang="ts">
-definePageMeta({ middleware: ['auth'] })
+definePageMeta({ middleware: ['auth', 'party-directory-access'] })
 
 import type { SortingState } from '@tanstack/vue-table'
 import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vue'
 import { storeToRefs } from 'pinia'
-import LogisticaTable from '~/components/Tablas/LogisticaTable.vue'
+import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import ExcelImportDialog from '~/components/documents/ExcelImportDialog.vue'
 import { customerColumns } from './columns'
 import { useBusinessPartiesStore } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.store'
 import { usePartiesImportExport } from '~/modulos/logistica/master-data/bussiness-parties/composable/usePartiesImportExport'
+import { usePartyDirectoryAccess } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
 
 const router = useRouter()
 const store = useBusinessPartiesStore()
 const { items: allParties, loading } = storeToRefs(store)
 const { importOpen, allowImport, dataActions } = usePartiesImportExport()
+const { canCreateCustomer } = usePartyDirectoryAccess()
 
 const sorting = ref<SortingState>([])
 
@@ -24,7 +26,6 @@ const parties = computed(() => allParties.value.filter(p =>
 onMounted(() => store.fetchAll())
 
 const openDetail = (row: any) => router.push(`/erp/sales/customers/${row.id}`)
-const openEdit = (row: any) => router.push(`/erp/sales/customers/${row.id}/edit`)
 const openCreate = () => router.push('/erp/sales/customers/create')
 
 function onSortFieldSelect(columnId: string) {
@@ -82,13 +83,19 @@ const importColumns = [
             <UButton color="neutral" variant="outline" icon="i-lucide-chevron-down" />
           </UDropdownMenu>
         </UFieldGroup>
-        <UButton data-global-create-shortcut class="group/create" label="Nuevo cliente" icon="i-heroicons-plus" color="primary" aria-keyshortcuts="Alt+N" @click="() => { void (openCreate()) }">
-          <template #trailing><KeyboardShortcutHint :keys="['Alt', 'N']" size="2xs" reveal-on-hover /></template>
-        </UButton>
+        <ShortcutButton
+          v-if="canCreateCustomer"
+          data-global-create-shortcut
+          label="Nuevo cliente"
+          icon="i-heroicons-plus"
+          color="primary"
+          :shortcut-keys="['Alt', 'N']"
+          @click="openCreate"
+        />
       </template>
     </AppPageHeader>
 
-    <LogisticaTable
+    <AsteriskTable
       :loading="loading"
       :data="parties"
       :columns="columns"

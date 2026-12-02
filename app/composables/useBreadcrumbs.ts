@@ -128,6 +128,7 @@ const breadcrumbMap: Record<
   'bank-accounts': { label: 'Cuentas bancarias', to: '/erp/treasury/bank-accounts' },
   'bank-concepts': { label: 'Conceptos bancarios' },
   'current-accounts': { label: 'Cuentas corrientes' },
+  creditors: { label: 'Acreedores y préstamos', to: '/erp/treasury/creditors' },
   'taxes-services': { label: 'Impuestos y servicios' },
   intake: { label: 'Capturas pendientes' },
   accounting: { label: 'Contabilidad' },

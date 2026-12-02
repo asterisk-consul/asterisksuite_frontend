@@ -7,6 +7,7 @@ import { useIdColumn } from '@/composables/table/useIdColumn'
 type Row = any
 
 const typeConfig: Record<string, { label: string; color: BadgeColor }> = {
+  CREDITOR: { label: 'Acreedor', color: 'info' },
   CUSTOMER: { label: 'Cliente', color: 'success' },
   SUPPLIER: { label: 'Proveedor', color: 'info' },
   EMPLOYEE: { label: 'Empleado', color: 'warning' },
@@ -27,6 +28,7 @@ const ivaConfig: Record<string, { label: string; color: BadgeColor }> = {
 export const stakeholdersColumns = (actions: {
   onEdit?: (row: Row) => void
   onSortFieldSelect?: (columnId: string) => void
+  includeSuppliers: boolean
 }): ExtendedColumn<Row>[] => {
   const build = createTableBuilder<Row>({
     locale: 'es-AR',
@@ -61,7 +63,7 @@ export const stakeholdersColumns = (actions: {
             operators: ['equals'],
             options: [
               { label: 'Cliente', value: 'CUSTOMER' },
-              { label: 'Proveedor', value: 'SUPPLIER' },
+              ...(actions.includeSuppliers ? [{ label: 'Proveedor', value: 'SUPPLIER' }] : []),
               { label: 'Empleado', value: 'EMPLOYEE' },
               { label: 'Socio', value: 'PARTNER' },
               { label: 'Ente impositivo', value: 'TAX_AUTHORITY' },

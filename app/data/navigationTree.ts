@@ -1,3 +1,6 @@
+import { supplierCreatePermissions, supplierReadPermissions } from '~/modulos/access-control/composables/useSupplierAccess'
+import { customerCreatePermissions, customerReadPermissions } from '~/modulos/access-control/composables/usePartyDirectoryAccess'
+
 export interface DrilldownNode {
   label: string
   icon?: string
@@ -101,10 +104,10 @@ export const navigationTree: DrilldownNode[] = [
         label: 'Clientes',
         icon: 'i-lucide-users',
         to: '/erp/sales/customers',
-        permission: 'business_parties.read',
+        permissions: customerReadPermissions,
         children: [
           { label: 'Listado', icon: 'i-lucide-list', to: '/erp/sales/customers' },
-          { label: 'Nuevo cliente', icon: 'i-lucide-user-plus', to: '/erp/sales/customers/create' }
+          { label: 'Nuevo cliente', icon: 'i-lucide-user-plus', to: '/erp/sales/customers/create', permissions: customerCreatePermissions }
         ]
       },
       {
@@ -191,10 +194,10 @@ export const navigationTree: DrilldownNode[] = [
         label: 'Proveedores',
         icon: 'i-lucide-building-2',
         to: '/erp/purchases/suppliers',
-        permission: 'business_parties.read',
+        permissions: supplierReadPermissions,
         children: [
           { label: 'Listado', icon: 'i-lucide-list', to: '/erp/purchases/suppliers' },
-          { label: 'Nuevo proveedor', icon: 'i-lucide-user-plus', to: '/erp/purchases/suppliers/create' }
+          { label: 'Nuevo proveedor', icon: 'i-lucide-user-plus', to: '/erp/purchases/suppliers/create', permissions: supplierCreatePermissions }
         ]
       },
       {
@@ -285,14 +288,27 @@ export const navigationTree: DrilldownNode[] = [
         to: '/erp/treasury/current-accounts',
         permission: 'payments.read'
       },
-      /* Oculto temporalmente del sidebar; la pantalla y la ruta se conservan.
+      {
+        label: 'Acreedores y préstamos',
+        moduleCode: 'CREDITORS',
+        icon: 'i-lucide-hand-coins',
+        to: '/erp/treasury/creditors',
+        permission: 'creditors.read'
+      },
       {
         label: 'Inversiones',
+        moduleCode: 'FINANCIAL_INVESTMENTS',
         icon: 'i-lucide-chart-no-axes-combined',
         to: '/erp/treasury/investments',
         permission: 'financial_investments.read'
       },
-      */
+      {
+        label: 'Flujo de caja',
+        moduleCode: 'CASH_FLOW',
+        icon: 'i-lucide-calendar-range',
+        to: '/erp/treasury/cash-flow',
+        permission: 'payments.read'
+      },
       {
         label: 'Impuestos y servicios',
         icon: 'i-lucide-landmark',
@@ -449,6 +465,13 @@ export const navigationTree: DrilldownNode[] = [
         icon: 'i-lucide-chart-no-axes-column-increasing',
         to: '/erp/reports/sales-products',
         permissions: ['management_reports.read', 'management_reports.sales_products.read'],
+        strictPermissions: true,
+      },
+      {
+        label: 'Comisiones de venta',
+        icon: 'i-lucide-receipt-text',
+        to: '/erp/reports/sales-ledger',
+        permissions: ['management_reports.read', 'management_reports.documents.read'],
         strictPermissions: true,
       },
       {

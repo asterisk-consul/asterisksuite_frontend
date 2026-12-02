@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 
 definePageMeta({ middleware: ['auth', 'management-reports'] })
 useHead({ title: 'Reportes | AsteriskSuite' })
 
 const { hasPermission } = useRoles()
+const auth = useAuthStore()
 const reports = [
   {
     title: 'Gastos por cuenta consolidado',
@@ -27,10 +29,19 @@ const reports = [
     permission: 'management_reports.sales_products.read',
     to: '/erp/reports/sales-products',
   },
+  {
+    title: 'Comisiones de venta',
+    description: 'Consultá la base de ventas y cobros para liquidar comisiones, con OV, facturas, productos y saldos.',
+    icon: 'i-lucide-receipt-text',
+    permission: 'management_reports.documents.read',
+    to: '/erp/reports/sales-ledger',
+  },
 ]
 
 const availableReports = computed(() => reports.filter(report =>
-  hasPermission('management_reports.read') || hasPermission(report.permission),
+  auth.selectedCompany?.role === 'OWNER'
+    || hasPermission('management_reports.read')
+    || hasPermission(report.permission),
 ))
 </script>
 

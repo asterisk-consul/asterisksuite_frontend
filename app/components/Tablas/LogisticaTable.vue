@@ -30,6 +30,7 @@ const props = defineProps<{
   selectable?: boolean
   canSelectRow?: (row: T) => boolean
   serverSide?: boolean
+  manualFiltering?: boolean
   totalRows?: number
   pageSize?: number
   storageKey?: string
@@ -251,6 +252,7 @@ async function confirmDelete(): Promise<void> {
       :columns="tableColumns"
       :loading="props.loading"
       :expanded-options="props.expandedOptions"
+      :column-filters-options="props.manualFiltering ? { manualFiltering: true } : undefined"
       :on-select="props.onRowClick ? handleRowSelect : undefined"
       :pagination-options="serverSide
         ? { manualPagination: true, rowCount: totalCount, autoResetPageIndex: false }

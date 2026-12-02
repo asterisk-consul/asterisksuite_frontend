@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
-import { CalendarDate, ZonedDateTime } from '@internationalized/date'
+import { shallowRef, watch } from 'vue'
+import { CalendarDate } from '@internationalized/date'
 
 const props = defineProps({
   modelValue: {
@@ -21,7 +21,7 @@ const emit = defineEmits<{
 const inputDate = shallowRef()
 
 // --- estado interno: CalendarDate ---
-const internalDate = shallowRef<CalendarDate | null>(
+const internalDate = shallowRef<CalendarDate | undefined>(
   props.modelValue
     ? (() => {
         const [yStr, mStr, dStr] = props.modelValue.split('-')
@@ -29,10 +29,10 @@ const internalDate = shallowRef<CalendarDate | null>(
         const m = Number(mStr)
         const d = Number(dStr)
         return [y, m, d].some((n) => isNaN(n))
-          ? null
+          ? undefined
           : new CalendarDate(y, m, d)
       })()
-    : null
+    : undefined
 )
 
 // --- sincronizar v-model hacia afuera ---
@@ -41,8 +41,8 @@ watch(internalDate, (val) => {
     const formatted = `${val.year.toString().padStart(4, '0')}-${val.month
       .toString()
       .padStart(2, '0')}-${val.day.toString().padStart(2, '0')}`
-    emit('update:modelValue', formatted)
-  } else {
+    if (formatted !== props.modelValue) emit('update:modelValue', formatted)
+  } else if (props.modelValue) {
     emit('update:modelValue', '')
   }
 })
@@ -52,7 +52,7 @@ watch(
   () => props.modelValue,
   (val) => {
     if (!val) {
-      internalDate.value = null
+      internalDate.value = undefined
       return
     }
 
@@ -62,7 +62,7 @@ watch(
     const d = dStr ? Number(dStr) : NaN
 
     if ([y, m, d].some((n) => isNaN(n))) {
-      internalDate.value = null
+      internalDate.value = undefined
       return
     }
 
@@ -76,7 +76,7 @@ watch(
     <label v-if="props.label" class="block">{{ props.label }}</label>
     <UInputDate
       ref="inputDate"
-      :model-value="internalDate"
+      v-model="internalDate"
       class="w-full"
       locale="es-AR"
     >

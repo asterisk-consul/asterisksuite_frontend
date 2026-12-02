@@ -2,6 +2,7 @@ import type { ManagementReportMetadata, ManagementReportResponse, PaymentState, 
 import type { ConsolidatedReportCompanyOption, ConsolidatedReportResponse, ConsolidatedReportView } from './consolidated-reports.types'
 import type { FinancialResultsDetail, FinancialResultsDocumentItems, FinancialResultsMetric, FinancialResultsSummary } from './financial-results.types'
 import type { SalesProductsDetail, SalesProductsSummary } from './sales-products-report.types'
+import type { SalesLedgerReport } from './sales-ledger-report.types'
 
 export interface ManagementReportQuery {
   basis: ReportBasis
@@ -36,6 +37,10 @@ export const useManagementReportsService = () => ({
     $fetch<FinancialResultsDocumentItems>('/api/backend/reports/management/financial-results/document-items', { method: 'POST', body }),
   getSalesProducts: (body: { company_ids: string[]; date_from: string; date_to: string; ov_statuses?: number[]; search?: string }) =>
     $fetch<SalesProductsSummary>('/api/backend/reports/management/sales-products', { method: 'POST', body }),
+  getSalesLedger: (body: { company_ids: string[]; date_from: string; date_to: string; search?: string; seller?: string[]; seller_group?: 'SILLAS_HOTELERAS' | 'DISMO' | 'MERCADO_LIBRE'; point_of_sale?: string[]; customer?: string[]; document_reference?: string[]; product_name?: string[]; company_name?: string[]; status_search?: string[]; category?: 'ORDER' | 'INVOICE'; include_metadata?: boolean; page?: number; page_size?: number }) =>
+    $fetch<SalesLedgerReport>('/api/backend/reports/management/sales-ledger', { method: 'POST', body }),
+  exportSalesLedger: (body: { company_ids: string[]; date_from: string; date_to: string; search?: string; seller?: string[]; seller_group?: 'SILLAS_HOTELERAS' | 'DISMO' | 'MERCADO_LIBRE'; point_of_sale?: string[]; customer?: string[]; document_reference?: string[]; product_name?: string[]; company_name?: string[]; status_search?: string[]; category?: 'ORDER' | 'INVOICE'; format: 'xlsx' | 'csv' }) =>
+    $fetch<Blob>('/api/backend/reports/management/sales-ledger/export', { method: 'POST', body, responseType: 'blob' }),
   getSalesProductsDetail: (body: { company_ids: string[]; company_id: string; date_from: string; date_to: string; ov_statuses?: number[]; search?: string; group_type: 'CATEGORY' | 'PRODUCT' | 'POINT_OF_SALE'; group_key: string; currency_code: string; page?: number; page_size?: number }) =>
     $fetch<SalesProductsDetail>('/api/backend/reports/management/sales-products/detail', { method: 'POST', body }),
   exportSalesProducts: (body: { company_ids: string[]; date_from: string; date_to: string; ov_statuses?: number[]; search?: string }) =>

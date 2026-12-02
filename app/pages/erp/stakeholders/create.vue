@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: ['auth'] })
+definePageMeta({ middleware: ['auth', 'party-directory-access'] })
 
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'

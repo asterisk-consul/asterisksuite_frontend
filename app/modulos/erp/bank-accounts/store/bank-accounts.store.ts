@@ -93,10 +93,14 @@ export const useBankAccountsStore = defineStore('bank-accounts', () => {
   }
 
   const cancelMovement = async (id: string, movementId: string) => {
+    const generation = requestGeneration
     const result = await service.cancelMovement(id, movementId)
-    await fetchMovements(id)
-    current.value = await service.findOne(id)
-    return result
+    if (generation !== requestGeneration) return { ...result, refreshed: false }
+    if (current.value?.id === id) {
+      movements.value = movements.value.filter(movement => movement.id !== movementId)
+    }
+    const refresh = await Promise.allSettled([fetchMovements(id), fetchOne(id)])
+    return { ...result, refreshed: refresh.every(request => request.status === 'fulfilled') }
   }
 
   // =========================
