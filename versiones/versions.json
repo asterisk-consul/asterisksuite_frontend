@@ -1,12 +1,39 @@
 [
  {
+  "version": "0.187.4-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "La cartera de cheques incorpora un selector de estados visibles. Se ocultan inicialmente los cheques acreditados/debitados, cancelados y rechazados; cada usuario puede volver a mostrarlos.",
+  "changes": [
+   { "type": "feat", "scope": "checks", "title": "Elegir los estados visibles de la cartera de cheques" },
+   { "type": "fix", "scope": "checks", "title": "Ocultar por defecto los cheques acreditados, cancelados y rechazados" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el selector de estados y sus preferencias" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Elegir qué estados mostrar en la cartera de cheques"
+ },
+ {
+  "version": "0.187.3-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Incluir un comando para aplicar a las bases tenant existentes el esquema y los permisos del módulo Acreedores, necesario para usar pagos asociados a préstamos.",
+  "changes": [
+   { "type": "fix", "scope": "creditors", "title": "Aplicar la migración de Acreedores a las bases tenant existentes" },
+   { "type": "docs", "scope": "creditors", "title": "Documentar el comando de migración y su alcance por empresa" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Agregar el comando de migración tenant de Acreedores"
+ },
+ {
   "version": "0.187.2-alpha",
   "date": "2026-12-03",
   "stage": "alpha",
-  "notes": "En cheques propios, permite cambiar los datos del emisor sugerido por la empresa activa. Los cheques asociados a pagos o ya liquidados se pueden consultar con sus datos y adjuntos en solo lectura.",
+  "notes": "En cheques propios, permite cambiar los datos del emisor sugerido por la empresa activa. Los cheques asociados a pagos o ya liquidados se pueden consultar con sus datos y adjuntos en solo lectura. La validación detecta números repetidos por CUIT o nombre normalizado y muestra el motivo en un aviso.",
   "changes": [
    { "type": "fix", "scope": "checks", "title": "Permitir ingresar un emisor personalizado en cheques propios" },
    { "type": "fix", "scope": "checks", "title": "Bloquear la edición de cheques asociados a pagos o ya liquidados" },
+   { "type": "fix", "scope": "checks", "title": "Detectar números repetidos cuando coincide el CUIT o el nombre del emisor" },
+   { "type": "fix", "scope": "checks", "title": "Mostrar en un aviso los errores al validar números duplicados" },
    { "type": "docs", "scope": "checks", "title": "Documentar el cambio de emisor y la consulta en solo lectura" }
   ],
   "contributors": ["agustin"],

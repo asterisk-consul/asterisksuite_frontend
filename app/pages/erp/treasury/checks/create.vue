@@ -59,7 +59,17 @@ const handleSubmit = async (formData: CheckFormData) => {
     }
     router.push(created?.id ? `/erp/treasury/checks/${created.id}/edit` : '/erp/treasury/checks')
   } catch (error: any) {
-    toast.add({ title: 'Error al crear cheque', description: error?.data?.message, color: 'error', icon: 'i-lucide-alert-circle' })
+    const message = error?.data?.message
+    toast.add({
+      title: 'Error al crear cheque',
+      description: Array.isArray(message)
+        ? message.join(', ')
+        : typeof message === 'string' && message.trim()
+          ? message
+          : 'No se pudo crear el cheque. Revisá los datos e intentá nuevamente.',
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
   } finally {
     saving.value = false
   }

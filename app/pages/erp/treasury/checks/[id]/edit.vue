@@ -145,7 +145,17 @@ const handleSubmit = async (formData: CheckFormData) => {
     toast.add({ title: 'Cheque actualizado', color: 'success' })
     router.push('/erp/treasury/checks')
   } catch (error: any) {
-    toast.add({ title: 'Error al actualizar cheque', description: error?.data?.message, color: 'error', icon: 'i-lucide-alert-circle' })
+    const message = error?.data?.message
+    toast.add({
+      title: 'Error al actualizar cheque',
+      description: Array.isArray(message)
+        ? message.join(', ')
+        : typeof message === 'string' && message.trim()
+          ? message
+          : 'No se pudo actualizar el cheque. Revisá los datos e intentá nuevamente.',
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
   } finally {
     saving.value = false
   }

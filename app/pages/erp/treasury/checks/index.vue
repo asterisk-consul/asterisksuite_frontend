@@ -4,6 +4,7 @@ definePageMeta({ middleware: ['auth'] })
 import type { ButtonProps } from '@nuxt/ui'
 import type { SortingState } from '@tanstack/vue-table'
 import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vue'
+import type { TableFilter } from '~/components/Tablas/types/tablas.types'
 
 import { useChecks } from '~/modulos/erp/checks/composables/useChecks'
 import { checkColumns, hasInactivePaymentLink } from '~/modulos/erp/checks/columns'
@@ -19,6 +20,7 @@ import { CHECK_ALERT_DAYS_STORAGE_KEY, DEFAULT_CHECK_ALERT_DAYS, filterUpcomingC
 import type { CheckAlertCard, CheckAlertKind } from '~/modulos/erp/checks/types/check-alerts.types'
 import CheckAlertCards from '~/components/erp/CheckAlertCards.vue'
 import CheckAlertDaysSettings from '~/components/erp/CheckAlertDaysSettings.vue'
+import CheckStatusVisibilityPopover from '~/modulos/erp/checks/components/CheckStatusVisibilityPopover.vue'
 import { sumCheckTotals } from '~/modulos/erp/checks/utils/check-totals'
 import { useIntakeRecordsService } from '~/modulos/erp/intake/intake-records.service'
 import { useIntercompanyTreasuryService } from '~/modulos/erp/treasury/intercompany-treasury.service'
@@ -61,9 +63,16 @@ const releaseLinkModalOpen = ref(false)
 const releasingLinkCheck = ref<Check | null>(null)
 const releasingLink = ref(false)
 const showOnlyInactivePaymentLinks = ref(false)
-const hideConfirmedInPortfolio = ref(true)
-const hideConfirmedInReview = ref(false)
 const checkFilterValues = ref<Record<string, string>>({})
+const tableFilters = ref<TableFilter[]>([])
+const hiddenCheckStatuses = ref<string[]>([])
+const checkStatusOptions = [
+  { value: 'PENDING', label: 'Pendiente' },
+  { value: 'CONFIRMED', label: 'Confirmado' },
+  { value: 'CLEARED', label: 'Acreditado / debitado', defaultHidden: true },
+  { value: 'CANCELLED', label: 'Cancelado', defaultHidden: true },
+  { value: 'BOUNCED', label: 'Rechazado', defaultHidden: true },
+]
 
 // Deposit modal state
 const depositModalOpen = ref(false)
@@ -206,18 +215,19 @@ const alertFilteredChecks = computed(() => {
   )
   return checks.value.filter(check => matchingIds.has(check.id))
 })
-// Los avisos y la revisión de vínculos también tienen acciones sobre cheques confirmados.
-const isReviewingChecks = computed(() => Boolean(activeAlertFilter.value || showOnlyInactivePaymentLinks.value))
-const hideConfirmed = computed({
-  get: () => isReviewingChecks.value ? hideConfirmedInReview.value : hideConfirmedInPortfolio.value,
-  set: (hide: boolean) => {
-    const preference = isReviewingChecks.value ? hideConfirmedInReview : hideConfirmedInPortfolio
-    preference.value = hide
+const statusVisibilityKey = (status: string) => status === 'REJECTED' ? 'BOUNCED' : status
+const visibleAlertChecks = computed(() => alertFilteredChecks.value.filter(check =>
+  !hiddenCheckStatuses.value.includes(statusVisibilityKey(check.status))
+))
+watch(tableFilters, (filters) => {
+  const selectedStatuses = filters
+    .filter(filter => filter.column === 'status')
+    .flatMap(filter => Array.isArray(filter.value) ? filter.value : [filter.value])
+    .map(value => statusVisibilityKey(String(value)))
+  if (selectedStatuses.some(status => hiddenCheckStatuses.value.includes(status))) {
+    hiddenCheckStatuses.value = hiddenCheckStatuses.value.filter(status => !selectedStatuses.includes(status))
   }
-})
-const visibleAlertChecks = computed(() => hideConfirmed.value
-  ? alertFilteredChecks.value.filter(check => check.status !== 'CONFIRMED')
-  : alertFilteredChecks.value)
+}, { deep: true })
 const inactivePaymentLinkChecks = computed(() => checks.value.filter(hasInactivePaymentLink))
 const textFilteredChecks = computed(() => {
   const activeFilters = Object.entries(checkFilterValues.value)
@@ -729,7 +739,7 @@ const sortFields: SortField[] = [
           </span>
           <UButton label="Quitar filtro" icon="i-lucide-x" size="xs" variant="ghost" @click="clearAlertFilter" />
         </div>
-        <USwitch v-model="hideConfirmed" class="ms-auto" label="Ocultar confirmados" />
+        <CheckStatusVisibilityPopover v-model:hidden-statuses="hiddenCheckStatuses" :options="checkStatusOptions" class="ms-auto" />
       </div>
 
       <AsteriskTable
@@ -741,6 +751,7 @@ const sortFields: SortField[] = [
         :filter-fields="filterFields"
         :sort-fields="sortFields"
         v-model:filter-values="checkFilterValues"
+      v-model:filters="tableFilters"
         v-model:sorting="sorting"
       />
     </div>
