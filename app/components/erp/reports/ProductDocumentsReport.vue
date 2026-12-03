@@ -525,10 +525,17 @@ onBeforeUnmount(destroyCharts)
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto] xl:items-end">
         <UFormField label="Desde"><UInput v-model="filters.startDate" type="date" class="w-full" /></UFormField>
         <UFormField label="Hasta"><UInput v-model="filters.endDate" type="date" class="w-full" /></UFormField>
-        <UFormField label="Tipo de documento"><USelectMenu v-model="filters.documentTypeFilter" :items="documentOptions" value-key="value" class="w-full" /></UFormField>
+        <UFormField v-if="direction === 'purchases'" label="Tipo de documento"><USelectMenu v-model="filters.documentTypeFilter" :items="documentOptions" value-key="value" class="w-full" /></UFormField>
+        <UFormField v-else label="Tipo de documento">
+          <div class="flex h-10 w-full items-center gap-2 rounded-lg border border-default bg-elevated/30 px-3 text-sm text-muted">
+            <UIcon name="i-lucide-badge-check" class="size-4 shrink-0 text-success" />
+            <span class="truncate">Órdenes de venta confirmadas</span>
+          </div>
+        </UFormField>
         <UButton label="Aplicar filtros" icon="i-lucide-list-filter" :loading="loading" class="w-full justify-center xl:w-auto" @click="loadReport" />
       </div>
-      <p class="mt-3 flex items-start gap-2 text-xs text-muted"><UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0 text-primary" />El neto corresponde a documentos, no a cobros, e incluye todos sus estados. OV, remitos y facturas se analizan por separado para evitar duplicar el circuito.</p>
+      <p v-if="direction === 'sales'" class="mt-3 flex items-start gap-2 text-xs text-muted"><UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0 text-primary" />El neto corresponde a documentos, no a cobros. Solo se incluyen Órdenes de Venta confirmadas (En preparación o posteriores); se excluyen borradores, aprobadas sin confirmar y canceladas.</p>
+      <p v-else class="mt-3 flex items-start gap-2 text-xs text-muted"><UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0 text-primary" />El neto corresponde a documentos, no a cobros, e incluye todos sus estados. Facturas y remitos se analizan por separado para evitar duplicar el circuito.</p>
     </section>
 
     <UAlert v-if="error" color="error" variant="soft" title="No se pudo cargar el reporte" :description="error" icon="i-lucide-triangle-alert" />
