@@ -372,7 +372,9 @@ const calculateSuggestedWithholdings = async (baseAmount: number) => {
 const allParties = ref<Array<{
   id: string
   name: string
+  business_names?: string | null
   tax_id?: string
+  email?: string | null
   type: string
   active?: boolean
   roles?: Array<{ role: string; active: boolean }>
@@ -382,6 +384,7 @@ const partySearching = ref(false)
 const remoteParties = ref<typeof allParties.value>([])
 let partySearchTimer: ReturnType<typeof setTimeout> | undefined
 let partySearchController: AbortController | undefined
+let partySearchRequestId = 0
 const cashBoxSearch = ref('')
 const bankAccountSearch = ref('')
 const payablePartyTypes = new Set(['SUPPLIER', 'SERVICE_PROVIDER', 'UTILITY', 'TAX_AUTHORITY', 'FINANCIAL'])
@@ -397,6 +400,9 @@ const partyTypeLabels: Record<string, string> = {
 const isCustomerParty = (party: { type: string; roles?: Array<{ role: string; active: boolean }> }) =>
   party.type === 'CUSTOMER' || Boolean(party.roles?.some(role => role.role === 'CUSTOMER' && role.active))
 
+const isPayableParty = (party: { type: string; roles?: Array<{ role: string; active: boolean }> }) =>
+  payablePartyTypes.has(party.type) || Boolean(party.roles?.some(role => payablePartyTypes.has(role.role) && role.active))
+
 const formatPartyLabel = (party: { name: string; tax_id?: string; type: string }) => {
   const typeLabel = partyTypeLabels[party.type] ?? party.type
   const taxId = party.tax_id ? ` · ${party.tax_id}` : ''
@@ -405,20 +411,25 @@ const formatPartyLabel = (party: { name: string; tax_id?: string; type: string }
     : `${party.name}${party.type === 'EMPLOYEE' ? ' · Empleado · Cliente interno' : ''}${taxId}`
 }
 
+const normalizePartySearch = (value: string) =>
+  value.toLocaleLowerCase('es-AR').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 const filteredParties = computed(() => {
-  const q = partySearch.value.toLowerCase().trim()
-  // Con búsqueda activa, el servidor ya devuelve resultados acotados y
-  // filtrados por nombre/CUIT/tipo. Evitamos recorrer toda la lista local
-  // (que puede ser grande) en cada tecla.
-  const source = q.length >= 2 ? remoteParties.value : allParties.value
-  let filtered = source.filter(p =>
-    isPayment.value ? payablePartyTypes.has(p.type) : isCustomerParty(p)
-  )
+  const q = normalizePartySearch(partySearch.value.trim())
+  // La lista cargada evita perder resultados cuando la búsqueda remota limita
+  // o no devuelve una ficha que ya está disponible en el formulario.
+  const source = q.length >= 2
+    ? [...allParties.value, ...remoteParties.value]
+    : allParties.value
+  const seen = new Set<string>()
+  let filtered = source.filter(p => {
+    if (seen.has(p.id)) return false
+    seen.add(p.id)
+    return isPayment.value ? isPayableParty(p) : isCustomerParty(p)
+  })
   if (q) {
-    filtered = filtered.filter(p =>
-      p.name.toLowerCase().includes(q) ||
-      (p.tax_id && p.tax_id.includes(q))
-    )
+    filtered = filtered.filter(p => [p.name, p.business_names, p.tax_id, p.email]
+      .some(value => normalizePartySearch(String(value ?? '')).includes(q)))
   }
   return filtered.slice(0, q ? 30 : 100).map(p => ({
     label: formatPartyLabel(p),
@@ -443,6 +454,7 @@ const selectedParty = computed({
 })
 
 watch(partySearch, (value) => {
+  const requestId = ++partySearchRequestId
   if (partySearchTimer) clearTimeout(partySearchTimer)
   partySearchController?.abort()
   const query = value.trim()
@@ -451,20 +463,21 @@ watch(partySearch, (value) => {
     partySearching.value = false
     return
   }
+  partySearching.value = true
   partySearchTimer = setTimeout(async () => {
     const controller = new AbortController()
     partySearchController = controller
-    partySearching.value = true
     try {
-      remoteParties.value = await partiesService.search(
+      const results = await partiesService.search(
         query,
         isPayment.value ? [...payablePartyTypes] : ['CUSTOMER'],
         controller.signal
       )
+      if (requestId === partySearchRequestId) remoteParties.value = results
     } catch (error: any) {
-      if (error?.name !== 'AbortError') remoteParties.value = []
+      if (requestId === partySearchRequestId && error?.name !== 'AbortError') remoteParties.value = []
     } finally {
-      if (partySearchController === controller) partySearching.value = false
+      if (requestId === partySearchRequestId) partySearching.value = false
     }
   }, 160)
 })
@@ -472,6 +485,7 @@ watch(partySearch, (value) => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handlePaymentFormShortcut, true)
   if (partySearchTimer) clearTimeout(partySearchTimer)
+  partySearchRequestId++
   partySearchController?.abort()
 })
 
@@ -2653,6 +2667,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             :items="filteredParties"
             :placeholder="isPayment ? 'Buscar proveedor, impuesto o servicio...' : 'Buscar cliente...'"
             searchable
+            ignore-filter
             :loading="partySearching"
             class="w-full"
             v-model:search-term="partySearch"

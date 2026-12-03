@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
 import { useIntercompanyTreasuryService } from '~/modulos/erp/treasury/intercompany-treasury.service'
+import { useChecksService } from '~/modulos/erp/checks/service/checks.service'
+import type { CheckIssuer } from '~/modulos/erp/checks/types/checks.types'
 
 export interface CheckFormData {
   id?: string
@@ -40,6 +42,8 @@ export interface BankConceptItem {
 const props = withDefaults(defineProps<{
   modelValue?: CheckFormData
   loading?: boolean
+  readOnly?: boolean
+  readOnlyReason?: string
   bankAccountItems?: BankAccountItem[]
   bankConceptItems?: BankConceptItem[]
   currencyItems?: BankAccountItem[]
@@ -48,6 +52,8 @@ const props = withDefaults(defineProps<{
   bankAccountItems: () => [],
   bankConceptItems: () => [],
   currencyItems: () => [],
+  readOnly: false,
+  readOnlyReason: '',
 })
 
 const emit = defineEmits<{
@@ -77,15 +83,36 @@ const defaultForm: CheckFormData = {
 }
 
 const form = reactive<CheckFormData>({ ...defaultForm })
+const ownIssuer = ref<CheckIssuer | null>(null)
+const ownIssuerLoading = ref(false)
+const ownIssuerLoadFailed = ref(false)
+const ownIssuerIsCustom = ref(false)
+const checkService = useChecksService()
+let ownIssuerRequest = 0
+
+const normalizeIssuerName = (value?: string | null) =>
+  (value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-AR')
+const normalizeIssuerId = (value?: string | null) =>
+  (value ?? '').replace(/[^a-z0-9]/gi, '').toLocaleUpperCase('en-US')
+
+const syncOwnIssuerMode = () => {
+  const existing = props.modelValue
+  if (!existing?.id || !existing.is_own || !ownIssuer.value) return
+  ownIssuerIsCustom.value = normalizeIssuerName(existing.issuer_name) !== normalizeIssuerName(ownIssuer.value.issuer_name)
+    || normalizeIssuerId(existing.issuer_id) !== normalizeIssuerId(ownIssuer.value.issuer_id)
+}
 
 watch(
   () => props.modelValue,
   (val) => {
     if (!val) {
       Object.assign(form, { ...defaultForm })
+      ownIssuerIsCustom.value = false
       return
     }
     Object.assign(form, val)
+    ownIssuerIsCustom.value = Boolean(val.id && val.is_own)
+    syncOwnIssuerMode()
   },
   { immediate: true }
 )
@@ -98,12 +125,55 @@ watch(
   { deep: true }
 )
 
+watch(ownIssuer, (value) => {
+  syncOwnIssuerMode()
+  if (!value || !form.is_own || !ownIssuerIsCustom.value || form.issuer_name.trim()) return
+  form.issuer_name = value.issuer_name
+  if (!form.issuer_id.trim()) form.issuer_id = value.issuer_id ?? ''
+})
+
+watch(
+  () => form.is_own,
+  async (isOwn) => {
+    if (!isOwn) return
+    syncOwnIssuerMode()
+    if (ownIssuer.value || ownIssuerLoading.value) return
+    const request = ++ownIssuerRequest
+    ownIssuerLoading.value = true
+    ownIssuerLoadFailed.value = false
+    try {
+      ownIssuer.value = await checkService.getCurrentCompanyIssuer()
+    } catch {
+      if (request === ownIssuerRequest) ownIssuerLoadFailed.value = true
+    } finally {
+      if (request === ownIssuerRequest) ownIssuerLoading.value = false
+    }
+  },
+  { immediate: true },
+)
+
+const ownIssuerDescription = computed(() => {
+  if (props.readOnly) {
+    const identity = form.issuer_id ? ` · DNI/CUIT ${form.issuer_id}` : ''
+    return `${form.issuer_name || 'Emisor no informado'}${identity}. Estos son los datos guardados en el cheque.`
+  }
+  if (ownIssuerLoading.value) return 'Cargando los datos de la empresa activa…'
+  if (ownIssuerIsCustom.value) return 'Este cheque conservará el emisor personalizado que ingreses.'
+  if (ownIssuer.value) {
+    const identity = ownIssuer.value.issuer_id ? ` · DNI/CUIT ${ownIssuer.value.issuer_id}` : ''
+    return `${ownIssuer.value.issuer_name}${identity}. Estos datos se guardarán como emisor.`
+  }
+  if (ownIssuerLoadFailed.value) return 'Se usarán la razón social y el DNI/CUIT registrados para la empresa activa al guardar.'
+  return 'Se usarán los datos registrados para la empresa activa.'
+})
+
 const handleSubmit = () => {
+  if (props.readOnly) return
   // Validación real: los "required" visuales no bloquean el submit
   const missing: string[] = []
   if (!form.check_number?.trim()) missing.push('N° Cheque')
   if (!form.bank_name?.trim()) missing.push('Banco')
-  if (!form.issuer_name?.trim()) missing.push('Emisor')
+  if ((!form.is_own || ownIssuerIsCustom.value) && !form.issuer_name?.trim()) missing.push('Emisor')
   if (!form.amount || Number(form.amount) <= 0) missing.push('Monto')
   if (!form.issue_date) missing.push('Fecha emisión')
   if (!form.due_date) missing.push('Vencimiento')
@@ -184,6 +254,7 @@ const onBankAccountSelect = (bankId: string) => {
 }
 
 const setCheckFormat = (format: CheckFormData['check_format']) => {
+  if (props.readOnly) return
   if (form.check_format === format) return
   form.check_format = format
   if (!form.is_own && format === 'PAPER') {
@@ -195,6 +266,7 @@ const setCheckFormat = (format: CheckFormData['check_format']) => {
 }
 
 const setOrigin = (isOwn: boolean) => {
+  if (props.readOnly) return
   if (form.is_own !== isOwn) {
     form.bank_account_id = ''
     form.bank_account_company_id = ''
@@ -202,6 +274,27 @@ const setOrigin = (isOwn: boolean) => {
     form.bank_concept_id = ''
   }
   form.is_own = isOwn
+  if (isOwn) {
+    ownIssuerIsCustom.value = false
+    form.issuer_name = ownIssuer.value?.issuer_name ?? ''
+    form.issuer_id = ownIssuer.value?.issuer_id ?? ''
+  }
+}
+
+const enableCustomIssuer = () => {
+  if (props.readOnly) return
+  ownIssuerIsCustom.value = true
+  if (ownIssuer.value) {
+    if (!form.issuer_name.trim()) form.issuer_name = ownIssuer.value.issuer_name
+    if (!form.issuer_id.trim()) form.issuer_id = ownIssuer.value.issuer_id ?? ''
+  }
+}
+
+const useActiveCompanyIssuer = () => {
+  if (props.readOnly) return
+  ownIssuerIsCustom.value = false
+  form.issuer_name = ownIssuer.value?.issuer_name ?? ''
+  form.issuer_id = ownIssuer.value?.issuer_id ?? ''
 }
 
 const knownBanks = [
@@ -238,7 +331,17 @@ watch(
 </script>
 
 <template>
-  <form class="space-y-5" @submit.prevent="handleSubmit">
+  <form @submit.prevent="handleSubmit">
+    <UAlert
+      v-if="readOnly"
+      class="mb-5"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-lock-keyhole"
+      title="Cheque en solo lectura"
+      :description="readOnlyReason || 'Este cheque está asociado a un pago o ya fue liquidado.'"
+    />
+    <fieldset :disabled="readOnly" class="flex min-w-0 flex-col gap-5 border-0 p-0">
     <section class="rounded-xl border border-default bg-elevated/40 p-4 space-y-4">
       <div class="flex items-start gap-3">
         <div class="rounded-lg bg-primary/10 p-2 text-primary"><UIcon name="i-lucide-landmark" class="size-5" /></div>
@@ -313,10 +416,43 @@ watch(
     </section>
 
     <section class="rounded-xl border border-default p-4 space-y-4">
-      <div><h3 class="font-semibold">Emisor y registro</h3><p class="text-sm text-muted">Persona o empresa firmante y datos internos opcionales.</p></div>
+      <div>
+        <h3 class="font-semibold">Emisor y registro</h3>
+        <p class="text-sm text-muted">{{ form.is_own ? (ownIssuerIsCustom ? 'Ingresá el emisor que figura en el cheque.' : 'El emisor se toma de los datos de la empresa activa; podés cambiarlos si hace falta.') : 'Identificá a la persona o empresa que emitió el cheque.' }}</p>
+      </div>
       <div class="grid gap-4 md:grid-cols-2">
-        <UFormField label="Nombre o razón social del emisor" name="issuer_name" required><UInput v-model="form.issuer_name" class="w-full" placeholder="Quién emite el cheque" icon="i-lucide-user-round" /></UFormField>
-        <UFormField label="DNI o CUIT del emisor" name="issuer_id"><UInput v-model="form.issuer_id" class="w-full" placeholder="Opcional" /></UFormField>
+        <UAlert
+          v-if="form.is_own"
+          class="md:col-span-2"
+          :color="ownIssuerIsCustom ? 'warning' : 'primary'"
+          variant="subtle"
+          :icon="ownIssuerIsCustom ? 'i-lucide-pencil' : 'i-lucide-building-2'"
+          :title="ownIssuerIsCustom ? 'Emisor personalizado' : 'Emisor: empresa activa'"
+          :description="ownIssuerDescription"
+        >
+          <template v-if="!readOnly" #actions>
+            <UButton
+              v-if="ownIssuerIsCustom"
+              label="Usar empresa activa"
+              size="sm"
+              variant="outline"
+              icon="i-lucide-building-2"
+              @click="useActiveCompanyIssuer"
+            />
+            <UButton
+              v-else
+              label="Cambiar"
+              size="sm"
+              variant="outline"
+              icon="i-lucide-pencil"
+              @click="enableCustomIssuer"
+            />
+          </template>
+        </UAlert>
+        <template v-if="!form.is_own || ownIssuerIsCustom">
+          <UFormField label="Nombre o razón social del emisor" name="issuer_name" required><UInput v-model="form.issuer_name" class="w-full" placeholder="Quién emite el cheque" icon="i-lucide-user-round" /></UFormField>
+          <UFormField label="DNI o CUIT del emisor" name="issuer_id"><UInput v-model="form.issuer_id" class="w-full" placeholder="Opcional" /></UFormField>
+        </template>
         <UFormField
           v-if="form.is_own || requiresAutomaticAccreditation"
           :label="form.is_own ? 'Cuenta bancaria a debitar' : 'Cuenta bancaria de acreditación'"
@@ -356,9 +492,10 @@ watch(
       </div>
     </section>
 
-    <div class="flex justify-end gap-2 border-t border-default pt-4">
-      <UButton label="Cancelar" variant="ghost" :disabled="loading" @click="emit('cancel')" />
-      <UButton :label="modelValue?.id ? 'Guardar cambios' : 'Crear cheque'" icon="i-lucide-check" type="submit" :loading="loading" :disabled="loading" />
+    </fieldset>
+    <div class="mt-5 flex justify-end gap-2 border-t border-default pt-4">
+      <UButton :label="readOnly ? 'Volver' : 'Cancelar'" variant="ghost" :disabled="loading" @click="emit('cancel')" />
+      <UButton v-if="!readOnly" :label="modelValue?.id ? 'Guardar cambios' : 'Crear cheque'" icon="i-lucide-check" type="submit" :loading="loading" :disabled="loading" />
     </div>
   </form>
 </template>

@@ -88,6 +88,11 @@ export interface CheckNotificationAlerts {
   upcoming: CheckNotificationAlertGroup
 }
 
+export interface CheckIssuer {
+  issuer_name: string
+  issuer_id: string | null
+}
+
 export interface CreateCheckInput {
   check_format?: 'PAPER' | 'ECHEQ'
   payment_id?: string
@@ -100,7 +105,7 @@ export interface CreateCheckInput {
   bank_name: string
   bank_branch?: string
   account_number?: string
-  issuer_name: string
+  issuer_name?: string
   issuer_id?: string
   amount: number
   currency_code: string

@@ -563,7 +563,7 @@ const availableDebitCashBoxes = computed(() => {
 
 const openDebitModal = async (check: Check) => {
   debitingCheck.value = check
-  debitDate.value = todayInArgentina()
+  debitDate.value = getCheckDateKey(check.due_date) || todayInArgentina()
   debitSource.value = 'BANK'
   debitCashBoxId.value = ''
   await initCashBoxes()

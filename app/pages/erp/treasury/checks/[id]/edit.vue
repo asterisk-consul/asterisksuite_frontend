@@ -9,6 +9,7 @@ import type { CheckFormData } from '~/modulos/erp/checks/components/CheckForm.vu
 import CheckForm from '~/modulos/erp/checks/components/CheckForm.vue'
 import type { BankAccountItem } from '~/modulos/erp/checks/components/CheckForm.vue'
 import { useIntercompanyTreasuryService } from '~/modulos/erp/treasury/intercompany-treasury.service'
+import type { Check, CheckRelatedPayment } from '~/modulos/erp/checks/types/checks.types'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,9 +25,27 @@ const bankConceptItems = computed(() => bankConcepts.value
   .filter(concept => concept.is_active && concept.nature === 'CREDIT' && concept.affects_balance)
   .map(concept => ({ label: `${concept.code} - ${concept.name}`, value: concept.id })))
 
-const check = ref<CheckFormData | null>(null)
+const check = ref<(CheckFormData & Pick<Check, 'status' | 'payment_id' | 'payment' | 'payment_allocations'>) | null>(null)
 const loadingData = ref(true)
 const saving = ref(false)
+const associatedPayments = computed(() => {
+  const payments = [check.value?.payment, ...(check.value?.payment_allocations ?? []).map(allocation => allocation.payment)]
+    .filter((payment): payment is CheckRelatedPayment => Boolean(payment))
+  return [...new Map(payments.map(payment => [payment.id, payment])).values()]
+})
+const isAssociatedToPayment = computed(() => Boolean(check.value?.payment_id) || (check.value?.payment_allocations?.length ?? 0) > 0)
+const isReadOnly = computed(() => isAssociatedToPayment.value || check.value?.status === 'CLEARED')
+const readOnlyReason = computed(() => {
+  if (isAssociatedToPayment.value) {
+    const numbers = associatedPayments.value.map(payment => payment.number).filter((number): number is number => Number.isFinite(number))
+    const reference = numbers.length ? ` al pago${numbers.length > 1 ? 's' : ''} N.º ${numbers.join(', ')}` : ' a un pago'
+    return `Este cheque está asociado${reference}. Sus datos y adjuntos se muestran en solo lectura.`
+  }
+  if (check.value?.status === 'CLEARED') {
+    return 'Este cheque ya fue liquidado (cobrado o debitado). Sus datos y adjuntos se muestran en solo lectura.'
+  }
+  return ''
+})
 
 useBreadcrumbEntityLabel(
   computed(() => `/erp/treasury/checks/${route.params.id as string}`),
@@ -49,6 +68,10 @@ onMounted(async () => {
     }
     check.value = {
       id: data.id,
+      status: data.status,
+      payment_id: data.payment_id,
+      payment: data.payment,
+      payment_allocations: data.payment_allocations,
       check_format: data.check_format ?? 'PAPER',
       bank_concept_id: data.bank_concept_id ?? data.bank_concept_external_id ?? '',
       check_number: data.check_number,
@@ -95,6 +118,7 @@ onMounted(async () => {
 })
 
 const handleSubmit = async (formData: CheckFormData) => {
+  if (isReadOnly.value) return
   if (saving.value) return
   if (!formData.id) return
   saving.value = true
@@ -114,7 +138,7 @@ const handleSubmit = async (formData: CheckFormData) => {
       bank_branch: formData.bank_branch || undefined,
       account_number: formData.account_number || undefined,
       issuer_name: formData.issuer_name,
-      issuer_id: formData.issuer_id || undefined,
+      issuer_id: formData.issuer_id,
       notes: formData.notes || undefined,
       due_date: formData.due_date || undefined,
     })
@@ -131,8 +155,8 @@ const handleSubmit = async (formData: CheckFormData) => {
 <template>
   <UPage class="space-y-4 max-w-5xl mx-auto">
     <AppPageHeader
-      title="Editar cheque"
-      description="Revisá la identificación bancaria, el importe, el emisor y el vencimiento"
+      :title="isReadOnly ? 'Consultar cheque' : 'Editar cheque'"
+      :description="isReadOnly ? 'Datos registrados del cheque' : 'Revisá la identificación bancaria, el importe, el emisor y el vencimiento'"
     />
 
     <div v-if="loadingData" class="flex justify-center py-12">
@@ -142,6 +166,8 @@ const handleSubmit = async (formData: CheckFormData) => {
     <UPageCard v-else-if="check">
       <CheckForm
         :model-value="check"
+        :read-only="isReadOnly"
+        :read-only-reason="readOnlyReason"
         :loading="saving"
         :bank-account-items="bankAccountItems"
         :bank-concept-items="bankConceptItems"
@@ -154,7 +180,8 @@ const handleSubmit = async (formData: CheckFormData) => {
       v-if="check"
       entity-type="check"
       :entity-id="route.params.id as string"
-      :readonly="false"
+      :readonly="isReadOnly"
+      :allow-upload="!isReadOnly"
     />
   </UPage>
 </template>

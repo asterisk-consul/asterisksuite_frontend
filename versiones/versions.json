@@ -1,5 +1,43 @@
 [
  {
+  "version": "0.187.2-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "En cheques propios, permite cambiar los datos del emisor sugerido por la empresa activa. Los cheques asociados a pagos o ya liquidados se pueden consultar con sus datos y adjuntos en solo lectura.",
+  "changes": [
+   { "type": "fix", "scope": "checks", "title": "Permitir ingresar un emisor personalizado en cheques propios" },
+   { "type": "fix", "scope": "checks", "title": "Bloquear la edición de cheques asociados a pagos o ya liquidados" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el cambio de emisor y la consulta en solo lectura" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Permitir cambiar el emisor y consultar cheques vinculados"
+ },
+ {
+  "version": "0.187.1-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Mejorar la búsqueda de proveedores en pagos a cuenta: admite coincidencias parciales en los datos del tercero y encuentra fichas con un rol activo de proveedor aunque tengan otro tipo principal.",
+  "changes": [
+   { "type": "fix", "scope": "payments", "title": "Encontrar proveedores por coincidencias parciales al crear o editar pagos a cuenta" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar la búsqueda de proveedores en pagos a cuenta"
+ },
+ {
+  "version": "0.187.0-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Los cheques propios usan la razón social y el CUIT de la empresa activa. Se bloquea el registro de números repetidos para un mismo emisor y, al procesar un cheque propio, se propone su vencimiento como fecha inicial del débito.",
+  "changes": [
+   { "type": "feat", "scope": "checks", "title": "Usar los datos de la empresa activa como emisor de cheques propios" },
+   { "type": "feat", "scope": "checks", "title": "Evitar números duplicados para un mismo emisor al crear o editar cheques" },
+   { "type": "fix", "scope": "checks", "title": "Proponer el vencimiento como fecha inicial al procesar el débito de un cheque propio" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el emisor de cheques y la validación de números duplicados" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Validar el emisor y los números de cheques"
+ },
+ {
   "version": "0.186.0-alpha",
   "date": "2026-12-02",
   "stage": "alpha",
