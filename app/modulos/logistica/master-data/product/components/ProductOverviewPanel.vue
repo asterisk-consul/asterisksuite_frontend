@@ -5,9 +5,13 @@ import { usePhotosService } from '~/modulos/logistica/media/photos/photos.servic
 import { useUnitsStore } from '~/modulos/almacen/units/store/units.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useCompanyRole } from '~/composables/useCompanyRole'
+import { useStockService } from '~/modulos/logistica/warehouses/stock/stock.service'
+import type { ProductStockItem } from '~/modulos/logistica/warehouses/stock/stock.types'
 
 const props = defineProps<{ product: Product }>()
+const emit = defineEmits<{ 'open-stock': [] }>()
 const photosService = usePhotosService()
+const stockService = useStockService()
 const unitsStore = useUnitsStore()
 const { hasPermission } = useRoles()
 const { isOwnerOrAdmin } = useCompanyRole()
@@ -17,6 +21,9 @@ const photoUrlIndex = ref(0)
 const photoLoadFailed = ref(false)
 const photoLoading = ref(true)
 const showPhotoPreview = ref(false)
+const stockRows = ref<ProductStockItem[]>([])
+const stockSummaryLoading = ref(true)
+const stockSummaryFailed = ref(false)
 const mainPhotoUrl = computed(() => photoUrls.value[photoUrlIndex.value] ?? null)
 
 const cardUi = {
@@ -120,6 +127,31 @@ const prices = computed(() => (props.product.product_price ?? [])
     exemption: Number(price.exemption_rate ?? 0)
   })))
 
+const primaryPrice = computed(() => prices.value[0] ?? null)
+const stockUnit = computed(() => props.product.unit?.symbol || props.product.unit?.name || 'u.')
+const totalStock = computed(() => stockRows.value.reduce((sum, item) => sum + Number(item.quantity || 0), 0))
+const reservedStock = computed(() => stockRows.value.reduce((sum, item) => sum + Number(item.reserved_quantity || 0), 0))
+const availableStock = computed(() => totalStock.value - reservedStock.value)
+const stockPreviewRows = computed(() => stockRows.value
+  .filter(item => Number(item.quantity || 0) > 0 || Number(item.reserved_quantity || 0) > 0)
+  .slice(0, 4))
+
+const setupItems = computed(() => {
+  const hasPrice = !props.product.price_enabled || prices.value.length > 0
+  const hasStockUnit = !props.product.manages_stock || Boolean(props.product.unit_id)
+  const hasTax = Boolean(props.product.tax_category || taxes.value.length)
+  const hasCost = Number(props.product.current_cost ?? 0) > 0
+
+  return [
+    { label: 'Precio de venta', detail: !props.product.price_enabled ? 'No habilitado' : hasPrice ? `${prices.value.length} precio${prices.value.length === 1 ? '' : 's'} cargado${prices.value.length === 1 ? '' : 's'}` : 'Pendiente', done: hasPrice },
+    { label: 'Categoría', detail: categories.value.length ? `${categories.value.length} asignada${categories.value.length === 1 ? '' : 's'}` : 'Pendiente', done: categories.value.length > 0 },
+    { label: 'Unidad de inventario', detail: !props.product.manages_stock ? 'No aplica' : hasStockUnit ? (props.product.unit ? unitName(props.product.unit) : 'Asignada') : 'Pendiente', done: hasStockUnit },
+    { label: 'Impuestos', detail: hasTax ? 'Configurados' : 'Pendiente', done: hasTax },
+    { label: 'Costo vigente', detail: hasCost ? 'Cargado' : 'Pendiente', done: hasCost }
+  ]
+})
+const setupCompletion = computed(() => Math.round(setupItems.value.filter(item => item.done).length / setupItems.value.length * 100))
+
 const variants = computed(() => (props.product.product_variants ?? [])
   .filter(variant => !variant.deleted_at)
   .map(variant => {
@@ -161,6 +193,12 @@ const variants = computed(() => (props.product.product_variants ?? [])
 
 const accountName = (account?: { code?: string | null; name?: string | null } | null) =>
   account ? [account.code, account.name].filter(Boolean).join(' · ') : 'Sin asignar'
+const accountSummary = computed(() => [
+  { label: 'Ingresos', value: accountName(props.product.income_account) },
+  { label: 'Egresos', value: accountName(props.product.expense_account) },
+  { label: 'Inventario', value: accountName(props.product.inventory_account) }
+])
+const assignedAccountCount = computed(() => accountSummary.value.filter(account => account.value !== 'Sin asignar').length)
 
 async function loadMainPhoto() {
   const productId = props.product.id
@@ -221,13 +259,38 @@ function handlePhotoError() {
   photoLoadFailed.value = true
 }
 
+async function loadStockSummary(productId = props.product.id) {
+  stockSummaryLoading.value = true
+  stockSummaryFailed.value = false
+  if (!props.product.manages_stock) {
+    stockRows.value = []
+    stockSummaryLoading.value = false
+    return
+  }
+
+  try {
+    const result = await stockService.getStockByProduct(productId)
+    if (props.product.id === productId) stockRows.value = result
+  } catch {
+    if (props.product.id === productId) stockSummaryFailed.value = true
+  } finally {
+    if (props.product.id === productId) stockSummaryLoading.value = false
+  }
+}
+
 onMounted(() => {
   void loadMainPhoto()
+  void loadStockSummary()
   const hasDifferentPurchaseUnit = props.product.purchase_unit_id && props.product.purchase_unit_id !== props.product.unit_id
   if (hasDifferentPurchaseUnit && canReadUnits.value && !unitsStore.items.length) void unitsStore.fetchAll().catch(() => undefined)
 })
 
-watch(() => props.product.id, () => void loadMainPhoto())
+watch(() => props.product.id, (productId) => {
+  stockRows.value = []
+  stockSummaryLoading.value = true
+  void loadMainPhoto()
+  void loadStockSummary(productId)
+})
 </script>
 
 <template>
@@ -260,7 +323,7 @@ watch(() => props.product.id, () => void loadMainPhoto())
       <div class="flex min-w-0 flex-col justify-center gap-3">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
-            <p class="truncate text-lg font-semibold tracking-tight">{{ product.name }}</p>
+            <h1 class="truncate text-lg font-semibold tracking-tight">{{ product.name }}</h1>
             <p class="mt-0.5 text-sm text-muted">{{ product.sku ? `SKU ${product.sku}` : 'Sin código SKU' }}</p>
           </div>
           <UBadge :color="product.active === false ? 'neutral' : 'success'" variant="subtle">
@@ -284,7 +347,245 @@ watch(() => props.product.id, () => void loadMainPhoto())
       </template>
     </UModal>
 
-    <div class="grid items-start gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+    <section class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4" aria-label="Resumen del producto">
+      <UCard :ui="{ body: 'p-4' }" class="border-default bg-elevated/40">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-xs font-medium text-muted">Stock total</p>
+            <p v-if="!product.manages_stock" class="mt-2 text-lg font-semibold">No aplica</p>
+            <USkeleton v-else-if="stockSummaryLoading" class="mt-2 h-7 w-28" />
+            <p v-else-if="stockSummaryFailed" class="mt-2 text-sm font-semibold text-warning">No disponible</p>
+            <p v-else class="mt-1 text-2xl font-bold tabular-nums">{{ formatNumber(totalStock, 2) }} <span class="text-sm font-medium text-muted">{{ stockUnit }}</span></p>
+            <p class="mt-1 text-xs text-muted">
+              <template v-if="product.manages_stock && !stockSummaryLoading && !stockSummaryFailed && stockRows.length === 0">Sin stock cargado</template>
+              <template v-else-if="product.manages_stock && !stockSummaryLoading && !stockSummaryFailed">Disponible {{ formatNumber(availableStock, 2) }} · Reservado {{ formatNumber(reservedStock, 2) }}</template>
+              <template v-else>Inventario del producto</template>
+            </p>
+          </div>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><UIcon name="i-lucide-box" class="size-5" /></span>
+        </div>
+      </UCard>
+
+      <UCard :ui="{ body: 'p-4' }" class="border-default bg-elevated/40">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-muted">Precio de venta</p>
+            <p v-if="!product.price_enabled" class="mt-2 text-lg font-semibold">No habilitado</p>
+            <p v-else-if="primaryPrice" class="mt-1 truncate text-xl font-bold tabular-nums">{{ primaryPrice.amount }}</p>
+            <p v-else class="mt-2 text-lg font-semibold text-muted">Sin precio cargado</p>
+            <p class="mt-1 text-xs text-muted">{{ product.price_enabled ? `${prices.length} precio${prices.length === 1 ? '' : 's'} configurado${prices.length === 1 ? '' : 's'}` : 'Se puede habilitar desde la edición' }}</p>
+          </div>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-success/10 text-success"><UIcon name="i-lucide-wallet-cards" class="size-5" /></span>
+        </div>
+      </UCard>
+
+      <UCard :ui="{ body: 'p-4' }" class="border-default bg-elevated/40">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-muted">Costo vigente</p>
+            <p v-if="Number(product.current_cost ?? 0) > 0" class="mt-1 truncate text-xl font-bold tabular-nums">{{ formatMoney(product.current_cost, product.current_cost_currency) }}</p>
+            <p v-else class="mt-2 text-lg font-semibold text-muted">Sin costo cargado</p>
+            <p class="mt-1 text-xs text-muted">Origen: {{ PRODUCT_COST_SOURCE_LABELS[product.cost_source] ?? 'Sin definir' }}</p>
+          </div>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning/10 text-warning"><UIcon name="i-lucide-calculator" class="size-5" /></span>
+        </div>
+      </UCard>
+
+      <UCard :ui="{ body: 'p-4' }" class="border-default bg-elevated/40">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-xs font-medium text-muted">Margen configurado</p>
+            <p v-if="Number(product.sale_margin_percentage ?? 0) > 0" class="mt-1 text-2xl font-bold tabular-nums">{{ formatNumber(product.sale_margin_percentage, 2) }}%</p>
+            <p v-else class="mt-2 text-lg font-semibold text-muted">Sin definir</p>
+            <p class="mt-1 text-xs text-muted">Margen de venta del producto</p>
+          </div>
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning/10 text-warning"><UIcon name="i-lucide-chart-no-axes-combined" class="size-5" /></span>
+        </div>
+      </UCard>
+    </section>
+
+    <section class="grid items-start gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,0.85fr)]">
+      <div class="flex flex-col gap-3">
+        <UCard :ui="cardUi">
+          <template #header>
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold">Stock por depósito</h2>
+                <p class="mt-0.5 text-xs text-muted">{{ product.manages_stock ? 'Existencias, reservas y disponibilidad' : 'El producto no administra inventario' }}</p>
+              </div>
+              <UButton v-if="product.manages_stock" size="xs" color="primary" variant="outline" trailing-icon="i-lucide-arrow-up-right" @click="emit('open-stock')">Ver depósitos</UButton>
+            </div>
+          </template>
+
+          <div v-if="!product.manages_stock" class="rounded-xl border border-dashed border-default px-4 py-6 text-center text-sm text-muted">
+            Este producto no controla stock.
+          </div>
+          <div v-else-if="stockSummaryLoading" class="space-y-3 py-1">
+            <USkeleton v-for="index in 2" :key="index" class="h-12 rounded-lg" />
+          </div>
+          <div v-else-if="stockSummaryFailed" class="rounded-xl border border-dashed border-default px-4 py-6 text-center text-sm text-muted">
+            No se pudo cargar el stock. Podés volver a consultar desde la pestaña Depósitos.
+          </div>
+          <div v-else-if="stockPreviewRows.length" class="divide-y divide-default">
+            <div v-for="item in stockPreviewRows" :key="item.id" class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <NuxtLink :to="`/productos/warehouses/${item.warehouse_id}`" class="block truncate text-sm font-medium hover:text-primary hover:underline">
+                  {{ item.warehouses?.name ?? 'Depósito' }}
+                </NuxtLink>
+                <p class="text-xs text-muted">{{ item.warehouses?.code || 'Sin código' }}</p>
+              </div>
+              <div class="flex gap-4 text-right">
+                <div>
+                  <p class="text-[11px] text-muted">Stock</p>
+                  <p class="text-sm font-semibold tabular-nums">{{ formatNumber(item.quantity, 2) }} {{ stockUnit }}</p>
+                </div>
+                <div>
+                  <p class="text-[11px] text-muted">Disponible</p>
+                  <p class="text-sm font-semibold tabular-nums">{{ formatNumber(Number(item.quantity) - Number(item.reserved_quantity), 2) }} {{ stockUnit }}</p>
+                </div>
+              </div>
+            </div>
+            <p v-if="stockRows.length > stockPreviewRows.length" class="pt-3 text-xs text-muted">Y {{ stockRows.length - stockPreviewRows.length }} depósitos más. <button type="button" class="cursor-pointer font-medium text-primary hover:underline" @click="emit('open-stock')">Ver todos</button></p>
+          </div>
+          <div v-else class="rounded-xl border border-dashed border-default px-4 py-6 text-center">
+            <p class="text-sm font-medium">Todavía no hay stock en ningún depósito</p>
+            <p class="mt-1 text-xs text-muted">Cuando registres una compra o un ajuste, vas a ver acá la distribución.</p>
+          </div>
+        </UCard>
+
+        <UCard :ui="cardUi">
+          <template #header>
+            <div class="flex items-center gap-2">
+              <span class="flex size-7 items-center justify-center rounded-lg bg-primary/10"><UIcon name="i-lucide-sliders-horizontal" class="size-4 text-primary" /></span>
+              <h2 class="text-sm font-semibold">Configuración activa</h2>
+            </div>
+          </template>
+          <div class="flex flex-wrap gap-2">
+            <UBadge :color="product.active === false ? 'neutral' : 'success'" variant="subtle">{{ product.active === false ? 'Inactivo' : 'Activo' }}</UBadge>
+            <UBadge :color="product.manages_stock ? 'success' : 'neutral'" variant="subtle">{{ product.manages_stock ? 'Administra stock' : 'Sin control de stock' }}</UBadge>
+            <UBadge :color="product.price_enabled ? 'success' : 'neutral'" variant="subtle">{{ product.price_enabled ? 'Precio habilitado' : 'Precio deshabilitado' }}</UBadge>
+            <UBadge color="neutral" variant="subtle">{{ usageLabels[product.usage_type] ?? 'Compra y venta' }}</UBadge>
+            <UBadge color="neutral" variant="subtle">Costo {{ PRODUCT_COST_SOURCE_LABELS[product.cost_source] ?? 'sin definir' }}</UBadge>
+            <UBadge v-if="product.is_composed" color="primary" variant="subtle">Producto compuesto</UBadge>
+            <UBadge v-if="product.has_engineering" color="primary" variant="subtle">Ingeniería configurada</UBadge>
+            <UBadge v-if="product.needs_cost_recalculation" color="warning" variant="subtle">Costo por recalcular</UBadge>
+          </div>
+          <p class="mt-3 text-xs text-muted">
+            {{ product.manages_stock ? `Unidad ${unitName(product.unit)} · ${purchaseConversion}` : 'Sin administración de inventario' }}
+          </p>
+        </UCard>
+
+        <details class="group rounded-xl border border-default bg-elevated/20">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 hover:bg-muted/20 [&::-webkit-details-marker]:hidden">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10"><UIcon name="i-lucide-landmark" class="size-4 text-primary" /></span>
+              <div class="min-w-0">
+                <h2 class="truncate text-sm font-semibold">Impuestos y cuentas contables</h2>
+                <p class="text-xs text-muted">{{ product.tax_category?.name || `${taxes.length} impuesto${taxes.length === 1 ? '' : 's'} asignado${taxes.length === 1 ? '' : 's'}` }}</p>
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <UBadge color="neutral" variant="subtle" size="sm">{{ assignedAccountCount }}/3 cuentas</UBadge>
+              <UIcon name="i-lucide-chevron-down" class="size-4 text-muted transition-transform group-open:rotate-180" />
+            </div>
+          </summary>
+          <div class="grid gap-2 border-t border-default px-4 py-3 sm:grid-cols-2">
+            <div class="sm:col-span-2">
+              <p class="text-xs text-muted">Categoría fiscal</p>
+              <p class="mt-0.5 text-sm font-medium">{{ product.tax_category ? `${product.tax_category.code} · ${product.tax_category.name}` : 'Sin categoría fiscal' }}</p>
+            </div>
+            <div class="sm:col-span-2">
+              <p class="text-xs text-muted">Impuestos</p>
+              <div v-if="taxes.length" class="mt-1 flex flex-wrap gap-1.5">
+                <UBadge v-for="tax in taxes" :key="tax.id" color="neutral" variant="subtle" size="sm">{{ tax.label }}</UBadge>
+              </div>
+              <p v-else class="mt-0.5 text-sm font-medium">Sin impuestos directos asignados</p>
+            </div>
+            <div v-for="account in accountSummary" :key="account.label">
+              <p class="text-xs text-muted">Cuenta de {{ account.label.toLowerCase() }}</p>
+              <p class="mt-0.5 text-sm font-medium">{{ account.value }}</p>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <aside class="flex flex-col gap-3">
+        <UCard :ui="cardUi">
+          <template #header>
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-sm font-semibold">Ficha del producto</h2>
+              <span class="text-sm font-bold tabular-nums text-primary">{{ setupCompletion }}%</span>
+            </div>
+          </template>
+          <div class="h-2 overflow-hidden rounded-full bg-muted/60" role="progressbar" :aria-valuenow="setupCompletion" aria-valuemin="0" aria-valuemax="100" :aria-label="`Configuración del producto ${setupCompletion}%`">
+            <div class="h-full rounded-full bg-primary transition-all" :style="{ width: `${setupCompletion}%` }" />
+          </div>
+          <ul class="mt-3 divide-y divide-default">
+            <li v-for="item in setupItems" :key="item.label" class="flex items-center gap-2 py-2 first:pt-0 last:pb-0">
+              <UIcon :name="item.done ? 'i-lucide-circle-check' : 'i-lucide-circle-alert'" :class="item.done ? 'text-success' : 'text-warning'" class="size-4 shrink-0" />
+              <span class="min-w-0 flex-1 text-sm">{{ item.label }}</span>
+              <span class="text-right text-xs text-muted">{{ item.detail }}</span>
+              <UButton v-if="!item.done" :to="`/productos/${product.id}/edit`" :aria-label="`Completar ${item.label}`" icon="i-lucide-arrow-up-right" size="xs" color="neutral" variant="ghost" />
+            </li>
+          </ul>
+        </UCard>
+
+        <UCard :ui="cardUi">
+          <template #header>
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-sm font-semibold">Categorías y etiquetas</h2>
+              <UButton :to="`/productos/${product.id}/edit`" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-up-right">Editar</UButton>
+            </div>
+          </template>
+          <div class="flex flex-col gap-3">
+            <div>
+              <p class="mb-1.5 text-xs text-muted">Categorías</p>
+              <div v-if="categories.length" class="flex flex-wrap gap-1.5">
+                <UBadge v-for="category in categories" :key="category.id" color="neutral" variant="subtle">{{ category.name }}</UBadge>
+              </div>
+              <p v-else class="text-sm text-muted">Sin categorías asignadas</p>
+            </div>
+            <USeparator />
+            <div>
+              <p class="mb-1.5 text-xs text-muted">Etiquetas</p>
+              <div v-if="tags.length" class="flex flex-wrap gap-1.5">
+                <UBadge v-for="tag in tags" :key="tag.id" color="primary" variant="subtle">{{ tag.name }}</UBadge>
+              </div>
+              <p v-else class="text-sm text-muted">Sin etiquetas asignadas</p>
+            </div>
+          </div>
+        </UCard>
+
+        <UCard :ui="cardUi">
+          <template #header>
+            <div class="flex items-center gap-2">
+              <span class="flex size-7 items-center justify-center rounded-lg bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-4 text-primary" /></span>
+              <h2 class="text-sm font-semibold">Historial</h2>
+            </div>
+          </template>
+          <dl class="divide-y divide-default">
+            <div class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+              <dt class="text-xs text-muted">Creado</dt>
+              <dd class="text-right text-xs font-medium">{{ formatDate(product.created_at) }}</dd>
+            </div>
+            <div class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+              <dt class="text-xs text-muted">Actualizado</dt>
+              <dd class="text-right text-xs font-medium">{{ formatDate(product.updated_at) }}</dd>
+            </div>
+          </dl>
+        </UCard>
+      </aside>
+    </section>
+
+    <details class="group rounded-xl border border-default bg-elevated/20">
+      <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 hover:bg-muted/20 [&::-webkit-details-marker]:hidden">
+        <span>
+          <span class="block text-sm font-semibold">Datos técnicos y administrativos</span>
+          <span class="mt-0.5 block text-xs text-muted">Impuestos, cuentas, atributos, variantes y fechas</span>
+        </span>
+        <UIcon name="i-lucide-chevron-down" class="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div class="grid items-start gap-3 border-t border-default p-3 xl:grid-cols-2 2xl:grid-cols-3">
       <UCard :ui="cardUi">
         <template #header>
           <div class="flex items-center gap-2">
@@ -509,6 +810,7 @@ watch(() => props.product.id, () => void loadMainPhoto())
           </div>
         </dl>
       </UCard>
-    </div>
+      </div>
+    </details>
   </div>
 </template>

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { authService } from './auth.service'
-import type { AuthUser, CompanyMembership } from './auth.types'
+import type { ApiUpdateProfileDto, AuthUser, CompanyMembership } from './auth.types'
 import { useCurrentUserEmployee } from '~/composables/useCurrentUserEmployee'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -208,7 +208,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchMe() {
     const me = await authService.me()
-    user.value = { id: me.id, name: me.name, email: me.email, role: me.role ?? null }
+    user.value = { id: me.id, name: me.name, email: me.email, role: me.role ?? null, avatar: me.avatar ?? null }
     companies.value = me.companies ?? []
 
     // Si el host identifica una empresa, debe prevalecer sobre una selección
@@ -258,6 +258,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function updateProfile(data: ApiUpdateProfileDto, file?: File | null) {
+    const updated = await authService.updateProfile(data, file)
+    if (user.value?.id === updated.id) user.value = { ...user.value, ...updated }
+  }
+
   async function logout() {
     await authService.logout()
     resetEmployeeCache()
@@ -300,6 +305,7 @@ export const useAuthStore = defineStore('auth', () => {
     loading,
     register,
     changePassword,
+    updateProfile,
     initialized,
     isLogged,
     hasMultipleCompanies,

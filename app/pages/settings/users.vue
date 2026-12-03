@@ -24,6 +24,7 @@ interface CompanyUser {
   id: string
   name: string
   email: string
+  avatar?: string | null
   company_role: 'OWNER' | 'ADMIN' | 'USER'
 }
 
@@ -521,7 +522,7 @@ onMounted(async () => {
           :key="user.id"
           class="flex items-center gap-4 p-4 border-b border-default last:border-b-0 hover:bg-muted/50"
         >
-          <UAvatar :alt="user.name || user.email" size="sm" />
+          <UAvatar :src="user.avatar ?? undefined" :alt="user.name || user.email" loading="lazy" size="sm" />
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium truncate">{{ user.name || user.email }}</p>
             <p class="text-xs text-muted truncate">{{ user.email }}</p>

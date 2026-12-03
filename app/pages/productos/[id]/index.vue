@@ -57,6 +57,10 @@ onMounted(async () => {
   }
 })
 
+watch(() => route.hash, (hash) => {
+  if (hash === '#stock') activeTab.value = 'stock'
+})
+
 watch(activeTab, async (tab) => {
   if (tab === 'engineering') await engineering.init()
   if (tab === 'costing') await Promise.all([costing.init(), templates.init()])
@@ -112,15 +116,13 @@ const handleComponentSaved = async () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="flex flex-col gap-6">
     <!-- Header -->
     <div class="flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <UButton variant="ghost" color="neutral" icon="i-heroicons-arrow-left" to="/productos" size="sm" />
-        <div>
-          <h1 class="text-xl font-bold">{{ product?.name ?? 'Detalle del producto' }}</h1>
-          <p class="text-sm text-muted">{{ product?.sku ? `SKU ${product.sku}` : 'Sin SKU' }}</p>
-        </div>
+      <div class="flex min-w-0 items-center gap-2 text-sm">
+        <NuxtLink to="/productos" class="text-muted transition-colors hover:text-primary">Productos</NuxtLink>
+        <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
+        <span class="truncate font-medium">Detalle del producto</span>
       </div>
       <div class="flex items-center gap-2">
         <UButton
@@ -141,7 +143,7 @@ const handleComponentSaved = async () => {
         <div v-if="loading" class="mt-4 grid gap-4 sm:grid-cols-2">
           <USkeleton v-for="index in 6" :key="index" class="h-48 rounded-xl" />
         </div>
-        <ProductOverviewPanel v-else-if="product" :product="product" />
+        <ProductOverviewPanel v-else-if="product" :product="product" @open-stock="activeTab = 'stock'" />
       </template>
 
       <!-- ─── TAB INGENIERÍA ─────────────────────────────────── -->

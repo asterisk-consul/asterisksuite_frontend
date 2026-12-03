@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.187.5-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Renovar la ficha de producto con indicadores de stock, precio, costo y margen, existencias por depósito y avance de configuración.",
+  "changes": [
+   { "type": "feat", "scope": "products", "title": "Mostrar métricas, stock por depósito y avance de configuración en la ficha" },
+   { "type": "style", "scope": "products", "title": "Reorganizar la ficha con un resumen visual y detalles desplegables" },
+   { "type": "docs", "scope": "products", "title": "Actualizar la guía de consulta de la ficha del producto" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar el resumen de la ficha del producto"
+ },
+ {
   "version": "0.187.4-alpha",
   "date": "2026-12-03",
   "stage": "alpha",

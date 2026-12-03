@@ -196,7 +196,7 @@ const showTaskModal = ref(false)
 const showDeleteModal = ref(false)
 const selectedTask = ref<TaskRecord | null>(null)
 type BoardWorkspaceTab = 'SUMMARY' | 'LIST' | 'BOARD' | 'TIMELINE' | 'CALENDAR' | 'DOCUMENTS' | 'ATTACHMENTS'
-type BoardTaskRow = { id: string; key: string; title: string; list: string; priority: string; assignee: string; due: string; time: string; remaining: string; client: string; categoryName: string; labelsText: string; task: TaskRecord; columnId: string }
+type BoardTaskRow = { id: string; key: string; title: string; list: string; priority: string; assignee: string; assigneeAvatar?: string | null; due: string; time: string; remaining: string; client: string; categoryName: string; labelsText: string; task: TaskRecord; columnId: string }
 const boardWorkspaceExpanded = ref(false)
 const workspaceExpandLabel = computed(() => boardWorkspaceExpanded.value ? 'Salir de la vista expandida' : 'Expandir Tareas')
 const activeBoardTab = ref<BoardWorkspaceTab>('SUMMARY')
@@ -242,14 +242,19 @@ const taskForm = reactive({
 const memberToAdd = ref('NONE')
 const memberRoleToAdd = ref<TaskMemberRole>('COLLABORATOR')
 
-const memberOptions = computed(() => [{ label: 'Sin asignar', value: 'NONE' }, ...members.value.map(member => ({ label: member.name, value: member.id }))])
+function memberOption(member: TaskMember) {
+  return { label: member.name, value: member.id, avatar: { src: member.avatar ?? undefined, alt: member.name, loading: 'lazy' as const } }
+}
+
+const memberDirectory = computed(() => new Map(members.value.map(member => [member.id, member])))
+const memberOptions = computed(() => [{ label: 'Sin asignar', value: 'NONE' }, ...members.value.map(memberOption)])
 const selectMenuUi = { base: 'w-full min-w-0', value: 'min-w-0 truncate', content: 'z-[10030] max-w-[calc(100vw-2rem)]', itemLabel: 'min-w-0 truncate' }
 const stackedModalSelectMenuUi = { ...selectMenuUi, content: 'z-[10030] max-w-[calc(100vw-2rem)]' }
 const taskMemberOptions = computed(() => [
   { label: 'Seleccionar persona', value: 'NONE' },
   ...members.value
     .filter(member => member.id !== taskForm.assigned_to && !taskForm.members.some(assignment => assignment.user_id === member.id))
-    .map(member => ({ label: member.name, value: member.id })),
+    .map(memberOption),
 ])
 const taskMemberRoleOptions = [
   { label: 'Colaborador', value: 'COLLABORATOR' },
@@ -291,7 +296,7 @@ const categoryOptions = computed(() => categories.value.filter(category => categ
 const taskCategoryChoices = computed(() => categories.value.filter(category => category.active || taskForm.category_id === category.id))
 const subtaskCategoryOptions = computed(() => categories.value.filter(category => category.active).map(category => ({ label: category.name, value: category.id })))
 const categoryFilterOptions = computed(() => categories.value.filter(category => category.active).map(category => ({ label: category.name, value: category.id })))
-const boardFilterMemberOptions = computed(() => [{ label: 'Sin miembros', value: 'NONE' }, { label: 'Asignadas a mí', value: 'ME' }, ...members.value.map(member => ({ label: member.name, value: member.id }))])
+const boardFilterMemberOptions = computed(() => [{ label: 'Sin miembros', value: 'NONE' }, { label: 'Asignadas a mí', value: 'ME' }, ...members.value.map(memberOption)])
 const activeBoardFilterCount = computed(() => Number(!!taskFilters.search.trim()) + Number(taskFilters.member_ids.length > 0) + Number(taskFilters.label_ids.length > 0) + Number(taskFilters.category_ids.length > 0) + Number(taskFilters.party_ids.length > 0) + Number(taskFilters.completion !== 'ALL') + Number(taskFilters.priority !== 'ALL') + Number(taskFilters.due_status !== 'ALL'))
 const visibleBoardColumns = computed(() => (board.value?.columns ?? []).filter(column => !hideCompletedColumns.value || !column.is_closed))
 const boardGridTemplateColumns = computed(() => [
@@ -314,7 +319,8 @@ const boardTaskRows = computed<BoardTaskRow[]>(() => (board.value?.columns ?? []
   title: task.title,
   list: column.name,
   priority: priorityLabel(task.priority),
-  assignee: task.assignee?.name ?? members.value.find(member => member.id === task.assigned_to)?.name ?? 'Sin asignar',
+  assignee: task.assignee?.name ?? memberDirectory.value.get(task.assigned_to ?? '')?.name ?? 'Sin asignar',
+  assigneeAvatar: task.assignee?.avatar ?? memberDirectory.value.get(task.assigned_to ?? '')?.avatar,
   due: formatDueDate(task.due_at),
   time: formatWorkedTime(taskTrackedMinutes(task)),
   remaining: task.remaining_minutes_total || task.remaining_minutes != null ? formatWorkedTime(task.remaining_minutes_total ?? task.remaining_minutes ?? 0) : '',
@@ -531,6 +537,7 @@ const attachmentRows = computed(() => boardAttachments.value.map(item => ({
 const documentRows = computed(() => attachmentRows.value.filter(file => file.mime_type === 'application/pdf'))
 const UButtonComponent = resolveComponent('UButton')
 const UBadgeComponent = resolveComponent('UBadge')
+const UAvatarComponent = resolveComponent('UAvatar')
 const boardTaskColumns: ExtendedColumn<BoardTaskRow>[] = [
   { accessorKey: 'key', header: 'Clave', meta: { label: 'Clave', filter: { type: 'text', operators: ['contains', 'equals'] } } },
   { accessorKey: 'title', header: 'Tarea', cell: ({ row }) => h(UButtonComponent, { label: row.original.title, color: 'neutral', variant: 'link', class: 'max-w-full justify-start truncate px-0 text-left font-medium', onClick: () => openBoardTask(row.original) }), meta: { label: 'Tarea', filter: { type: 'text', operators: ['contains', 'equals'] } } },
@@ -540,7 +547,21 @@ const boardTaskColumns: ExtendedColumn<BoardTaskRow>[] = [
   { accessorKey: 'priority', header: 'Prioridad', cell: ({ row }) => h(UBadgeComponent, { color: priorityColor(row.original.task.priority), variant: 'subtle', size: 'xs', class: 'max-w-full truncate' }, () => row.original.priority), meta: { label: 'Prioridad', filter: { type: 'select', options: ['Baja', 'Normal', 'Alta', 'Urgente'].map(value => ({ label: value, value })) } } },
   { accessorKey: 'time', header: 'Tiempo', cell: ({ row }) => h('span', { class: 'inline-flex items-center gap-1 whitespace-nowrap text-sm text-muted' }, [h(resolveComponent('UIcon'), { name: 'i-lucide-clock-3', class: 'size-3.5' }), row.original.time]), meta: { label: 'Tiempo', filter: { type: 'text', operators: ['contains', 'equals'] } } },
   { accessorKey: 'remaining', header: 'Tiempo restante', cell: ({ row }) => row.original.remaining ? h('span', { class: 'inline-flex items-center gap-1 whitespace-nowrap text-sm text-warning' }, [h(resolveComponent('UIcon'), { name: 'i-lucide-hourglass', class: 'size-3.5' }), row.original.remaining]) : h('span', { class: 'text-xs text-muted' }, '—'), meta: { label: 'Tiempo restante', filter: { type: 'text', operators: ['contains', 'equals'] } } },
-  { accessorKey: 'assignee', header: 'Responsable', meta: { label: 'Responsable', filter: { type: 'text', operators: ['contains', 'equals'] } } },
+  {
+    accessorKey: 'assignee',
+    header: 'Responsable',
+    cell: ({ row: { original } }) => h('div', { class: 'flex min-w-0 items-center gap-2' }, [
+      original.task.assigned_to ? h(UAvatarComponent, {
+        src: original.assigneeAvatar ?? undefined,
+        alt: original.assignee,
+        loading: 'lazy',
+        size: '2xs',
+        'aria-hidden': true,
+      }) : null,
+      h('span', { class: 'truncate' }, original.assignee),
+    ]),
+    meta: { label: 'Responsable', filter: { type: 'text', operators: ['contains', 'equals'] } },
+  },
   { accessorKey: 'due', header: 'Vencimiento', meta: { label: 'Vencimiento', filter: { type: 'text', operators: ['contains', 'equals'] } } },
   { accessorKey: 'client', header: 'Cliente', meta: { label: 'Cliente', filter: { type: 'text', operators: ['contains', 'equals'] } } },
 ]
@@ -2389,7 +2410,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <div v-if="boardPeople.length" class="flex items-center -space-x-2" aria-label="Personas con tareas en este tablero">
-            <button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)">{{ person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</button>
+            <button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button>
             <span v-if="boardPeopleExtraCount" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-xs font-semibold text-muted" :title="`${boardPeopleExtraCount} personas más`">+{{ boardPeopleExtraCount }}</span>
           </div>
           <UPopover v-model:open="filterOpen" :content="{ align: 'end', sideOffset: 8 }">
@@ -2486,8 +2507,8 @@ onBeforeUnmount(() => {
                 <div v-if="task.labels?.length" class="mt-2 flex flex-wrap gap-1.5"><span v-for="label in task.labels" :key="label.id" class="inline-flex min-h-6 min-w-8 max-w-36 items-center justify-center truncate rounded px-2 py-1 text-[11px] font-semibold" :style="labelChipStyle(label.color)" :title="label.name ?? `${labelColorName(label.color)} · solo color`" :aria-label="label.name ?? `${labelColorName(label.color)} · etiqueta sin nombre`"><template v-if="label.name">{{ label.name }}</template><span v-else class="sr-only">{{ labelColorName(label.color) }}</span></span></div>
                 <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   <span v-if="task.party" class="inline-flex min-w-0 items-center gap-1"><UIcon name="i-lucide-building-2" class="size-3.5 shrink-0"/><span class="max-w-36 truncate">{{ task.party.name }}</span></span>
-                  <span v-if="task.assignee" class="inline-flex min-w-0 items-center gap-1"><UIcon name="i-lucide-user-round" class="size-3.5 shrink-0"/><span class="max-w-28 truncate">{{ task.assignee.name }}</span></span>
-                  <span v-for="member in task.members?.slice(0, 2)" :key="member.user_id" class="inline-flex min-w-0 items-center gap-1" :title="`${member.name} · ${taskMemberRoleLabel(member.role)}`"><UIcon name="i-lucide-users-round" class="size-3.5 shrink-0"/><span class="max-w-24 truncate">{{ member.name }}</span></span>
+                  <span v-if="task.assignee" class="inline-flex min-w-0 items-center gap-1"><UAvatar :src="task.assignee.avatar ?? undefined" :alt="task.assignee.name" loading="lazy" size="3xs" aria-hidden="true" /><span class="max-w-28 truncate">{{ task.assignee.name }}</span></span>
+                  <span v-for="member in task.members?.slice(0, 2)" :key="member.user_id" class="inline-flex min-w-0 items-center gap-1" :title="`${member.name} · ${taskMemberRoleLabel(member.role)}`"><UAvatar :src="member.avatar ?? undefined" :alt="member.name" loading="lazy" size="3xs" aria-hidden="true" /><span class="max-w-24 truncate">{{ member.name }}</span></span>
                   <span v-if="(task.members?.length ?? 0) > 2" class="text-muted">+{{ (task.members?.length ?? 0) - 2 }}</span>
                   <span v-if="task.due_at" class="inline-flex items-center gap-1" :class="isOverdue(task) ? 'text-error' : ''"><UIcon name="i-lucide-calendar-clock" class="size-3.5"/>{{ formatDueDate(task.due_at) }}</span>
                   <span class="inline-flex items-center gap-1" :title="`Tiempo acumulado${task.subtasks_count ? ', incluye subtareas' : ''}`"><UIcon name="i-lucide-clock-3" class="size-3.5"/>{{ formatWorkedTime(taskTrackedMinutes(task)) }}</span>
@@ -2525,7 +2546,7 @@ onBeforeUnmount(() => {
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <div class="flex items-center -space-x-2" aria-label="Filtrar resumen por persona">
             <button type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-muted transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes('NONE') ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" title="Filtrar tareas sin miembros" aria-label="Filtrar tareas sin miembros" :aria-pressed="taskFilters.member_ids.includes('NONE')" @click="toggleBoardMemberFilter('NONE')"><UIcon name="i-lucide-user-round" class="size-4" /></button>
-            <button v-for="person in summaryPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)">{{ person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</button>
+            <button v-for="person in summaryPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button>
             <span v-if="summaryPeopleExtraCount" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-xs font-semibold text-muted" :title="`${summaryPeopleExtraCount} personas más`">+{{ summaryPeopleExtraCount }}</span>
           </div>
           <UPopover v-model:open="filterOpen" :content="{ align: 'start', sideOffset: 8 }">
@@ -2565,7 +2586,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else-if="activeBoardTab === 'TIMELINE'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id">{{ person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(member => ({ label: member.name, value: member.id }))]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
           <div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div>
         </div>
         <div class="w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-default">
@@ -2577,7 +2598,7 @@ onBeforeUnmount(() => {
             <div v-for="row in timelineVisibleRows" :key="row.id" class="grid min-h-12 grid-cols-[minmax(18rem,2fr)_9rem_12rem_minmax(42rem,4fr)] border-b border-default/70 text-sm last:border-b-0 hover:bg-elevated/30">
               <button type="button" class="flex min-w-0 items-center gap-2 px-3 text-left" @click="openBoardTask(row)"><span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="truncate" :class="row.task.completed_at ? 'text-muted line-through' : ''">{{ row.title }}</span></button>
               <div class="flex items-center border-l border-default px-2"><UBadge :color="row.task.completed_at || board?.columns.find(column => column.id === row.columnId)?.is_closed ? 'success' : 'neutral'" variant="subtle" size="xs" class="max-w-full truncate">{{ row.list }}</UBadge></div>
-              <div class="flex min-w-0 items-center gap-2 border-l border-default px-2"><span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold">{{ row.assignee === 'Sin asignar' ? '○' : row.assignee.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</span><span class="truncate">{{ row.assignee }}</span></div>
+              <div class="flex min-w-0 items-center gap-2 border-l border-default px-2"><UAvatar :src="row.assigneeAvatar ?? undefined" :alt="row.task.assigned_to ? row.assignee : undefined" :icon="row.task.assigned_to ? undefined : 'i-lucide-user-round'" loading="lazy" size="xs" class="size-7 shrink-0" aria-hidden="true" /><span class="truncate">{{ row.assignee }}</span></div>
               <div class="relative min-h-12 border-l border-default">
                 <span v-for="period in timelinePeriods" :key="period.label" class="pointer-events-none absolute inset-y-0 border-l border-default/70" :style="{ left: `${period.left}%` }" />
                 <div v-if="timelineTodayPosition !== null" class="absolute inset-y-0 z-10 w-px bg-primary" :style="{ left: `${timelineTodayPosition}%` }"><span class="absolute -top-1 -left-1.5 size-3 rotate-45 bg-primary" /></div>
@@ -2590,7 +2611,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else-if="activeBoardTab === 'CALENDAR'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id">{{ person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(member => ({ label: member.name, value: member.id }))]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
           <div class="flex items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setCalendarToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftCalendarMonth(-1)"/><span class="min-w-28 px-2 text-center text-sm font-medium capitalize">{{ calendarHeading }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftCalendarMonth(1)"/><USelectMenu :model-value="calendarView" :items="[{ label: 'Mes', value: 'MONTH' }, { label: 'Semana', value: 'WEEK' }]" value-key="value" class="w-28" :ui="selectMenuUi" aria-label="Período del calendario" @update:model-value="calendarChangeView"/></div>
         </div>
         <div class="max-h-[70vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default">
@@ -2828,7 +2849,7 @@ onBeforeUnmount(() => {
                       <h4 class="text-xs font-semibold uppercase tracking-wide text-muted">Usuarios que podrán ver la tarea</h4>
                       <p v-if="!taskShareUsers.length && !taskShareLoading" class="text-sm text-muted">La empresa no tiene usuarios activos.</p>
                       <button v-for="member in taskShareUsers" :key="member.id" type="button" class="flex w-full items-center gap-3 rounded-lg border border-default px-3 py-2 text-left transition-colors hover:bg-elevated" :class="taskShareUserIds.includes(member.id) ? 'border-primary bg-primary/10' : ''" :aria-pressed="taskShareUserIds.includes(member.id)" @click="taskShareUserIds = taskShareUserIds.includes(member.id) ? taskShareUserIds.filter(id => id !== member.id) : [...taskShareUserIds, member.id]">
-                        <span class="flex size-4 items-center justify-center rounded border" :class="taskShareUserIds.includes(member.id) ? 'border-primary bg-primary text-inverted' : 'border-muted'"><UIcon v-if="taskShareUserIds.includes(member.id)" name="i-lucide-check" class="size-3"/></span><span class="text-sm">{{ member.name }}</span>
+                        <span class="flex size-4 items-center justify-center rounded border" :class="taskShareUserIds.includes(member.id) ? 'border-primary bg-primary text-inverted' : 'border-muted'"><UIcon v-if="taskShareUserIds.includes(member.id)" name="i-lucide-check" class="size-3"/></span><UAvatar :src="member.avatar ?? undefined" :alt="member.name" loading="lazy" size="2xs" aria-hidden="true" /><span class="text-sm">{{ member.name }}</span>
                       </button>
                     </div>
                     <label class="flex items-start gap-2 text-sm"><UCheckbox v-model="taskShareIncludeSubtasks" /><span>Incluir subtareas, sus descripciones, fechas, progreso y tiempo</span></label>
@@ -2925,10 +2946,10 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="taskForm.members.length" class="divide-y divide-default rounded-lg border border-default px-3">
                   <div v-for="member in taskForm.members" :key="member.user_id" class="flex flex-wrap items-center gap-2 py-2.5">
-                    <UIcon name="i-lucide-user-round" class="size-4 text-muted" />
-                    <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ members.find(person => person.id === member.user_id)?.name ?? 'Usuario de la empresa' }}</span>
+                    <UAvatar :src="memberDirectory.get(member.user_id)?.avatar ?? undefined" :alt="memberDirectory.get(member.user_id)?.name ?? 'Usuario'" loading="lazy" size="2xs" aria-hidden="true" />
+                    <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ memberDirectory.get(member.user_id)?.name ?? 'Usuario de la empresa' }}</span>
                     <USelectMenu v-model="member.role" :items="taskMemberRoleOptions" value-key="value" :disabled="!canEditTask" class="w-full min-w-0 sm:w-36" :ui="selectMenuUi" aria-label="Rol del miembro" />
-                    <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" :disabled="!canEditTask" :aria-label="`Quitar ${members.find(person => person.id === member.user_id)?.name ?? 'miembro'}`" @click="removeTaskMember(member.user_id)" />
+                    <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" :disabled="!canEditTask" :aria-label="`Quitar ${memberDirectory.get(member.user_id)?.name ?? 'miembro'}`" @click="removeTaskMember(member.user_id)" />
                   </div>
                 </div>
                 <p v-else class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Todavía no hay miembros asociados.</p>
@@ -2992,8 +3013,8 @@ onBeforeUnmount(() => {
           <div v-if="taskForm.assigned_to !== 'NONE' || taskForm.members.length" class="space-y-1.5">
             <p class="text-xs font-medium text-muted">Personas asociadas</p>
             <div class="flex flex-wrap gap-1.5">
-              <UBadge v-if="taskForm.assigned_to !== 'NONE'" color="primary" variant="subtle"><UIcon name="i-lucide-user-round-check" class="mr-1 size-3"/>{{ members.find(member => member.id === taskForm.assigned_to)?.name ?? 'Responsable principal' }} · Responsable</UBadge>
-              <UBadge v-for="member in taskForm.members" :key="member.user_id" color="neutral" variant="subtle"><UIcon name="i-lucide-users-round" class="mr-1 size-3"/>{{ members.find(person => person.id === member.user_id)?.name ?? 'Miembro' }} · {{ taskMemberRoleLabel(member.role) }}</UBadge>
+              <UBadge v-if="taskForm.assigned_to !== 'NONE'" color="primary" variant="subtle"><UAvatar :src="memberDirectory.get(taskForm.assigned_to)?.avatar ?? undefined" :alt="memberDirectory.get(taskForm.assigned_to)?.name ?? 'Responsable'" loading="lazy" size="3xs" class="mr-1" aria-hidden="true" />{{ memberDirectory.get(taskForm.assigned_to)?.name ?? 'Responsable principal' }} · Responsable</UBadge>
+              <UBadge v-for="member in taskForm.members" :key="member.user_id" color="neutral" variant="subtle"><UAvatar :src="memberDirectory.get(member.user_id)?.avatar ?? undefined" :alt="memberDirectory.get(member.user_id)?.name ?? 'Miembro'" loading="lazy" size="3xs" class="mr-1" aria-hidden="true" />{{ memberDirectory.get(member.user_id)?.name ?? 'Miembro' }} · {{ taskMemberRoleLabel(member.role) }}</UBadge>
             </div>
           </div>
           <div v-if="selectedTask" class="flex flex-wrap items-center gap-2">
@@ -3043,7 +3064,7 @@ onBeforeUnmount(() => {
                 </form>
                 <div v-if="workLogs.length" class="divide-y divide-default rounded-lg border border-default px-3">
                   <article v-for="log in workLogs" :key="log.id" class="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2.5 text-sm">
-                    <UBadge color="primary" variant="subtle" size="xs">{{ formatWorkedTime(log.minutes) }}</UBadge><span class="font-medium">{{ log.user_name }}</span><time class="text-xs text-muted">{{ formatCommentDate(log.created_at) }}</time><p v-if="log.description" class="basis-full text-xs text-muted">{{ log.description }}</p>
+                    <UBadge color="primary" variant="subtle" size="xs">{{ formatWorkedTime(log.minutes) }}</UBadge><UAvatar :src="log.user_avatar ?? undefined" :alt="log.user_name" loading="lazy" size="3xs" aria-hidden="true" /><span class="font-medium">{{ log.user_name }}</span><time class="text-xs text-muted">{{ formatCommentDate(log.created_at) }}</time><p v-if="log.description" class="basis-full text-xs text-muted">{{ log.description }}</p>
                   </article>
                 </div>
                 <p v-else class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Todavía no se registró tiempo directamente en esta tarea.</p>
@@ -3190,7 +3211,7 @@ onBeforeUnmount(() => {
                   <div v-if="commentsLoading" class="flex items-center gap-2 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Cargando comentarios…</div>
                   <p v-else-if="!comments.length" class="py-6 text-center text-sm text-muted">Todavía no hay comentarios.</p>
                   <article v-for="comment in comments" :key="comment.id" class="flex gap-2.5">
-                    <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{{ comment.author?.name?.slice(0, 1) ?? 'U' }}</div>
+                    <UAvatar :src="comment.author?.avatar ?? undefined" :alt="comment.author?.name ?? 'Usuario'" loading="lazy" size="sm" class="shrink-0" aria-hidden="true" />
                     <div class="min-w-0 flex-1 rounded-lg bg-elevated/50 p-2.5">
                       <div class="mb-1 flex flex-wrap items-baseline justify-between gap-2"><span class="text-sm font-medium">{{ comment.author?.name ?? 'Usuario' }}</span><time :datetime="comment.created_at" class="text-xs text-muted">{{ formatCommentDate(comment.created_at) }}</time></div>
                       <p class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>

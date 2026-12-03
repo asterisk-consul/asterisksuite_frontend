@@ -63,7 +63,7 @@ onBeforeUnmount(() => activeRequest?.abort())
   <div class="flex min-w-0 flex-col gap-3 pt-3" :aria-busy="loading">
     <ol v-if="entries.length" class="divide-y divide-default">
       <li v-for="entry in entries" :key="entry.id" class="flex items-start gap-2.5 px-1 py-3">
-        <UAvatar :alt="entry.author?.name" :icon="entry.author ? undefined : 'i-lucide-user-round'" size="sm" class="mt-0.5 shrink-0" aria-hidden="true" />
+        <UAvatar :src="entry.author?.avatar ?? undefined" :alt="entry.author?.name" :icon="entry.author ? undefined : 'i-lucide-user-round'" loading="lazy" size="sm" class="mt-0.5 shrink-0" aria-hidden="true" />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <p class="min-w-0 break-words text-sm">

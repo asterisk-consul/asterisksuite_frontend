@@ -40,6 +40,13 @@ export interface ApiChangePasswordDto {
   newPassword: string
 }
 
+export interface ApiUpdateProfileDto {
+  name?: string
+  email?: string
+  currentPassword?: string
+  removeAvatar?: boolean
+}
+
 export interface ApiMessageResponse {
   message: string
 }
