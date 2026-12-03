@@ -1,5 +1,83 @@
 [
  {
+  "version": "0.187.5-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Renovar la ficha de producto con indicadores de stock, precio, costo y margen, existencias por depósito y avance de configuración.",
+  "changes": [
+   { "type": "feat", "scope": "products", "title": "Mostrar métricas, stock por depósito y avance de configuración en la ficha" },
+   { "type": "style", "scope": "products", "title": "Reorganizar la ficha con un resumen visual y detalles desplegables" },
+   { "type": "docs", "scope": "products", "title": "Actualizar la guía de consulta de la ficha del producto" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar el resumen de la ficha del producto"
+ },
+ {
+  "version": "0.187.4-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "La cartera de cheques incorpora un selector de estados visibles. Se ocultan inicialmente los cheques acreditados/debitados, cancelados y rechazados; cada usuario puede volver a mostrarlos.",
+  "changes": [
+   { "type": "feat", "scope": "checks", "title": "Elegir los estados visibles de la cartera de cheques" },
+   { "type": "fix", "scope": "checks", "title": "Ocultar por defecto los cheques acreditados, cancelados y rechazados" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el selector de estados y sus preferencias" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Elegir qué estados mostrar en la cartera de cheques"
+ },
+ {
+  "version": "0.187.3-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Incluir un comando para aplicar a las bases tenant existentes el esquema y los permisos del módulo Acreedores, necesario para usar pagos asociados a préstamos.",
+  "changes": [
+   { "type": "fix", "scope": "creditors", "title": "Aplicar la migración de Acreedores a las bases tenant existentes" },
+   { "type": "docs", "scope": "creditors", "title": "Documentar el comando de migración y su alcance por empresa" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Agregar el comando de migración tenant de Acreedores"
+ },
+ {
+  "version": "0.187.2-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "En cheques propios, permite cambiar los datos del emisor sugerido por la empresa activa. Los cheques asociados a pagos o ya liquidados se pueden consultar con sus datos y adjuntos en solo lectura. La validación detecta números repetidos por CUIT o nombre normalizado y muestra el motivo en un aviso.",
+  "changes": [
+   { "type": "fix", "scope": "checks", "title": "Permitir ingresar un emisor personalizado en cheques propios" },
+   { "type": "fix", "scope": "checks", "title": "Bloquear la edición de cheques asociados a pagos o ya liquidados" },
+   { "type": "fix", "scope": "checks", "title": "Detectar números repetidos cuando coincide el CUIT o el nombre del emisor" },
+   { "type": "fix", "scope": "checks", "title": "Mostrar en un aviso los errores al validar números duplicados" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el cambio de emisor y la consulta en solo lectura" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Permitir cambiar el emisor y consultar cheques vinculados"
+ },
+ {
+  "version": "0.187.1-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Mejorar la búsqueda de proveedores en pagos a cuenta: admite coincidencias parciales en los datos del tercero y encuentra fichas con un rol activo de proveedor aunque tengan otro tipo principal.",
+  "changes": [
+   { "type": "fix", "scope": "payments", "title": "Encontrar proveedores por coincidencias parciales al crear o editar pagos a cuenta" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar la búsqueda de proveedores en pagos a cuenta"
+ },
+ {
+  "version": "0.187.0-alpha",
+  "date": "2026-12-03",
+  "stage": "alpha",
+  "notes": "Los cheques propios usan la razón social y el CUIT de la empresa activa. Se bloquea el registro de números repetidos para un mismo emisor y, al procesar un cheque propio, se propone su vencimiento como fecha inicial del débito.",
+  "changes": [
+   { "type": "feat", "scope": "checks", "title": "Usar los datos de la empresa activa como emisor de cheques propios" },
+   { "type": "feat", "scope": "checks", "title": "Evitar números duplicados para un mismo emisor al crear o editar cheques" },
+   { "type": "fix", "scope": "checks", "title": "Proponer el vencimiento como fecha inicial al procesar el débito de un cheque propio" },
+   { "type": "docs", "scope": "checks", "title": "Documentar el emisor de cheques y la validación de números duplicados" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Validar el emisor y los números de cheques"
+ },
+ {
   "version": "0.186.0-alpha",
   "date": "2026-12-02",
   "stage": "alpha",

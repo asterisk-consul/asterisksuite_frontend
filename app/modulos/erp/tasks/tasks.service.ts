@@ -1,6 +1,7 @@
 export interface TaskMember {
   id: string
   name: string
+  avatar?: string | null
 }
 
 export type TaskMemberRole = 'COLLABORATOR' | 'REVIEWER' | 'OBSERVER'
@@ -8,6 +9,7 @@ export type TaskMemberRole = 'COLLABORATOR' | 'REVIEWER' | 'OBSERVER'
 export interface TaskMemberAssignment {
   user_id: string
   name: string
+  avatar?: string | null
   role: TaskMemberRole
 }
 
@@ -192,6 +194,7 @@ export interface TaskWorkLog {
   id: string
   user_id: string
   user_name: string
+  user_avatar?: string | null
   minutes: number
   description: string | null
   created_at: string
@@ -203,10 +206,7 @@ export interface TaskWorkLogInput {
   description?: string
 }
 
-export interface TaskHistoryAuthor {
-  id: string
-  name: string
-}
+export type TaskHistoryAuthor = TaskMember
 
 export interface TaskHistoryEntry {
   id: string

@@ -67,6 +67,7 @@ export async function apiProxy(
     body?: any
     query?: FetchOptions['query']
     rawResponse?: boolean
+    contentType?: string
   } = {}
 ) {
   const config = useRuntimeConfig()
@@ -96,8 +97,6 @@ export async function apiProxy(
     const url = `${config.apiBase}${path}`
     console.log('[FETCH] →', method, url)
     console.log('[FETCH] x-tenant:', tenant)
-    console.log('[FETCH] token:', token?.slice(0, 20))
-    console.log('[FETCH] body:', JSON.stringify(options.body)?.substring(0, 500))
 
     const fetchOptions = {
       method,
@@ -107,6 +106,7 @@ export async function apiProxy(
         ...(token && {
           Authorization: `Bearer ${token}`
         }),
+        ...(options.contentType && { 'Content-Type': options.contentType }),
         'x-tenant': tenant
       }
     }

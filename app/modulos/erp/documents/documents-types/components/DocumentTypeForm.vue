@@ -98,28 +98,30 @@ const fiscalAuthorizationRequirement = computed({
 })
 const acceptsCommercialAdjustmentsByDefault = (category = form.category, direction = form.direction) =>
   category === 'INVOICE' || (Number(direction) === 1 && ['QUOTE', 'ORDER'].includes(category))
+const asText = (value: unknown): string => typeof value === 'string' ? value : ''
 const selectValue = (value: unknown): string => {
   if (typeof value === 'string') return value
   const selected = (value as { value?: unknown } | null)?.value
   return typeof selected === 'string' ? selected : ''
 }
 const codeValidationError = computed(() => {
-  const code = form.code.trim()
+  const code = asText(form.code).trim()
   if (!code) return 'Ingresá un código para el tipo de documento.'
   if (code.length > 20) return 'El código no puede superar los 20 caracteres.'
-  const duplicate = props.documentTypes?.some(type => type.id !== form.id && type.code.trim().toLocaleLowerCase() === code.toLocaleLowerCase())
+  const duplicate = props.documentTypes?.some(type => type.id !== form.id && asText(type.code).trim().toLocaleLowerCase() === code.toLocaleLowerCase())
   return duplicate ? `El código “${code}” ya está utilizado. Elegí otro.` : ''
 })
 const descriptionValidationError = computed(() => {
-  if (!form.description.trim()) return 'Ingresá una descripción para el tipo de documento.'
-  if (form.description.length > 150) return 'La descripción no puede superar los 150 caracteres.'
+  const description = asText(form.description)
+  if (!description.trim()) return 'Ingresá una descripción para el tipo de documento.'
+  if (description.length > 150) return 'La descripción no puede superar los 150 caracteres.'
   return ''
 })
 const directionValidationError = computed(() =>
   [1, -1].includes(Number(form.direction)) ? '' : 'Seleccioná si el tipo es de venta o de compra.'
 )
 const afipCodeValidationError = computed(() => {
-  const code = form.afip_code.trim()
+  const code = asText(form.afip_code).trim()
   if (code.length > 5) return 'El código AFIP no puede superar los 5 caracteres.'
   if (code && !/^\d+$/.test(code)) return 'El código AFIP debe contener solo números.'
   return ''
@@ -133,10 +135,17 @@ watch(() => props.modelValue, (val) => {
     ? valAny.document_type_sequences.map((dts: any) => dts.document_sequences?.id ?? dts.sequence_id)
     : (val.document_sequence_ids ?? [])
   Object.assign(form, {
+    ...defaultForm,
     ...val,
+    code: asText(val.code),
+    description: asText(val.description),
+    afip_code: asText(val.afip_code),
     letter_type: selectValue(valAny.letter_type),
-    document_sequence_ids: linkedSequenceIds,
+    document_sequence_ids: Array.isArray(linkedSequenceIds) ? linkedSequenceIds : [],
+    tax_ids: Array.isArray(valAny.tax_ids) ? valAny.tax_ids : [],
     requires_fiscal_authorization: val.requires_fiscal_authorization ?? null,
+    enabled_statuses: Array.isArray(valAny.enabled_statuses) ? valAny.enabled_statuses : null,
+    hidden_amount_statuses: Array.isArray(valAny.hidden_amount_statuses) ? valAny.hidden_amount_statuses : null,
   })
 }, { immediate: true })
 

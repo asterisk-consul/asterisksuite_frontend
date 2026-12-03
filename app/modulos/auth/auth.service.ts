@@ -5,6 +5,7 @@ import type {
   ApiMeResponse,
   ApiRegisterDto,
   ApiChangePasswordDto,
+  ApiUpdateProfileDto,
   ApiMessageResponse
 } from './auth.types'
 
@@ -55,5 +56,17 @@ export const authService = {
 
   me() {
     return this.getFetch()<ApiMeResponse>('/api/auth/me')
+  },
+
+  updateProfile(data: ApiUpdateProfileDto, file?: File | null) {
+    type SavedProfile = Pick<AuthUser, 'id' | 'name' | 'email' | 'avatar'>
+    if (!file) return this.getFetch()<SavedProfile>('/api/auth/me', { method: 'PATCH', body: data })
+
+    const form = new FormData()
+    if (data.name !== undefined) form.append('name', data.name)
+    if (data.email !== undefined) form.append('email', data.email)
+    if (data.currentPassword !== undefined) form.append('currentPassword', data.currentPassword)
+    form.append('file', file)
+    return this.getFetch()<SavedProfile>('/api/auth/me', { method: 'PATCH', body: form })
   }
 }

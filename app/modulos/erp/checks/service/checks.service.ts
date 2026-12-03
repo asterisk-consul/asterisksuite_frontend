@@ -1,5 +1,6 @@
 ﻿import type {
   Check,
+  CheckIssuer,
   CheckNotificationAlerts,
   CreateCheckInput,
   UpdateCheckInput
@@ -23,6 +24,8 @@ export const useChecksService = () => {
   const findOne = (id: string) => {
     return $fetch<Check>(`${urlBase}/${id}`)
   }
+
+  const getCurrentCompanyIssuer = () => $fetch<CheckIssuer>(`${urlBase}/issuer`)
 
   const findUpcoming = (days?: number) => {
     return $fetch<Check[]>(`${urlBase}/upcoming`, {
@@ -129,6 +132,7 @@ export const useChecksService = () => {
   return {
     findAll,
     findOne,
+    getCurrentCompanyIssuer,
     findUpcoming,
     findPendingNotification,
     findNotificationAlerts,

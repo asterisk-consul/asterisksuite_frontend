@@ -50,7 +50,8 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Perfil',
-      icon: 'i-lucide-user'
+      icon: 'i-lucide-user',
+      to: '/settings/profile'
     },
     {
       label: 'Configuración',
@@ -176,7 +177,6 @@ const items = computed<DropdownMenuItem[][]>(() => [
   >
     <UButton
       v-bind="{
-        ...user,
         label: collapsed ? undefined : user?.name,
         trailingIcon: collapsed ? undefined : 'i-lucide-chevrons-up-down'
       }"
@@ -184,11 +184,16 @@ const items = computed<DropdownMenuItem[][]>(() => [
       variant="ghost"
       block
       :square="collapsed"
+      :aria-label="collapsed ? 'Menú de usuario' : undefined"
       class="data-[state=open]:bg-elevated"
       :ui="{
         trailingIcon: 'text-dimmed'
       }"
-    />
+    >
+      <template #leading>
+        <UAvatar v-bind="user.avatar" size="2xs" />
+      </template>
+    </UButton>
 
     <template #chip-leading="{ item }">
       <div class="inline-flex items-center justify-center shrink-0 size-5">
