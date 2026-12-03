@@ -1,5 +1,5 @@
 import { useAuthStore } from '~/modulos/auth/auth.store'
-import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { useRolesStore } from '~/modulos/access-control/stores/roles.store'
 import { resolvePlatformModuleForRoute } from '~/modulos/platform-modules/platform-module-routes'
 import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-modules.store'
 
@@ -9,15 +9,19 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const moduleCode = resolvePlatformModuleForRoute(to.path)
   if (!moduleCode) return
 
-  const auth = useAuthStore()
+  // Captura la instancia de esta aplicación antes de cualquier await (también en SSR).
+  const pinia = usePinia()
+  const auth = useAuthStore(pinia)
+  const store = usePlatformModulesStore(pinia)
+  const roles = useRolesStore(pinia)
+  const hostname = useRequestURL().hostname
   await auth.init()
   if (!auth.selectedCompany) {
-    auth.autoSelectByHostname(useRequestURL().hostname)
+    auth.autoSelectByHostname(hostname)
   }
   const companyId = auth.selectedCompany?.id
   if (!companyId) return
 
-  const store = usePlatformModulesStore()
   try {
     await store.fetchEffective(companyId)
   } catch {
@@ -29,7 +33,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     let lacksTaskReadPermission = false
     if (crmEnabled && auth.selectedCompany?.role !== 'OWNER') {
       try {
-        const permissions = await useRoles().fetchMyPermissionsIfNeeded(companyId, auth.user?.id)
+        const permissions = await roles.fetchMyPermissionsIfNeeded(companyId, auth.user?.id)
         lacksTaskReadPermission = !!permissions && !permissions.permissions.includes('tasks.read')
       } catch {
         // Un error de carga no confirma que falte el permiso. La API valida el acceso.
