@@ -1,4 +1,6 @@
 ﻿<script setup lang="ts">
+import { useCompanyNavigation } from '~/composables/useCompanyNavigation'
+
 definePageMeta({ middleware: ['auth', 'management-reports'] })
 useHead({ title: 'Gastos por cuenta consolidado | AsteriskSuite' })
 
@@ -91,6 +93,23 @@ const selectedCompanyIds = ref<string[]>([])
 const TARGET_SUBDOMAINS = ['avanzia', 'bistro', 'condiseno']
 
 const expanded = ref<Set<string>>(new Set())
+const viewExpanded = ref(false)
+const viewExpandLabel = computed(() => viewExpanded.value ? 'Salir de la vista expandida' : 'Expandir gastos por cuenta contable')
+
+const { openCompanyPathInNewTab } = useCompanyNavigation()
+
+const exportOptions = computed(() => [
+  { label: 'Excel (.xlsx)', icon: 'i-lucide-file-spreadsheet', onSelect: () => void downloadFile('xlsx') },
+  { label: 'PDF (.pdf)', icon: 'i-lucide-file-text', onSelect: () => void downloadFile('pdf') },
+])
+
+function toggleViewExpanded() {
+  viewExpanded.value = !viewExpanded.value
+}
+
+function openPaymentDetail(p: ExpensePayment) {
+  openCompanyPathInNewTab(p.company_id, `/erp/treasury/payments/${encodeURIComponent(p.id)}`)
+}
 
 const METHOD_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -213,65 +232,76 @@ onMounted(async () => {
 </script>
 
 <template>
-  <UPage class="space-y-4">
-    <AppPageHeader
-      title="Gastos por cuenta contable"
-      description="Reporte consolidado de Bistro, Condiseño y Avanzia · neto sin impuestos · mes del pago"
-    >
-      <template #links>
-        <UButton label="Reportes" icon="i-lucide-arrow-left" variant="ghost" to="/erp/reports" />
-      </template>
-    </AppPageHeader>
+  <UPage :class="viewExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-[1700px] overflow-x-clip px-4 pb-10 sm:px-6'">
+    <div :class="viewExpanded ? 'flex min-h-[calc(100dvh-6rem)] flex-col gap-3' : 'flex flex-col gap-5'">
+      <AppPageHeader
+        title="Gastos por cuenta contable"
+        description="Reporte consolidado de Bistro, Condiseño y Avanzia · neto sin impuestos · mes del pago"
+        :hide-sidebar-toggle="viewExpanded"
+      >
+        <template #links>
+          <UButton label="Reportes" icon="i-lucide-arrow-left" variant="ghost" to="/erp/reports" />
+          <UDropdownMenu :items="exportOptions" :content="{ align: 'end' }">
+            <UButton
+              label="Descargar"
+              icon="i-lucide-download"
+              trailing-icon="i-lucide-chevron-down"
+              color="neutral"
+              variant="outline"
+              :loading="!!exporting"
+              :disabled="!selectedCompanyIds.length || !!exporting"
+              title="Descargar el reporte en Excel o PDF"
+            />
+          </UDropdownMenu>
+          <UButton
+            :icon="viewExpanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+            color="neutral"
+            variant="outline"
+            :aria-label="viewExpandLabel"
+            :title="viewExpandLabel"
+            :aria-pressed="viewExpanded"
+            @click="toggleViewExpanded"
+          />
+        </template>
+      </AppPageHeader>
 
-    <!-- Filtros -->
-    <div class="flex flex-wrap items-end gap-3">
-      <UFormField label="Empresas">
-        <USelectMenu
-          v-model="selectedCompanyIds"
-          :items="companyOptions"
-          value-key="value"
-          multiple
-          placeholder="Seleccionar empresas"
-          class="w-72"
-        />
-      </UFormField>
-      <UFormField label="Desde">
-        <UInput v-model="dateFrom" type="date" class="w-40" />
-      </UFormField>
-      <UFormField label="Hasta">
-        <UInput v-model="dateTo" type="date" class="w-40" />
-      </UFormField>
-      <div class="flex items-end gap-2">
-        <UButton
-          label="Excel"
-          icon="i-lucide-file-spreadsheet"
-          variant="outline"
-          color="neutral"
-          :loading="exporting === 'xlsx'"
-          :disabled="!!exporting || !selectedCompanyIds.length"
-          @click="downloadFile('xlsx')"
-        />
-        <UButton
-          label="PDF"
-          icon="i-lucide-file-text"
-          variant="outline"
-          color="neutral"
-          :loading="exporting === 'pdf'"
-          :disabled="!!exporting || !selectedCompanyIds.length"
-          @click="downloadFile('pdf')"
-        />
+      <!-- Filtros -->
+      <UPageCard variant="subtle">
+        <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(18rem,2fr)_repeat(2,minmax(11rem,1fr))] xl:items-end">
+          <UFormField label="Empresas">
+            <USelectMenu
+              v-model="selectedCompanyIds"
+              :items="companyOptions"
+              value-key="value"
+              multiple
+              searchable
+              placeholder="Elegir empresas"
+              class="w-full"
+              :disabled="loading"
+            >
+              <template #default>
+                <span class="block min-w-0 truncate text-left">{{ selectedCompanyIds.length }} seleccionadas</span>
+              </template>
+            </USelectMenu>
+          </UFormField>
+          <UFormField label="Desde">
+            <UInput v-model="dateFrom" type="date" class="w-full" :disabled="loading" />
+          </UFormField>
+          <UFormField label="Hasta">
+            <UInput v-model="dateTo" type="date" class="w-full" :disabled="loading" />
+          </UFormField>
+        </div>
+      </UPageCard>
+
+      <div v-if="!selectedCompanyIds.length" class="rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-sm text-warning">
+        Seleccioná al menos una empresa para ver el reporte consolidado.
       </div>
-    </div>
 
-    <div v-if="!selectedCompanyIds.length" class="rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-sm text-warning">
-      Seleccioná al menos una empresa para ver el reporte consolidado.
-    </div>
+      <div v-if="loading" class="space-y-2">
+        <div v-for="i in 5" :key="i" class="h-14 rounded-lg bg-muted animate-pulse" />
+      </div>
 
-    <div v-if="loading" class="space-y-2">
-      <div v-for="i in 5" :key="i" class="h-14 rounded-lg bg-muted animate-pulse" />
-    </div>
-
-    <template v-else-if="data">
+      <template v-else-if="data">
       <!-- Totales literales del pedido -->
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <UCard>
@@ -321,10 +351,15 @@ onMounted(async () => {
             <tbody>
               <tr v-for="row in data.rubros" :key="row.rubro" class="border-b border-default last:border-b-0">
                 <td class="py-2 pr-4 font-medium">
-                  <NuxtLink :to="rubroLink(row.rubro)" class="inline-flex items-center gap-2 text-primary hover:underline focus-visible:underline">
-                    {{ row.rubro }}
-                    <UIcon name="i-lucide-arrow-up-right" class="size-4" />
-                  </NuxtLink>
+                  <UButton
+                    :to="rubroLink(row.rubro)"
+                    :label="row.rubro"
+                    icon="i-lucide-arrow-up-right"
+                    variant="link"
+                    color="primary"
+                    size="xs"
+                    class="h-auto max-w-56 justify-start truncate px-0 font-medium"
+                  />
                 </td>
                 <td class="py-2 pr-4 text-right font-mono">{{ row.count }}</td>
                 <td class="py-2 pr-4 text-right font-mono">{{ fmtMoney(row.total_por_cuenta) }}</td>
@@ -448,7 +483,19 @@ onMounted(async () => {
               >
                 <span class="text-xs shrink-0 w-24">{{ p.company_name }}</span>
                 <span class="text-xs text-muted w-24 shrink-0">{{ fmtDate(p.date) }}</span>
-                <span class="flex-1 truncate">{{ p.party_name ?? '—' }}</span>
+                <span class="flex-1 min-w-0">
+                  <UButton
+                    :label="p.party_name ?? `Pago #${p.number}`"
+                    icon="i-lucide-arrow-up-right"
+                    variant="link"
+                    color="primary"
+                    size="xs"
+                    class="h-auto max-w-full justify-start truncate px-0 text-left font-medium"
+                    :aria-label="`Abrir el pago número ${p.number}`"
+                    :title="`Abrir el pago número ${p.number}`"
+                    @click="openPaymentDetail(p)"
+                  />
+                </span>
                 <span class="w-32 text-right font-medium">
                   {{ fmtMoney(p.amount, p.currency_code) }}
                 </span>
@@ -477,6 +524,7 @@ onMounted(async () => {
           <span>Total Neto: <span class="font-mono text-success">{{ fmtMoney(data.totals.total_neto) }}</span></span>
         </div>
       </UCard>
-    </template>
+      </template>
+    </div>
   </UPage>
 </template>
