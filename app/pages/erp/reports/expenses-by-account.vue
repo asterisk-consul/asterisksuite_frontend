@@ -28,6 +28,9 @@ interface ExpensePayment {
   converted_amount: number | null
   base: number
   net: number
+  description: string | null
+  reference: string | null
+  documents: Array<{ id: string; number: number; type: string; ref: string | null }>
 }
 
 interface AccountGroup {
@@ -108,7 +111,27 @@ function toggleViewExpanded() {
 }
 
 function openPaymentDetail(p: ExpensePayment) {
-  openCompanyPathInNewTab(p.company_id, `/erp/treasury/payments/${encodeURIComponent(p.id)}`)
+  const isVale = p.type.startsWith('VALE_')
+  const path = isVale
+    ? '/erp/rrhh/vales'
+    : `/erp/treasury/payments/${encodeURIComponent(p.id)}`
+  openCompanyPathInNewTab(p.company_id, path)
+}
+
+function paymentDetailLabel(p: ExpensePayment) {
+  return p.type.startsWith('VALE_')
+    ? `Abrir el vale número ${p.number}`
+    : `Abrir el pago número ${p.number}`
+}
+
+function movementSummary(p: ExpensePayment) {
+  const parts: string[] = []
+  if (p.description) parts.push(p.description)
+  for (const doc of p.documents ?? []) {
+    parts.push(`${doc.type} ${doc.number}${doc.ref ? ` (${doc.ref})` : ''}`)
+  }
+  if (p.reference) parts.push(`Ref. ${p.reference}`)
+  return parts.length ? parts.join(' · ') : 'Sin descripción'
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -491,10 +514,13 @@ onMounted(async () => {
                     color="primary"
                     size="xs"
                     class="h-auto max-w-full justify-start truncate px-0 text-left font-medium"
-                    :aria-label="`Abrir el pago número ${p.number}`"
-                    :title="`Abrir el pago número ${p.number}`"
+                    :aria-label="paymentDetailLabel(p)"
+                    :title="paymentDetailLabel(p)"
                     @click="openPaymentDetail(p)"
                   />
+                  <p class="truncate text-xs text-muted" :title="movementSummary(p)">
+                    {{ movementSummary(p) }}
+                  </p>
                 </span>
                 <span class="w-32 text-right font-medium">
                   {{ fmtMoney(p.amount, p.currency_code) }}
