@@ -165,6 +165,136 @@ function toggleExpand(id: string) {
   }
 }
 
+// --- Movimientos sin cuenta contable: selección y asignación ---
+interface AccountOption {
+  id: string
+  code: string
+  name: string
+  account_type: string
+}
+
+const unassignedExpanded = ref(false)
+const selectedUnassigned = ref<Set<string>>(new Set())
+const assignOpen = ref(false)
+const assigning = ref(false)
+const assignCatalogLoading = ref(false)
+const assignCatalog = ref<Record<string, AccountOption[]>>({})
+const assignPicks = ref<Record<string, string>>({})
+
+function unassignedKey(p: ExpensePayment) {
+  return `${p.company_id}:${p.id}`
+}
+
+const unassignedList = computed(() => data.value?.unassigned.payments ?? [])
+const selectedUnassignedCount = computed(() => selectedUnassigned.value.size)
+const allUnassignedSelected = computed(() =>
+  unassignedList.value.length > 0 && selectedUnassigned.value.size === unassignedList.value.length,
+)
+const selectedUnassignedPayments = computed(() =>
+  unassignedList.value.filter((p) => selectedUnassigned.value.has(unassignedKey(p))),
+)
+const selectedUnassignedCompanies = computed(() => {
+  const map = new Map<string, string>()
+  for (const p of selectedUnassignedPayments.value) map.set(p.company_id, p.company_name)
+  return [...map.entries()].map(([id, name]) => ({ id, name }))
+})
+const assignReady = computed(() =>
+  selectedUnassignedCompanies.value.length > 0
+  && selectedUnassignedCompanies.value.every((c) => assignPicks.value[c.id]),
+)
+
+function toggleUnassignedSelection(p: ExpensePayment) {
+  const key = unassignedKey(p)
+  const next = new Set(selectedUnassigned.value)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  selectedUnassigned.value = next
+}
+
+function toggleSelectAllUnassigned() {
+  selectedUnassigned.value = allUnassignedSelected.value
+    ? new Set()
+    : new Set(unassignedList.value.map(unassignedKey))
+}
+
+function clearUnassignedSelection() {
+  selectedUnassigned.value = new Set()
+}
+
+function companyAccountOptions(companyId: string) {
+  return (assignCatalog.value[companyId] ?? []).map((a) => ({ label: `${a.code} · ${a.name}`, value: a.id }))
+}
+
+function countSelectedForCompany(companyId: string) {
+  return selectedUnassignedPayments.value.filter((p) => p.company_id === companyId).length
+}
+
+async function openAssignModal(single?: ExpensePayment) {
+  if (single) selectedUnassigned.value = new Set([unassignedKey(single)])
+  if (!selectedUnassignedPayments.value.length) return
+  assignOpen.value = true
+  assigning.value = false
+  assignPicks.value = {}
+  assignCatalog.value = {}
+  assignCatalogLoading.value = true
+  try {
+    const companyIds = [...new Set(selectedUnassignedPayments.value.map((p) => p.company_id))]
+    const groups = await $fetch<Array<{ company_id: string; accounts: AccountOption[] }>>(
+      '/api/backend/treasury/expenses-by-account/accounts',
+      { params: { company_ids: companyIds.join(',') } },
+    )
+    const catalog: Record<string, AccountOption[]> = {}
+    for (const group of groups) catalog[group.company_id] = group.accounts
+    assignCatalog.value = catalog
+    const [onlyId] = companyIds
+    const onlyAccounts = onlyId ? catalog[onlyId] : undefined
+    if (onlyId && onlyAccounts?.length === 1 && onlyAccounts[0]) {
+      assignPicks.value = { [onlyId]: onlyAccounts[0].id }
+    }
+  } catch (e: any) {
+    toast.add({ title: 'Error al cargar cuentas contables', description: e?.data?.message || e.message, color: 'error', icon: 'i-lucide-alert-circle' })
+    assignOpen.value = false
+  } finally {
+    assignCatalogLoading.value = false
+  }
+}
+
+async function submitAssign() {
+  if (!assignReady.value || assigning.value) return
+  assigning.value = true
+  try {
+    const items = selectedUnassignedPayments.value.map((p) => ({
+      payment_id: p.id,
+      company_id: p.company_id,
+      account_id: assignPicks.value[p.company_id],
+    }))
+    const result = await $fetch<{ assigned_count: number; failed: Array<{ payment_id: string; message: string }> }>(
+      '/api/backend/treasury/expenses-by-account/assign',
+      { method: 'POST', body: { items } },
+    )
+    if (result.failed.length) {
+      toast.add({
+        title: `${result.assigned_count} asignados · ${result.failed.length} con error`,
+        description: result.failed[0]?.message,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle',
+      })
+    } else {
+      toast.add({ title: `${result.assigned_count} movimientos asignados`, color: 'success', icon: 'i-lucide-circle-check' })
+    }
+    assignOpen.value = false
+    selectedUnassigned.value = new Set()
+    await loadData()
+  } catch (e: any) {
+    toast.add({ title: 'Error al asignar cuenta', description: e?.data?.message || e.message, color: 'error', icon: 'i-lucide-alert-circle' })
+  } finally {
+    assigning.value = false
+  }
+}
+
 const selectedCompanyIdsKey = computed(() => selectedCompanyIds.value.join(','))
 const companyOptions = computed(() => companies.value.map((c) => ({ label: c.name, value: c.id })))
 
@@ -194,6 +324,7 @@ async function loadData() {
     return
   }
   loading.value = true
+  selectedUnassigned.value = new Set()
   try {
     data.value = await $fetch<ConsolidatedData>('/api/backend/treasury/expenses-by-account/consolidated', {
       params: buildParams(),
@@ -534,13 +665,108 @@ onMounted(async () => {
 
         <!-- Sin asignar -->
         <div v-if="data.unassigned.count > 0" class="mt-4 border border-warning/40 rounded-lg overflow-hidden">
-          <div class="flex items-center gap-3 px-4 py-3">
+          <div
+            class="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-elevated/50 transition-colors"
+            @click="unassignedExpanded = !unassignedExpanded"
+          >
+            <UIcon
+              :name="unassignedExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              class="text-muted shrink-0"
+            />
             <UIcon name="i-lucide-alert-triangle" class="text-warning shrink-0" />
             <span class="text-sm font-medium flex-1">Sin cuenta contable asignada</span>
             <UBadge :label="`${data.unassigned.count} movimientos`" color="warning" variant="subtle" size="xs" />
             <span class="text-sm font-semibold w-36 text-right">{{ fmtMoney(data.unassigned.total_por_cuenta) }}</span>
             <span class="text-sm w-36 text-right text-success font-medium">{{ fmtMoney(data.unassigned.total_neto) }}</span>
           </div>
+
+          <template v-if="unassignedExpanded">
+            <!-- Selección y acciones -->
+            <div class="flex flex-wrap items-center gap-3 border-t border-default bg-warning/5 px-4 py-2">
+              <UCheckbox
+                :model-value="allUnassignedSelected"
+                :aria-label="allUnassignedSelected ? 'Quitar selección de todos' : 'Seleccionar todos'"
+                @update:model-value="toggleSelectAllUnassigned"
+              />
+              <span class="text-xs text-muted">
+                {{ selectedUnassignedCount ? `${selectedUnassignedCount} seleccionados` : 'Seleccionar movimientos para asignar cuenta' }}
+              </span>
+              <div class="ml-auto flex items-center gap-2">
+                <UButton
+                  v-if="selectedUnassignedCount"
+                  label="Limpiar"
+                  variant="ghost"
+                  size="xs"
+                  @click="clearUnassignedSelection"
+                />
+                <UButton
+                  label="Asignar cuenta"
+                  icon="i-lucide-link"
+                  color="primary"
+                  variant="soft"
+                  size="xs"
+                  :disabled="!selectedUnassignedCount"
+                  @click="openAssignModal()"
+                />
+              </div>
+            </div>
+
+            <!-- Columnas -->
+            <div class="flex items-center gap-3 px-4 py-2 text-xs font-semibold text-muted border-b border-default">
+              <span class="w-6 shrink-0" />
+              <span class="w-24 shrink-0">Empresa</span>
+              <span class="w-24 shrink-0">Fecha</span>
+              <span class="flex-1">Tercero</span>
+              <span class="w-32 shrink-0 text-right">Importe</span>
+              <span class="w-36 shrink-0 text-right">Total por cuenta</span>
+              <span class="w-36 shrink-0 text-right">Total Neto</span>
+              <span class="w-20 shrink-0" />
+            </div>
+
+            <div
+              v-for="p in data.unassigned.payments"
+              :key="unassignedKey(p)"
+              class="flex items-center gap-3 px-4 py-2 text-sm border-b border-default last:border-b-0"
+            >
+              <UCheckbox
+                :model-value="selectedUnassigned.has(unassignedKey(p))"
+                :aria-label="`Seleccionar pago ${p.number}`"
+                @update:model-value="toggleUnassignedSelection(p)"
+              />
+              <span class="text-xs shrink-0 w-24">{{ p.company_name }}</span>
+              <span class="text-xs text-muted w-24 shrink-0">{{ fmtDate(p.date) }}</span>
+              <span class="flex-1 min-w-0">
+                <UButton
+                  :label="p.party_name ?? `Pago #${p.number}`"
+                  icon="i-lucide-arrow-up-right"
+                  variant="link"
+                  color="primary"
+                  size="xs"
+                  class="h-auto max-w-full justify-start truncate px-0 text-left font-medium"
+                  :aria-label="paymentDetailLabel(p)"
+                  :title="paymentDetailLabel(p)"
+                  @click="openPaymentDetail(p)"
+                />
+                <p class="truncate text-xs text-muted" :title="movementSummary(p)">
+                  {{ movementSummary(p) }}
+                </p>
+              </span>
+              <span class="w-32 text-right font-medium">
+                {{ fmtMoney(p.amount, p.currency_code) }}
+              </span>
+              <span class="w-36 text-right font-mono text-xs">{{ fmtMoney(p.base) }}</span>
+              <span class="w-36 text-right font-mono text-xs text-success">{{ fmtMoney(p.net) }}</span>
+              <UButton
+                label="Asignar"
+                color="warning"
+                variant="soft"
+                size="xs"
+                class="shrink-0"
+                :aria-label="`Asignar cuenta al pago ${p.number}`"
+                @click="openAssignModal(p)"
+              />
+            </div>
+          </template>
         </div>
 
         <!-- Pie de totales -->
@@ -552,5 +778,60 @@ onMounted(async () => {
       </UCard>
       </template>
     </div>
+
+    <!-- Asignar cuenta contable a movimientos sin asignar -->
+    <UModal v-model:open="assignOpen" title="Asignar cuenta contable" :ui="{ content: 'sm:max-w-xl' }">
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">
+            {{ selectedUnassignedCount }} {{ selectedUnassignedCount === 1 ? 'movimiento seleccionado' : 'movimientos seleccionados' }}.
+            Elegí la cuenta contable para cada empresa involucrada.
+          </p>
+
+          <div v-if="assignCatalogLoading" class="space-y-2">
+            <div v-for="i in 3" :key="i" class="h-16 rounded-lg bg-muted animate-pulse" />
+          </div>
+
+          <div v-else class="space-y-4">
+            <div
+              v-for="company in selectedUnassignedCompanies"
+              :key="company.id"
+              class="rounded-lg border border-default p-3 space-y-2"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-medium truncate">{{ company.name }}</span>
+                <UBadge :label="`${countSelectedForCompany(company.id)} movimientos`" variant="soft" size="xs" />
+              </div>
+              <p v-if="!(assignCatalog[company.id]?.length)" class="text-xs text-warning">
+                La empresa no tiene cuentas contables activas.
+              </p>
+              <UFormField v-else label="Cuenta contable">
+                <USelectMenu
+                  v-model="assignPicks[company.id]"
+                  :items="companyAccountOptions(company.id)"
+                  value-key="value"
+                  searchable
+                  clear
+                  placeholder="Buscar por código o nombre"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full items-center justify-end gap-2">
+          <UButton label="Cancelar" variant="ghost" :disabled="assigning" @click="() => { assignOpen = false }" />
+          <UButton
+            label="Asignar"
+            icon="i-lucide-link"
+            :loading="assigning"
+            :disabled="!assignReady || assignCatalogLoading"
+            @click="submitAssign"
+          />
+        </div>
+      </template>
+    </UModal>
   </UPage>
 </template>
