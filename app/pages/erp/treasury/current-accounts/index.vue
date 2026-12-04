@@ -3,16 +3,56 @@ definePageMeta({ middleware: ['auth'] })
 
 import { useCurrentAccounts } from '~/modulos/erp/current-accounts/composables/useCurrentAccounts'
 import { useDataTransferPermissions } from '~/modulos/access-control/composables/useDataTransferPermissions'
-import type { CurrentAccount } from '~/modulos/erp/current-accounts/types/current-accounts.types'
+import type { CurrentAccount, CurrentAccountCurrencyView, UsdAccountBalance } from '~/modulos/erp/current-accounts/types/current-accounts.types'
+import { useCurrentAccountsService } from '~/modulos/erp/current-accounts/service/current-accounts.service'
 import { useExcelExport } from '~/composables/useExcelExport'
-import { isReceivable, getBalanceInfo } from '~/modulos/erp/current-accounts/balance-utils'
+import { balanceColorClass, balanceIconBg, balanceIconColor, isReceivable, getBalanceInfo } from '~/modulos/erp/current-accounts/balance-utils'
 import { getActivityInfo } from '~/modulos/erp/current-accounts/utils'
 import SaldoInicialModal from '~/components/current-account/SaldoInicialModal.vue'
+import CurrentAccountCurrencySwitch from '~/components/current-account/CurrentAccountCurrencySwitch.vue'
 
 const { activeAccounts, allAccounts, loading, fetchActive, fetchAll } = useCurrentAccounts()
 const { exportToExcel } = useExcelExport()
 const { canExport } = useDataTransferPermissions()
 const router = useRouter()
+const route = useRoute()
+const currentAccountsService = useCurrentAccountsService()
+const currencyView = ref<CurrentAccountCurrencyView>(route.query.moneda === 'USD' ? 'USD' : 'native')
+const usdView = computed(() => currencyView.value === 'USD')
+const nativeCurrency = computed(() => allAccounts.value[0]?.currency_code ?? activeAccounts.value[0]?.currency_code ?? 'ARS')
+const displayCurrency = computed(() => usdView.value ? 'USD' : nativeCurrency.value)
+const usdBalances = shallowRef<Map<string, UsdAccountBalance> | null>(null)
+const usdLoading = ref(false)
+const usdError = ref(false)
+const usdUnavailableCount = computed(() => allAccounts.value.filter(a => displayBalance(a) === null).length)
+
+async function loadUsdBalances() {
+  if (usdLoading.value) return
+  usdBalances.value = null
+  usdLoading.value = true
+  usdError.value = false
+  try {
+    const result = await currentAccountsService.getUsdBalances()
+    usdBalances.value = new Map(result.map(row => [row.account_id, row]))
+  } catch {
+    usdError.value = true
+  } finally {
+    usdLoading.value = false
+  }
+}
+
+watch(usdView, (selected) => {
+  if (selected) void loadUsdBalances()
+})
+
+function displayBalance(account: CurrentAccount) {
+  return usdView.value ? usdBalances.value?.get(account.id)?.balance ?? null : Number(account.balance)
+}
+
+function displayBalanceInfo(account: CurrentAccount): ReturnType<typeof getBalanceInfo> {
+  const balance = displayBalance(account)
+  return balance === null ? { label: 'Saldo no disponible', color: 'neutral', priority: 'none' } : getBalanceInfo(balance, account.party_type)
+}
 
 const showSaldoInicialModal = ref(false)
 
@@ -26,7 +66,7 @@ const showAllCustomers = ref(false)
 const showAllSuppliers = ref(false)
 
 onMounted(async () => {
-  await Promise.all([fetchActive(), fetchAll()])
+  await Promise.all([fetchActive(), fetchAll(), usdView.value ? loadUsdBalances() : undefined])
 })
 
 const tabs = [
@@ -53,7 +93,8 @@ const balanceFilterOptions = [
 // =========================
 
 const filteredAccounts = computed(() => {
-  let list = activeAccounts.value
+  if (usdView.value && !usdBalances.value) return []
+  let list = usdView.value ? allAccounts.value.filter(a => displayBalance(a) !== 0) : activeAccounts.value
   if (searchQuery.value.trim()) {
     const q = searchQuery.value.toLowerCase()
     list = list.filter((a) => {
@@ -67,7 +108,7 @@ const filteredAccounts = computed(() => {
 
 /** Priority sort: primary balance first, then secondary, then zero */
 function getSortPriority(account: CurrentAccount): number {
-  const info = getBalanceInfo(Number(account.balance), account.party_type)
+  const info = displayBalanceInfo(account)
   if (info.priority === 'primary') return 2
   if (info.priority === 'secondary') return 1
   return 0
@@ -93,28 +134,27 @@ const visibleSupplierAccounts = computed(() =>
   showAllSuppliers.value ? supplierAccounts.value : supplierAccounts.value.slice(0, VISIBLE_LIMIT)
 )
 
-// Summary totals
-const totalCustomerReceivable = computed(() =>
-  customerAccounts.value
-    .filter(a => isReceivable(Number(a.balance), 'CUSTOMER'))
-    .reduce((s, a) => s + Math.abs(Number(a.balance)), 0)
-)
-const totalSupplierPayable = computed(() =>
-  supplierAccounts.value
-    .filter(a => !isReceivable(Number(a.balance), 'SUPPLIER'))
-    .reduce((s, a) => s + Math.abs(Number(a.balance)), 0)
-)
-const totalReceivable = computed(() =>
-  filteredAccounts.value
-    .filter(a => isReceivable(Number(a.balance), a.party_type))
-    .reduce((s, a) => s + Math.abs(Number(a.balance)), 0)
-)
-const totalPayable = computed(() =>
-  filteredAccounts.value
-    .filter(a => !isReceivable(Number(a.balance), a.party_type))
-    .reduce((s, a) => s + Math.abs(Number(a.balance)), 0)
-)
-const netBalance = computed(() => totalReceivable.value - totalPayable.value)
+function summarizeBalances(accounts: CurrentAccount[]) {
+  const summary = { receivable: 0, payable: 0, receivableCount: 0, payableCount: 0 }
+  if (usdView.value && !usdBalances.value) return null
+  for (const account of accounts) {
+    const balance = displayBalance(account)
+    if (balance === null) return null
+    if (isReceivable(balance, account.party_type)) {
+      summary.receivable += Math.abs(balance)
+      summary.receivableCount++
+    } else {
+      summary.payable += Math.abs(balance)
+      summary.payableCount++
+    }
+  }
+  return summary
+}
+
+const balanceSummary = computed(() => summarizeBalances(filteredAccounts.value))
+const totalCustomerReceivable = computed(() => summarizeBalances(customerAccounts.value)?.receivable)
+const totalSupplierPayable = computed(() => summarizeBalances(supplierAccounts.value)?.payable)
+const netBalance = computed(() => balanceSummary.value ? balanceSummary.value.receivable - balanceSummary.value.payable : null)
 
 // =========================
 // TAB: HISTORIAL
@@ -129,9 +169,9 @@ const filteredHistory = computed(() => {
   }
   if (filterBalance.value?.value) {
     const f = filterBalance.value!.value
-    if (f === 'positive') list = list.filter((a) => Number(a.balance) > 0)
-    else if (f === 'negative') list = list.filter((a) => Number(a.balance) < 0)
-    else if (f === 'zero') list = list.filter((a) => Number(a.balance) === 0)
+    if (f === 'positive') list = list.filter((a) => (displayBalance(a) ?? 0) > 0)
+    else if (f === 'negative') list = list.filter((a) => (displayBalance(a) ?? 0) < 0)
+    else if (f === 'zero') list = list.filter((a) => displayBalance(a) === 0)
   }
   if (historySearch.value.trim()) {
     const q = historySearch.value.toLowerCase()
@@ -148,7 +188,8 @@ const filteredHistory = computed(() => {
 // HELPERS
 // =========================
 
-const formatCurrency = (amount: number | string | null | undefined, currency = 'ARS') => {
+const formatCurrency = (amount: number | string | null | undefined, currency = displayCurrency.value) => {
+  if (amount == null) return '—'
   const num = Number(amount) || 0
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency, maximumFractionDigits: 2 }).format(num)
 }
@@ -165,8 +206,11 @@ const partyTypeLabel = (type: string) => {
   return labels[type] ?? type
 }
 
-const goToAccount = (account: CurrentAccount) => {
-  router.push(`/erp/treasury/current-accounts/${account.party_id}`)
+function goToAccount(account: CurrentAccount) {
+  void router.push({
+    path: `/erp/treasury/current-accounts/${account.party_id}`,
+    query: usdView.value ? { moneda: 'USD' } : {}
+  })
 }
 
 // =========================
@@ -181,10 +225,11 @@ const exportActive = () => {
       { key: 'party_name', label: 'Tercero', width: 30 },
       { key: 'party_type', label: 'Tipo', width: 15, format: (v) => partyTypeLabel(v) },
       { key: 'last_activity', label: 'Última actividad', width: 20, format: (v) => v ?? 'Sin actividad' },
-      { key: 'balance', label: 'Saldo', width: 15, format: (v) => formatCurrency(v) }
+      { key: 'balance', label: `Saldo (${displayCurrency.value})`, width: 15, format: (v) => formatCurrency(v) }
     ],
     data: filteredAccounts.value.map((a) => ({
       ...a,
+      balance: displayBalance(a),
       party_name: a.party?.name ?? '',
       last_activity: getActivityInfo(a.last_entry_date, a.last_entry).lastMovementLabel,
     }))
@@ -198,16 +243,30 @@ const exportHistory = () => {
     columns: [
       { key: 'party_name', label: 'Tercero', width: 30 },
       { key: 'party_type', label: 'Tipo', width: 15, format: (v) => partyTypeLabel(v) },
-      { key: 'balance', label: 'Saldo', width: 15, format: (v) => formatCurrency(v) }
+      { key: 'balance', label: `Saldo (${displayCurrency.value})`, width: 15, format: (v) => formatCurrency(v) }
     ],
-    data: filteredHistory.value.map((a) => ({ ...a, party_name: a.party?.name ?? '' }))
+    data: filteredHistory.value.map((a) => ({ ...a, party_name: a.party?.name ?? '', balance: displayBalance(a) }))
   })
 }
 </script>
 
 <template>
   <UPage class="space-y-6 px-4">
-    <AppPageHeader title="Cuentas Corrientes" description="Resumen de saldos a cobrar y a pagar (moneda base)" />
+    <AppPageHeader title="Cuentas Corrientes" description="Resumen de saldos a cobrar y a pagar">
+      <template #links>
+        <CurrentAccountCurrencySwitch v-model="currencyView" :native-code="nativeCurrency" />
+      </template>
+    </AppPageHeader>
+
+    <p v-if="usdView && usdLoading" role="status" class="text-sm text-muted">Calculando saldos en dólares…</p>
+    <UAlert v-else-if="usdView && usdError" color="error" variant="soft" title="No se pudo cargar la vista en dólares">
+      <template #actions>
+        <UButton size="xs" variant="outline" label="Reintentar" @click="loadUsdBalances" />
+      </template>
+    </UAlert>
+    <UAlert v-else-if="usdView && usdBalances && usdUnavailableCount" color="warning" variant="soft"
+      :title="`Cuentas con saldo en dólares no disponible: ${usdUnavailableCount}`"
+      description="Abrí el detalle de la cuenta para ver qué información falta." />
 
     <UTabs v-model="activeTab" :items="tabs" variant="link">
       <!-- ======================== TAB: ACTIVAS ======================== -->
@@ -222,8 +281,8 @@ const exportHistory = () => {
                 </div>
                 <div>
                   <p class="text-xs text-muted font-medium uppercase">A cobrar</p>
-                  <p class="text-lg font-bold text-success">{{ formatCurrency(totalReceivable) }}</p>
-                  <p class="text-xs text-muted">{{ filteredAccounts.filter(a => isReceivable(Number(a.balance), a.party_type)).length }} cuentas</p>
+                  <p class="text-lg font-bold text-success">{{ formatCurrency(balanceSummary?.receivable) }}</p>
+                  <p v-if="balanceSummary" class="text-xs text-muted">{{ balanceSummary.receivableCount }} cuentas</p>
                 </div>
               </div>
             </UPageCard>
@@ -234,19 +293,19 @@ const exportHistory = () => {
                 </div>
                 <div>
                   <p class="text-xs text-muted font-medium uppercase">A pagar</p>
-                  <p class="text-lg font-bold text-error">{{ formatCurrency(totalPayable) }}</p>
-                  <p class="text-xs text-muted">{{ filteredAccounts.filter(a => !isReceivable(Number(a.balance), a.party_type)).length }} cuentas</p>
+                  <p class="text-lg font-bold text-error">{{ formatCurrency(balanceSummary?.payable) }}</p>
+                  <p v-if="balanceSummary" class="text-xs text-muted">{{ balanceSummary.payableCount }} cuentas</p>
                 </div>
               </div>
             </UPageCard>
             <UPageCard variant="subtle">
               <div class="flex items-center gap-4">
-                <div class="size-10 rounded-lg flex items-center justify-center shrink-0" :class="netBalance >= 0 ? 'bg-primary/10' : 'bg-warning/10'">
-                  <UIcon name="i-lucide-scale" class="size-5" :class="netBalance >= 0 ? 'text-primary' : 'text-warning'" />
+                <div class="size-10 rounded-lg flex items-center justify-center shrink-0" :class="(netBalance ?? 0) >= 0 ? 'bg-primary/10' : 'bg-warning/10'">
+                  <UIcon name="i-lucide-scale" class="size-5" :class="(netBalance ?? 0) >= 0 ? 'text-primary' : 'text-warning'" />
                 </div>
                 <div>
                   <p class="text-xs text-muted font-medium uppercase">Saldo neto</p>
-                  <p class="text-lg font-bold" :class="netBalance >= 0 ? 'text-primary' : 'text-warning'">{{ formatCurrency(netBalance) }}</p>
+                  <p class="text-lg font-bold" :class="(netBalance ?? 0) >= 0 ? 'text-primary' : 'text-warning'">{{ formatCurrency(netBalance) }}</p>
                 </div>
               </div>
             </UPageCard>
@@ -258,7 +317,7 @@ const exportHistory = () => {
             <UButton data-global-create-shortcut class="group/create" label="Nuevo saldo inicial" icon="i-lucide-plus" color="primary" variant="solid" size="sm" aria-keyshortcuts="Alt+N" @click="() => { showSaldoInicialModal = true }">
               <template #trailing><KeyboardShortcutHint :keys="['Alt', 'N']" size="2xs" reveal-on-hover /></template>
             </UButton>
-            <UButton v-if="canExport('treasury.reports.export')" label="Exportar Excel" icon="i-lucide-download" variant="outline" size="sm" @click="exportActive" />
+            <UButton v-if="canExport('treasury.reports.export')" label="Exportar Excel" icon="i-lucide-download" variant="outline" size="sm" :disabled="usdView && (usdLoading || usdError)" @click="exportActive" />
           </div>
 
           <!-- ======================== CLIENTES + PROVEEDORES ======================== -->
@@ -282,8 +341,8 @@ const exportHistory = () => {
                 @click="goToAccount(account)"
               >
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="getBalanceInfo(Number(account.balance), account.party_type).color === 'success' ? 'bg-success/10' : 'bg-error/10'">
-                    <UIcon name="i-lucide-user" class="size-4" :class="getBalanceInfo(Number(account.balance), account.party_type).color === 'success' ? 'text-success' : 'text-error'" />
+                  <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="balanceIconBg(displayBalance(account) ?? 0, account.party_type)">
+                    <UIcon name="i-lucide-user" class="size-4" :class="balanceIconColor(displayBalance(account) ?? 0, account.party_type)" />
                   </div>
                   <div class="min-w-0">
                     <p class="text-sm font-medium truncate">{{ account.party?.name ?? 'Sin nombre' }}</p>
@@ -303,13 +362,13 @@ const exportHistory = () => {
                 </div>
                 <div class="text-right shrink-0 ml-3">
                   <UBadge
-                    :label="getBalanceInfo(Number(account.balance), 'CUSTOMER').label"
-                    :color="getBalanceInfo(Number(account.balance), 'CUSTOMER').color"
-                    :size="getBalanceInfo(Number(account.balance), 'CUSTOMER').priority === 'primary' ? 'md' : 'sm'"
+                    :label="displayBalanceInfo(account).label"
+                    :color="displayBalanceInfo(account).color"
+                    :size="displayBalanceInfo(account).priority === 'primary' ? 'md' : 'sm'"
                     variant="subtle"
                   />
-                  <p class="text-sm font-bold mt-1" :class="isReceivable(Number(account.balance), 'CUSTOMER') ? 'text-success' : 'text-error'">
-                    {{ formatCurrency(Number(account.balance)) }}
+                  <p class="text-sm font-bold mt-1" :class="balanceColorClass(displayBalance(account) ?? 0, account.party_type)">
+                    {{ formatCurrency(displayBalance(account)) }}
                   </p>
                 </div>
               </button>
@@ -352,8 +411,8 @@ const exportHistory = () => {
                 @click="goToAccount(account)"
               >
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="getBalanceInfo(Number(account.balance), account.party_type).color === 'error' ? 'bg-error/10' : 'bg-success/10'">
-                    <UIcon name="i-lucide-building-2" class="size-4" :class="getBalanceInfo(Number(account.balance), account.party_type).color === 'error' ? 'text-error' : 'text-success'" />
+                  <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="balanceIconBg(displayBalance(account) ?? 0, account.party_type)">
+                    <UIcon name="i-lucide-building-2" class="size-4" :class="balanceIconColor(displayBalance(account) ?? 0, account.party_type)" />
                   </div>
                   <div class="min-w-0">
                     <p class="text-sm font-medium truncate">{{ account.party?.name ?? 'Sin nombre' }}</p>
@@ -373,13 +432,13 @@ const exportHistory = () => {
                 </div>
                 <div class="text-right shrink-0 ml-3">
                   <UBadge
-                    :label="getBalanceInfo(Number(account.balance), 'SUPPLIER').label"
-                    :color="getBalanceInfo(Number(account.balance), 'SUPPLIER').color"
-                    :size="getBalanceInfo(Number(account.balance), 'SUPPLIER').priority === 'primary' ? 'md' : 'sm'"
+                    :label="displayBalanceInfo(account).label"
+                    :color="displayBalanceInfo(account).color"
+                    :size="displayBalanceInfo(account).priority === 'primary' ? 'md' : 'sm'"
                     variant="subtle"
                   />
-                  <p class="text-sm font-bold mt-1" :class="isReceivable(Number(account.balance), 'SUPPLIER') ? 'text-success' : 'text-error'">
-                    {{ formatCurrency(Number(account.balance)) }}
+                  <p class="text-sm font-bold mt-1" :class="balanceColorClass(displayBalance(account) ?? 0, account.party_type)">
+                    {{ formatCurrency(displayBalance(account)) }}
                   </p>
                 </div>
               </button>
@@ -407,7 +466,7 @@ const exportHistory = () => {
           </div> <!-- /grid 2 columnas -->
 
           <!-- Empty state -->
-          <div v-if="customerAccounts.length === 0 && supplierAccounts.length === 0 && !loading" class="text-center py-12 text-muted">
+          <div v-if="customerAccounts.length === 0 && supplierAccounts.length === 0 && !loading && (!usdView || usdBalances)" class="text-center py-12 text-muted">
             <UIcon name="i-lucide-inbox" class="size-12 mx-auto mb-3 opacity-30" />
             <p>No hay cuentas con saldo</p>
           </div>
@@ -421,7 +480,7 @@ const exportHistory = () => {
             <UInput v-model="historySearch" placeholder="Buscar por nombre o CUIT..." icon="i-lucide-search" class="flex-1 min-w-[200px]" />
             <USelectMenu v-model="filterPartyType" :items="partyTypeOptions" placeholder="Tipo" class="w-40" />
             <USelectMenu v-model="filterBalance" :items="balanceFilterOptions" placeholder="Saldo" class="w-44" />
-            <UButton v-if="canExport('treasury.reports.export')" label="Exportar Excel" icon="i-lucide-download" variant="outline" size="sm" @click="exportHistory" />
+            <UButton v-if="canExport('treasury.reports.export')" label="Exportar Excel" icon="i-lucide-download" variant="outline" size="sm" :disabled="usdView && (usdLoading || usdError)" @click="exportHistory" />
           </div>
 
           <p class="text-xs text-muted">{{ filteredHistory.length }} cuentas</p>
@@ -453,8 +512,8 @@ const exportHistory = () => {
                 >
                   <td class="py-3 px-4">
                     <div class="flex items-center gap-3">
-                      <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="isReceivable(Number(account.balance), account.party_type) ? 'bg-success/10' : 'bg-error/10'">
-                        <UIcon name="i-lucide-user" class="size-4" :class="isReceivable(Number(account.balance), account.party_type) ? 'text-success' : 'text-error'" />
+                      <div class="size-8 rounded-lg flex items-center justify-center shrink-0" :class="balanceIconBg(displayBalance(account) ?? 0, account.party_type)">
+                        <UIcon name="i-lucide-user" class="size-4" :class="balanceIconColor(displayBalance(account) ?? 0, account.party_type)" />
                       </div>
                       <div>
                         <p class="font-medium">{{ account.party?.name ?? 'Sin nombre' }}</p>
@@ -483,8 +542,8 @@ const exportHistory = () => {
                       </span>
                     </div>
                   </td>
-                  <td class="py-3 px-4 text-right font-semibold" :class="isReceivable(Number(account.balance), account.party_type) ? 'text-success' : 'text-error'">
-                    {{ formatCurrency(account.balance) }}
+                  <td class="py-3 px-4 text-right font-semibold" :class="balanceColorClass(displayBalance(account) ?? 0, account.party_type)">
+                    {{ formatCurrency(displayBalance(account)) }}
                   </td>
                   <td class="py-3 px-4 text-right">
                     <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click.stop="goToAccount(account)" />

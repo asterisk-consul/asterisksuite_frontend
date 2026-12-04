@@ -116,7 +116,7 @@ export interface CurrentAccountEntryPayment {
 export interface CurrentAccountEntry {
   id: string
   current_account_id: string
-  type: AccountEntryType
+  type: AccountEntryType | 'ORDER_INVOICE_REPLACEMENT' | 'ORDER_INVOICE_REPLACEMENT_REVERSAL'
   amount: number
   currency_code: string
   exchange_rate?: number | null
@@ -134,9 +134,29 @@ export interface CurrentAccountEntry {
   document_chain?: DocumentChainNode[] | null
   vale_type?: string | null
   vale_status?: string | null
+  display?: CurrentAccountEntryAmounts
 
   created_at?: string
   updated_at?: string
+}
+
+export type CurrentAccountCurrencyView = 'native' | 'USD'
+
+export interface CurrentAccountEntryAmounts {
+  amount: number | null
+  balance_before: number | null
+  balance_after: number | null
+}
+
+export interface UsdAccountBalance {
+  account_id: string
+  balance: number | null
+  missing_rates: number
+  unrepresented_balance: boolean
+}
+
+export interface UsdAccountStatement extends UsdAccountBalance {
+  entries: Array<CurrentAccountEntryAmounts & { id: string }>
 }
 
 export interface CreateCurrentAccountEntryInput {

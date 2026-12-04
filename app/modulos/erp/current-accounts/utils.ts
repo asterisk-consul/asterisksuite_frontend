@@ -35,6 +35,14 @@ export function resolveEntrySide(
   return resolveSide(entry.type, partyType)
 }
 
+export function getDisplayedEntryAmount(entry: Pick<CurrentAccountEntry, 'display' | 'converted_amount' | 'amount'>) {
+  return entry.display ? entry.display.amount : entry.converted_amount ?? entry.amount
+}
+
+export function getDisplayedEntryBalance(entry: CurrentAccountEntry, field: 'balance_before' | 'balance_after') {
+  return entry.display ? entry.display[field] : entry[field]
+}
+
 /** El concepto del vale describe la operación; ingreso/egreso describe su efecto monetario. */
 export function resolveHrValeLabel(
   entry: { type: string; vale_type?: string | null; vale_status?: string | null; description?: string | null },
@@ -141,7 +149,10 @@ export function resolveCurrentAccountPaymentDescription(entry: CurrentAccountEnt
   return parts.join(' · ')
 }
 
-export function getActivityInfo(lastEntryDate: string | null | undefined, lastEntry?: { type: string; description: string | null } | null): ActivityInfo {
+export function getActivityInfo(
+  lastEntryDate: string | null | undefined,
+  lastEntry?: { type: string; description: string | null; reference_type?: string | null } | null
+): ActivityInfo {
   if (!lastEntryDate) {
     return { days: null, label: 'Sin actividad', color: 'neutral', lastMovementLabel: 'Sin movimientos' }
   }

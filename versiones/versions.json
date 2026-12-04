@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.188.0-alpha",
+  "date": "2026-12-04",
+  "stage": "alpha",
+  "notes": "Permitir editar los datos y las listas de tableros existentes, manteniendo fijo el prefijo para conservar las claves de sus tareas.",
+  "changes": [
+   { "type": "feat", "scope": "tasks", "title": "Editar nombre, descripción, cliente y listas de tableros existentes" },
+   { "type": "style", "scope": "tasks", "title": "Mostrar el acceso para editar el tablero al pasar el cursor por su nombre" },
+   { "type": "docs", "scope": "tasks", "title": "Documentar la edición de tableros y las restricciones del prefijo y las listas con tareas" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Editar los datos y las listas de los tableros"
+ },
+ {
   "version": "0.187.5-alpha",
   "date": "2026-12-03",
   "stage": "alpha",

@@ -8,6 +8,11 @@ const props = defineProps<{
   entries: any[]
   account: any
   partyTypeLabel?: string
+  currencyCode?: string
+  projected?: boolean
+  displayBalance?: number | null
+  disabled?: boolean
+  iconOnly?: boolean
 }>()
 
 const { exportToExcel } = useExcelExport()
@@ -16,16 +21,23 @@ const entryTypeLabel = (entry: any) => entry.reference_type === 'exchange_differ
   ? 'Diferencia de cambio'
   : resolveHrValeLabel(entry, props.account?.party_type) ?? ENTRY_TYPE_CONFIG[entry.type]?.label ?? entry.type
 
-const formatCurrency = (amount: number) => {
+const formatCurrency = (amount: number | null) => {
+  if (amount === null) return '—'
   const num = Number(amount) || 0
   return new Intl.NumberFormat('es-AR', {
     style: 'currency',
-    currency: 'ARS',
+    currency: props.currencyCode ?? 'ARS',
     maximumFractionDigits: 2
   }).format(num)
 }
 
 const normalizedEntries = computed(() => {
+  if (props.projected) {
+    return [...props.entries]
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+        || (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))
+      .map(entry => ({ ...entry, visible_amount: entry.display?.amount ?? null, visible_balance: entry.display?.balance_after ?? null }))
+  }
   const replacementByDocument = new Map<string, number>()
   for (const entry of props.entries) {
     if (!entry.reference_id) continue
@@ -68,9 +80,9 @@ const exportEntries = () => {
       { key: 'original_amount', label: 'Monto original', width: 15 },
       { key: 'currency_code', label: 'Moneda', width: 10 },
       { key: 'exchange_rate', label: 'Tipo cambio', width: 12 },
-      { key: 'debit', label: 'Débito', width: 15, format: (v: any) => v ? formatCurrency(v) : '' },
-      { key: 'credit', label: 'Crédito', width: 15, format: (v: any) => v ? formatCurrency(v) : '' },
-      { key: 'balance_after', label: 'Saldo', width: 15, format: (v: any) => formatCurrency(v) },
+      { key: 'debit', label: `Débito (${props.currencyCode ?? 'ARS'})`, width: 15, format: (v: any) => v != null ? formatCurrency(v) : '' },
+      { key: 'credit', label: `Crédito (${props.currencyCode ?? 'ARS'})`, width: 15, format: (v: any) => v != null ? formatCurrency(v) : '' },
+      { key: 'balance_after', label: `Saldo (${props.currencyCode ?? 'ARS'})`, width: 15, format: (v: any) => formatCurrency(v) },
       { key: 'description', label: 'Descripción', width: 70 },
     ],
     data: sorted.map(e => ({
@@ -104,8 +116,8 @@ const printStatement = () => {
     </tr>`
   }).join('')
 
-  const balance = Number(props.account?.balance ?? 0)
-  const balanceClass = `color:${balanceChartColor(balance, props.account?.party_type)}`
+  const balance = props.projected ? props.displayBalance ?? null : Number(props.account?.balance ?? 0)
+  const balanceClass = balance === null ? '' : `color:${balanceChartColor(balance, props.account?.party_type)}`
 
   const html = `<!DOCTYPE html><html><head><title>Estado de Cuenta - ${partyName}</title>
     <style>body{font-family:Arial,sans-serif;margin:20px;font-size:12px}table{width:100%;border-collapse:collapse}th{background:#f5f5f5;padding:6px 8px;border-bottom:2px solid #ddd;text-align:left}.header{display:flex;justify-content:space-between;margin-bottom:20px}.balance{font-size:18px;font-weight:bold}</style>
@@ -122,23 +134,37 @@ const printStatement = () => {
   printWindow?.document.close()
   printWindow?.print()
 }
+
+const actions = [
+  { label: 'Exportar Excel', icon: 'i-lucide-download', run: exportEntries },
+  { label: 'Imprimir', icon: 'i-lucide-printer', run: printStatement }
+]
 </script>
 
 <template>
-  <div class="flex items-center gap-2">
-    <UButton
-      label="Exportar Excel"
-      icon="i-lucide-download"
-      variant="outline"
-      size="sm"
-      @click="exportEntries"
-    />
-    <UButton
-      label="Imprimir"
-      icon="i-lucide-printer"
-      variant="outline"
-      size="sm"
-      @click="printStatement"
-    />
+  <div class="flex shrink-0 items-center gap-2">
+    <template v-for="action in actions" :key="action.label">
+      <UTooltip v-if="iconOnly" :text="action.label" :delay-duration="300">
+        <UButton
+          :icon="action.icon"
+          :aria-label="action.label"
+          variant="outline"
+          size="sm"
+          square
+          class="size-7 justify-center"
+          :disabled="disabled"
+          @click="action.run"
+        />
+      </UTooltip>
+      <UButton
+        v-else
+        :label="action.label"
+        :icon="action.icon"
+        variant="outline"
+        size="sm"
+        :disabled="disabled"
+        @click="action.run"
+      />
+    </template>
   </div>
 </template>

@@ -3,10 +3,11 @@ definePageMeta({ middleware: ['auth'] })
 
 import { useCurrentAccounts } from '~/modulos/erp/current-accounts/composables/useCurrentAccounts'
 import { ENTRY_TYPE_CONFIG } from '~/modulos/erp/current-accounts/columns'
-import type { CurrentAccount, CurrentAccountEntry } from '~/modulos/erp/current-accounts/types/current-accounts.types'
-import { resolveEntrySide } from '~/modulos/erp/current-accounts/utils'
+import type { CurrentAccount, CurrentAccountCurrencyView, CurrentAccountEntry, UsdAccountStatement } from '~/modulos/erp/current-accounts/types/current-accounts.types'
+import { getDisplayedEntryAmount, resolveEntrySide } from '~/modulos/erp/current-accounts/utils'
 
 import CurrentAccountSummary from '~/components/current-account/CurrentAccountSummary.vue'
+import CurrentAccountCurrencySwitch from '~/components/current-account/CurrentAccountCurrencySwitch.vue'
 import CurrentAccountChart from '~/components/current-account/CurrentAccountChart.vue'
 import CurrentAccountEntryTable from '~/components/current-account/CurrentAccountEntryTable.vue'
 import CurrentAccountEntryDetailsModal from '~/components/current-account/CurrentAccountEntryDetailsModal.vue'
@@ -45,6 +46,32 @@ const showDeleteAdjustmentConfirmation = ref(false)
 const selectedEntry = ref<CurrentAccountEntry | null>(null)
 const showEntryDetails = ref(false)
 const currentAccountsService = useCurrentAccountsService()
+const currencyView = ref<CurrentAccountCurrencyView>(route.query.moneda === 'USD' ? 'USD' : 'native')
+const usdView = computed(() => currencyView.value === 'USD')
+const nativeCurrency = computed(() => account.value?.currency_code ?? 'ARS')
+const displayCurrency = computed(() => usdView.value ? 'USD' : nativeCurrency.value)
+const usdStatement = shallowRef<UsdAccountStatement | null>(null)
+const usdLoading = ref(false)
+const usdError = ref(false)
+let usdRequest = 0
+
+async function loadUsdStatement() {
+  const request = ++usdRequest
+  usdLoading.value = true
+  usdError.value = false
+  try {
+    const result = await currentAccountsService.getUsdStatement(partyId)
+    if (request === usdRequest) usdStatement.value = result
+  } catch {
+    if (request === usdRequest) usdError.value = true
+  } finally {
+    if (request === usdRequest) usdLoading.value = false
+  }
+}
+
+watch(usdView, (selected) => {
+  if (selected && !usdStatement.value && !usdLoading.value) void loadUsdStatement()
+})
 
 function viewEntryDetails(entry: CurrentAccountEntry) {
   selectedEntry.value = entry
@@ -72,12 +99,12 @@ async function deleteManualAdjustment() {
   }
 }
 
-const entries = computed(() => {
+const entries = computed<CurrentAccountEntry[]>(() => {
   const fromStatement = statement.value?.entries ?? []
   const fromStore = storeEntries.value ?? []
   const list = fromStatement.length > 0 ? fromStatement : fromStore
   return list
-    .map((entry) => {
+    .map((entry): CurrentAccountEntry => {
       if (entry.reference_type === 'order_invoice_replacement') {
         return { ...entry, type: 'ORDER_INVOICE_REPLACEMENT' }
       }
@@ -90,13 +117,35 @@ const entries = computed(() => {
 })
 
 const balance = computed(() => Number(statement.value?.balance ?? 0))
+const displayedBalance = computed(() => usdView.value ? usdStatement.value?.balance ?? null : balance.value)
+const displayedEntries = computed(() => {
+  if (!usdView.value) return entries.value
+  const amounts = new Map(usdStatement.value?.entries.map(entry => [entry.id, entry]))
+  return entries.value.map(entry => ({
+    ...entry,
+    display: amounts.get(entry.id) ?? { amount: null, balance_before: null, balance_after: null }
+  }))
+})
+const displayedSelection = computed(() => displayedEntries.value.find(entry => entry.id === selectedEntry.value?.id) ?? null)
+const usdWarning = computed(() => {
+  const result = usdStatement.value
+  if (!result) return ''
+  const messages = []
+  if (result.missing_rates) messages.push(`Movimientos sin cotización histórica: ${result.missing_rates}.`)
+  if (result.unrepresented_balance) messages.push('Parte del saldo no está respaldada por los movimientos visibles.')
+  return messages.join(' ')
+})
 const canDeleteOpeningBalance = computed(() =>
   entries.value.length === 1 && entries.value[0]?.type === 'OPENING_BALANCE'
 )
 
 async function reloadAccount() {
+  usdRequest++
+  usdStatement.value = null
+  usdLoading.value = false
   await Promise.all([fetchStatement(partyId), fetchEntries(partyId)])
   if (statement.value?.account) account.value = statement.value.account
+  if (usdView.value) await loadUsdStatement()
 }
 
 async function deleteOpeningBalance() {
@@ -115,30 +164,30 @@ async function deleteOpeningBalance() {
 }
 
 const activeReplacementAmount = computed(() => {
-  const replacements = entries.value
+  const replacements = displayedEntries.value
     .filter((e) => e.type === 'ORDER_INVOICE_REPLACEMENT')
-    .reduce((sum, e) => sum + (Number(e.converted_amount ?? e.amount) || 0), 0)
-  const reversals = entries.value
+    .reduce((sum, e) => sum + Number(getDisplayedEntryAmount(e) ?? 0), 0)
+  const reversals = displayedEntries.value
     .filter((e) => e.type === 'ORDER_INVOICE_REPLACEMENT_REVERSAL')
-    .reduce((sum, e) => sum + (Number(e.converted_amount ?? e.amount) || 0), 0)
+    .reduce((sum, e) => sum + Number(getDisplayedEntryAmount(e) ?? 0), 0)
   return Math.max(0, replacements - reversals)
 })
 
 const totalDebit = computed(() =>
-  Math.max(0,
-    entries.value
+  displayedBalance.value === null ? null : Math.max(0,
+    displayedEntries.value
       .filter((e) => e.type !== 'ORDER_INVOICE_REPLACEMENT_REVERSAL')
       .filter((e) => resolveEntrySide(e, account.value?.party_type ?? '') === 'debit')
-      .reduce((sum, e) => sum + (Number(e.converted_amount ?? e.amount) || 0), 0)
+      .reduce((sum, e) => sum + Number(getDisplayedEntryAmount(e) ?? 0), 0)
       - activeReplacementAmount.value
   )
 )
 
 const totalCredit = computed(() =>
-  entries.value
+  displayedBalance.value === null ? null : displayedEntries.value
     .filter((e) => e.type !== 'ORDER_INVOICE_REPLACEMENT')
     .filter((e) => resolveEntrySide(e, account.value?.party_type ?? '') === 'credit')
-    .reduce((sum, e) => sum + (Number(e.converted_amount ?? e.amount) || 0), 0)
+    .reduce((sum, e) => sum + Number(getDisplayedEntryAmount(e) ?? 0), 0)
 )
 
 const partyTypeLabel = computed(() => {
@@ -153,10 +202,7 @@ const partyTypeLabel = computed(() => {
 
 onMounted(async () => {
   try {
-    await Promise.all([fetchStatement(partyId), fetchEntries(partyId)])
-    if (statement.value?.account) {
-      account.value = statement.value.account
-    }
+    await reloadAccount()
   } catch (e: any) {
     toast.add({ title: 'Error al cargar cuenta', color: 'error', icon: 'i-lucide-alert-circle' })
     router.push('/erp/treasury/current-accounts')
@@ -164,7 +210,7 @@ onMounted(async () => {
 })
 
 const goBack = () => {
-  router.push('/erp/treasury/current-accounts')
+  router.push({ path: '/erp/treasury/current-accounts', query: usdView.value ? { moneda: 'USD' } : {} })
 }
 
 const nuevoMovimientoItems = computed(() => {
@@ -241,7 +287,7 @@ const accountActionItems = computed(() => [
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1600px] space-y-5 px-4 pb-10 sm:px-6">
+  <UPage class="mx-auto w-full max-w-[1600px] px-4 pb-10 sm:px-6">
     <AppPageHeader
       :title="account?.party?.name ?? 'Cuenta corriente'"
       :description="`Estado de cuenta · ${partyTypeLabel}`"
@@ -249,9 +295,14 @@ const accountActionItems = computed(() => [
       <template #links>
         <div class="flex flex-wrap items-center justify-end gap-2">
           <CurrentAccountExport
-            :entries="entries"
+            icon-only
+            :entries="displayedEntries"
             :account="account"
             :party-type-label="partyTypeLabel"
+            :currency-code="displayCurrency"
+            :projected="usdView"
+            :display-balance="displayedBalance"
+            :disabled="usdView && (usdLoading || usdError || !usdStatement)"
           />
           <UDropdownMenu :items="accountActionItems">
             <UButton
@@ -259,36 +310,50 @@ const accountActionItems = computed(() => [
               icon="i-lucide-ellipsis"
               variant="outline"
               trailing-icon="i-lucide-chevron-down"
+              size="sm"
+              class="h-7"
             />
           </UDropdownMenu>
           <UDropdownMenu :items="nuevoMovimientoItems">
-            <UButton
+            <ShortcutButton
               data-global-create-shortcut
               label="Nuevo movimiento"
               icon="i-heroicons-plus"
               color="primary"
               variant="solid"
-              class="group/create"
-              aria-keyshortcuts="Alt+N"
-            >
-              <template #trailing><KeyboardShortcutHint :keys="['Alt', 'N']" size="2xs" reveal-on-hover /></template>
-            </UButton>
+              size="sm"
+              class="h-7"
+              :shortcut-keys="['Alt', 'N']"
+            />
           </UDropdownMenu>
-          <UButton label="Volver" icon="i-lucide-arrow-left" variant="ghost" @click="goBack" />
+          <UButton label="Volver" icon="i-lucide-arrow-left" variant="ghost" size="sm" class="h-7" @click="goBack" />
         </div>
       </template>
     </AppPageHeader>
 
-    <!-- SUMMARY -->
-    <CurrentAccountSummary
-      :balance="balance"
-      :total-debit="totalDebit"
-      :total-credit="totalCredit"
-      :party-type="account?.party_type"
-      :party-type-label="partyTypeLabel"
-      :currency-code="account?.currency_code ?? 'ARS'"
-      :account-count="entries.length"
-    />
+    <section aria-label="Resumen de la cuenta" class="flex flex-col gap-2.5 py-3">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span v-if="usdView && usdLoading" role="status" class="text-xs text-muted">Calculando saldos en dólares…</span>
+        <CurrentAccountCurrencySwitch v-model="currencyView" :native-code="nativeCurrency" class="ml-auto" />
+      </div>
+      <UAlert v-if="usdView && usdError" color="error" variant="soft" title="No se pudo cargar la vista en dólares">
+        <template #actions>
+          <UButton size="xs" variant="ghost" label="Reintentar" @click="loadUsdStatement" />
+        </template>
+      </UAlert>
+      <UAlert v-else-if="usdView && usdWarning" color="warning" variant="soft" title="El saldo en dólares no está disponible" :description="usdWarning" />
+
+      <CurrentAccountSummary
+        compact
+        :balance="displayedBalance"
+        :total-debit="totalDebit"
+        :total-credit="totalCredit"
+        :party-type="account?.party_type"
+        :party-type-label="partyTypeLabel"
+        :currency-code="displayCurrency"
+        :account-count="entries.length"
+      />
+    </section>
 
     <UTabs
       v-model="activeAccountTab"
@@ -306,8 +371,10 @@ const accountActionItems = computed(() => [
 
           <CurrentAccountEntryTable
             v-if="account"
-            :entries="entries"
-            :loading="loading"
+            :entries="displayedEntries"
+            :loading="loading || (usdView && usdLoading)"
+            :currency-code="displayCurrency"
+            :projected="usdView"
             :party-type="account.party_type"
             :on-view-details="viewEntryDetails"
             :can-delete-manual-adjustments="isOwnerOrAdmin"
@@ -324,10 +391,12 @@ const accountActionItems = computed(() => [
           </div>
 
           <CurrentAccountChart
-            :entries="entries"
-            :balance="balance"
+            v-if="displayedBalance !== null"
+            :entries="displayedEntries"
+            :balance="displayedBalance"
             :party-type="account?.party_type"
-            :currency-code="account?.currency_code ?? 'ARS'"
+            :currency-code="displayCurrency"
+            :projected="usdView"
           />
         </div>
       </template>
@@ -351,9 +420,9 @@ const accountActionItems = computed(() => [
 
     <CurrentAccountEntryDetailsModal
       v-model:open="showEntryDetails"
-      :entry="selectedEntry"
+      :entry="displayedSelection"
       :party-name="account?.party?.name"
-      :base-currency="account?.currency_code ?? 'ARS'"
+      :base-currency="displayCurrency"
     />
 
     <UModal

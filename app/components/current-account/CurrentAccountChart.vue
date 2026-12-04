@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ENTRY_TYPE_CONFIG } from '~/modulos/erp/current-accounts/columns'
-import { resolveEntrySide, resolveHrValeLabel } from '~/modulos/erp/current-accounts/utils'
+import { getDisplayedEntryAmount, resolveEntrySide, resolveHrValeLabel } from '~/modulos/erp/current-accounts/utils'
 import { balanceChartColor, balanceChartAreaColor, entryChartColor } from '~/modulos/erp/current-accounts/balance-utils'
 
 const props = defineProps<{
@@ -9,6 +9,7 @@ const props = defineProps<{
   partyType?: string
   currencyCode?: string
   useLedgerBalance?: boolean
+  projected?: boolean
 }>()
 
 const formatCurrency = (amount: number) => {
@@ -24,7 +25,7 @@ const replacementByDocument = computed(() => {
   const map = new Map<string, number>()
   for (const entry of props.entries) {
     if (!entry.reference_id) continue
-    const amount = Number(entry.converted_amount ?? entry.amount) || 0
+    const amount = Number(getDisplayedEntryAmount(entry) ?? 0)
     if (entry.type === 'ORDER_INVOICE_REPLACEMENT') {
       map.set(entry.reference_id, (map.get(entry.reference_id) ?? 0) + amount)
     } else if (entry.type === 'ORDER_INVOICE_REPLACEMENT_REVERSAL') {
@@ -41,16 +42,22 @@ const activeReplacementAmount = computed(() =>
 // Gráfico de evolución del saldo (line chart)
 const balanceChartData = computed(() => {
   const sorted = [...props.entries]
-    .filter(e => !['ORDER_INVOICE_REPLACEMENT', 'ORDER_INVOICE_REPLACEMENT_REVERSAL'].includes(e.type))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    .filter(e => props.projected || !['ORDER_INVOICE_REPLACEMENT', 'ORDER_INVOICE_REPLACEMENT_REVERSAL'].includes(e.type))
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      || (props.projected ? (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id) : 0))
   const color = balanceChartColor(props.balance, props.partyType)
   const areaColor = balanceChartAreaColor(props.balance, props.partyType)
 
   // Agregar punto inicial en 0 antes de la primera entrada
   const dates: string[] = ['Inicio']
-  const values: number[] = [0]
+  const values: number[] = [props.projected ? sorted[0]?.display?.balance_before ?? props.balance : 0]
   let runningBalance = 0
   for (const e of sorted) {
+    if (props.projected) {
+      dates.push(e.date?.split('T')[0] ?? '')
+      values.push(e.display.balance_after)
+      continue
+    }
     if (props.useLedgerBalance && e.balance_after != null) {
       runningBalance = Number(e.balance_after) || 0
       dates.push(e.date?.split('T')[0] ?? '')
@@ -107,7 +114,7 @@ const entryTypeSummary = computed(() => {
     const label = resolveHrValeLabel(e, props.partyType, false) ?? config?.label ?? e.type
     const existing = map.get(label) || { count: 0, total: 0, type: e.type }
     existing.count++
-    existing.total += Number(e.converted_amount ?? e.amount) || 0
+    existing.total += Number(getDisplayedEntryAmount(e) ?? 0)
     map.set(label, existing)
   }
   const invoice = map.get(ENTRY_TYPE_CONFIG.INVOICE?.label ?? 'Factura')

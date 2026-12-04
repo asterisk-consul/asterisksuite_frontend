@@ -1,3 +1,22 @@
+export type SalesLedgerDateBasis = 'DOCUMENT' | 'COLLECTION'
+
+export interface SalesLedgerReportQuery {
+  company_ids: string[]
+  date_from: string
+  date_to: string
+  date_basis?: SalesLedgerDateBasis
+  search?: string
+  seller?: string[]
+  seller_group?: NonNullable<SalesLedgerRow['seller_group']>
+  point_of_sale?: string[]
+  customer?: string[]
+  document_reference?: string[]
+  product_name?: string[]
+  company_name?: string[]
+  status_search?: string[]
+  category?: SalesLedgerRow['category']
+}
+
 export interface SalesLedgerProduct {
   id: string
   name: string
@@ -59,7 +78,7 @@ export interface SalesLedgerRow {
 
 export interface SalesLedgerReport {
   generated_at: string
-  period: { from: string; to: string }
+  period: { from: string; to: string; basis: SalesLedgerDateBasis }
   criteria: Record<string, string>
   page: number
   page_size: number

@@ -2,6 +2,8 @@
 import type { CurrentAccountEntry } from '~/modulos/erp/current-accounts/types/current-accounts.types'
 import { ENTRY_TYPE_CONFIG } from '~/modulos/erp/current-accounts/columns'
 import {
+  getDisplayedEntryAmount,
+  getDisplayedEntryBalance,
   getCurrentAccountPaymentChecks,
   resolveCurrentAccountDescription,
   resolveCurrentAccountPaymentMethod,
@@ -80,10 +82,10 @@ function formatDate(value?: string | null) {
           <div><p class="text-xs text-muted">Fecha</p><p class="font-medium">{{ formatDate(entry.date) }}</p></div>
           <div><p class="text-xs text-muted">Cliente / proveedor</p><p class="font-medium">{{ partyName || '—' }}</p></div>
           <div><p class="text-xs text-muted">Importe original</p><p class="font-semibold">{{ formatCurrency(entry.amount, entry.currency_code) }}</p></div>
-          <div><p class="text-xs text-muted">Importe en moneda base</p><p class="font-medium">{{ formatCurrency(entry.converted_amount ?? entry.amount, baseCurrency || 'ARS') }}</p></div>
+          <div><p class="text-xs text-muted">{{ entry.display ? 'Importe en dólares' : 'Importe en moneda base' }}</p><p class="font-medium">{{ formatCurrency(getDisplayedEntryAmount(entry), baseCurrency || 'ARS') }}</p></div>
           <div><p class="text-xs text-muted">Cotización</p><p class="font-medium">{{ entry.exchange_rate ?? '—' }}</p></div>
-          <div><p class="text-xs text-muted">Saldo anterior</p><p class="font-medium">{{ formatCurrency(entry.balance_before, baseCurrency || 'ARS') }}</p></div>
-          <div><p class="text-xs text-muted">Saldo posterior</p><p class="font-medium">{{ formatCurrency(entry.balance_after, baseCurrency || 'ARS') }}</p></div>
+          <div><p class="text-xs text-muted">Saldo anterior</p><p class="font-medium">{{ formatCurrency(getDisplayedEntryBalance(entry, 'balance_before'), baseCurrency || 'ARS') }}</p></div>
+          <div><p class="text-xs text-muted">Saldo posterior</p><p class="font-medium">{{ formatCurrency(getDisplayedEntryBalance(entry, 'balance_after'), baseCurrency || 'ARS') }}</p></div>
           <div><p class="text-xs text-muted">Registrado por</p><p class="font-medium">{{ entry.user_name || '—' }}</p></div>
           <p v-if="entryDescription" class="text-sm text-muted sm:col-span-3">{{ entryDescription }}</p>
         </section>
