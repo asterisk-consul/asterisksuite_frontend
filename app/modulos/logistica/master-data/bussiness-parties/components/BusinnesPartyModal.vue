@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type {
   BusinessParty,
-  BusinessPartyForm
+  BusinessPartyForm,
+  BusinessPartyType
 } from '~/modulos/logistica/master-data/bussiness-parties/types/bussines-parties.types'
 
 import { useBusinessPartiesStore } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.store'
@@ -13,6 +14,8 @@ import { mapBusinessPartyToForm } from '~/modulos/logistica/master-data/bussines
 
 const props = defineProps<{
   businessParty?: BusinessParty
+  allowedTypes?: BusinessPartyType[]
+  headerTitle?: string
 }>()
 
 const emit = defineEmits<{
@@ -49,6 +52,8 @@ const submit = async (form: BusinessPartyForm) => {
     <template #body>
       <BusinessPartyFormComponent
         :model-value="formValue"
+        :allowed-types="props.allowedTypes"
+        :header-title="props.headerTitle"
         @submit="submit"
         @cancel="open = false"
       />

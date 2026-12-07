@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.189.0-alpha",
+  "date": "2026-12-07",
+  "stage": "alpha",
+  "notes": "Permitir registrar una deuda directamente cuando las condiciones ya están definidas, conservando el paso para cargar pagos previos cuando corresponda.",
+  "changes": [
+   { "type": "feat", "scope": "creditors", "title": "Crear y registrar deudas sin guardar una simulación intermedia" },
+   { "type": "feat", "scope": "creditors", "title": "Derivar la carga de pagos previos antes de registrar deudas existentes" },
+   { "type": "docs", "scope": "creditors", "title": "Documentar el alta directa y sus permisos" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Crear deudas directamente sin simular"
+ },
+ {
   "version": "0.188.0-alpha",
   "date": "2026-12-04",
   "stage": "alpha",

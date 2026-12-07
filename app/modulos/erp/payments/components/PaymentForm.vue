@@ -93,6 +93,7 @@ export interface PaymentFormData {
 
 const props = defineProps<{
   modelValue?: PaymentFormData
+  creditorLoanPayment?: { purpose: string; loan?: { name?: string } }
   saveDraft?: (data: PaymentFormData) => Promise<boolean>
   pendingSalesDocuments?: PendingDocument[]
   pendingPurchaseDocuments?: PendingDocument[]
@@ -139,6 +140,7 @@ const intercompanyTreasuryService = useIntercompanyTreasuryService()
 const cardService = useCreditCardsService()
 const { hasPermission, fetchMyPermissionsIfNeeded } = useRoles()
 const { isOwnerOrAdmin } = useCompanyRole()
+const isCreditorLoanMovement = computed(() => ['DISBURSEMENT', 'REPAYMENT'].includes(props.creditorLoanPayment?.purpose ?? ''))
 const cardOptions = ref<any[]>([])
 const intercompanyFunds = ref<IntercompanyFundOption[]>([])
 const checkBankAccountItems = computed(() => [
@@ -1194,6 +1196,8 @@ const hasInstrumentSelection = computed(() => instrumentValidationMessage.value 
 // ═══════════════════════════════════════════
 
 const readonlyTypeLabel = computed(() => {
+  if (props.creditorLoanPayment?.purpose === 'DISBURSEMENT') return 'Ingreso de préstamo'
+  if (props.creditorLoanPayment?.purpose === 'REPAYMENT') return 'Pago de cuota del préstamo'
   if (form.type === 'COLLECTION') return 'Cobro (de cliente)'
   if (form.type === 'EXPENSE') return 'Gasto varios'
   return 'Pago (a proveedor)'
@@ -2655,8 +2659,8 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       <div class="flex items-start gap-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">2</span>
         <div>
-          <h3 class="font-semibold">¿Qué vas a pagar o cobrar?</h3>
-          <p class="text-sm text-muted">Elegí el tercero y los comprobantes, o ingresá el importe del movimiento.</p>
+          <h3 class="font-semibold">{{ isCreditorLoanMovement ? (props.creditorLoanPayment?.purpose === 'DISBURSEMENT' ? 'Ingreso del préstamo' : 'Devolución del préstamo') : '¿Qué vas a pagar o cobrar?' }}</h3>
+          <p class="text-sm text-muted">{{ isCreditorLoanMovement ? 'El movimiento se aplica al préstamo desde Acreedores; no requiere asociar facturas ni comprobantes comerciales.' : 'Elegí el tercero y los comprobantes, o ingresá el importe del movimiento.' }}</p>
         </div>
       </div>
 
@@ -2688,8 +2692,17 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         </template>
       </UAlert>
 
+      <UAlert
+        v-if="isCreditorLoanMovement"
+        color="info"
+        variant="soft"
+        icon="i-lucide-landmark"
+        title="Movimiento vinculado al préstamo"
+        description="Dejá los comprobantes comerciales vacíos. Al confirmar, el ingreso o la devolución quedará aplicado al préstamo y se registrará en caja o banco."
+      />
+
       <PendingDocumentsList
-        v-if="form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'"
+        v-else-if="form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'"
         :documents="filteredDocs"
         :selected-docs="selectedDocs"
         :currency-code="form.currency_code"

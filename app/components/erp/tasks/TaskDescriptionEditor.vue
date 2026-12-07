@@ -63,10 +63,14 @@ function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
 
+function decodeNonBreakingSpaces(value: string) {
+  return value.replace(/&nbsp;|&#0*160;|&#x0*a0;/gi, ' ')
+}
+
 function toEditorHtml(value: string) {
   if (!value) return ''
   if (/<\/?[a-z][\s\S]*>/i.test(value)) return sanitizeHtml(value)
-  return `<p>${escapeHtml(value).replaceAll('\n', '<br>')}</p>`
+  return `<p>${escapeHtml(decodeNonBreakingSpaces(value)).replaceAll('\n', '<br>')}</p>`
 }
 
 watch(() => props.modelValue, (value) => {

@@ -3,7 +3,7 @@ import type { CurrentAccountCurrencyView } from '~/modulos/erp/current-accounts/
 
 const currency = defineModel<CurrentAccountCurrencyView>({ default: 'native' })
 
-const props = defineProps<{ nativeCode?: string }>()
+const props = defineProps<{ nativeCode?: string; nativeLabel?: string }>()
 
 function selectCurrency(view: CurrentAccountCurrencyView) {
   currency.value = view
@@ -17,8 +17,8 @@ function selectCurrency(view: CurrentAccountCurrencyView) {
     class="inline-flex w-fit shrink-0 items-center gap-0.5 rounded-lg bg-elevated/40 p-0.5 ring-1 ring-inset ring-default"
   >
     <UButton
-      label="Moneda nativa"
-      :title="props.nativeCode ? `Moneda base (${props.nativeCode})` : 'Moneda base de la empresa'"
+      :label="props.nativeLabel ?? 'Moneda nativa'"
+      :title="props.nativeCode ? `${props.nativeLabel ?? 'Moneda base'} (${props.nativeCode})` : props.nativeLabel ?? 'Moneda base de la empresa'"
       color="neutral"
       :variant="currency === 'native' ? 'soft' : 'ghost'"
       :aria-pressed="currency === 'native'"
