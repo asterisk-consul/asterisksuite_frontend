@@ -165,13 +165,15 @@ function toggleExpand(id: string) {
   }
 }
 
-// --- Movimientos sin cuenta contable: selección y asignación ---
+// --- Asignación / reasignación de cuentas contables ---
 interface AccountOption {
   id: string
   code: string
   name: string
   account_type: string
 }
+
+type AssignMode = 'unassigned' | 'reassign'
 
 const unassignedExpanded = ref(false)
 const selectedUnassigned = ref<Set<string>>(new Set())
@@ -180,6 +182,11 @@ const assigning = ref(false)
 const assignCatalogLoading = ref(false)
 const assignCatalog = ref<Record<string, AccountOption[]>>({})
 const assignPicks = ref<Record<string, string>>({})
+const assignMode = ref<AssignMode>('unassigned')
+const assignCandidates = ref<ExpensePayment[]>([])
+const assignCurrentCodes = ref<Record<string, string>>({})
+const assignTitle = ref('Asignar cuenta contable')
+const accountSearch = ref('')
 
 function unassignedKey(p: ExpensePayment) {
   return `${p.company_id}:${p.id}`
@@ -193,14 +200,28 @@ const allUnassignedSelected = computed(() =>
 const selectedUnassignedPayments = computed(() =>
   unassignedList.value.filter((p) => selectedUnassigned.value.has(unassignedKey(p))),
 )
-const selectedUnassignedCompanies = computed(() => {
+
+const filteredAccounts = computed(() => {
+  const accounts = data.value?.accounts ?? []
+  const q = accountSearch.value.trim().toLowerCase()
+  if (!q) return accounts
+  return accounts.filter((a) =>
+    [a.code, a.name, a.rubro].some((v) => (v ?? '').toLowerCase().includes(q)),
+  )
+})
+
+const assignSelectedCount = computed(() => assignCandidates.value.length)
+const assignSelectedTotal = computed(() =>
+  Math.round(assignCandidates.value.reduce((s, p) => s + Number(p.base || p.amount || 0), 0) * 100) / 100,
+)
+const assignCompanies = computed(() => {
   const map = new Map<string, string>()
-  for (const p of selectedUnassignedPayments.value) map.set(p.company_id, p.company_name)
+  for (const p of assignCandidates.value) map.set(p.company_id, p.company_name)
   return [...map.entries()].map(([id, name]) => ({ id, name }))
 })
 const assignReady = computed(() =>
-  selectedUnassignedCompanies.value.length > 0
-  && selectedUnassignedCompanies.value.every((c) => assignPicks.value[c.id]),
+  assignCompanies.value.length > 0
+  && assignCompanies.value.every((c) => assignPicks.value[c.id]),
 )
 
 function toggleUnassignedSelection(p: ExpensePayment) {
@@ -229,31 +250,67 @@ function companyAccountOptions(companyId: string) {
 }
 
 function countSelectedForCompany(companyId: string) {
-  return selectedUnassignedPayments.value.filter((p) => p.company_id === companyId).length
+  return assignCandidates.value.filter((p) => p.company_id === companyId).length
 }
 
-async function openAssignModal(single?: ExpensePayment) {
-  if (single) selectedUnassigned.value = new Set([unassignedKey(single)])
-  if (!selectedUnassignedPayments.value.length) return
+function prefillPicks(codesByCompany: Record<string, string>) {
+  const picks: Record<string, string> = {}
+  for (const [companyId, code] of Object.entries(codesByCompany)) {
+    if (!code) continue
+    const match = (assignCatalog.value[companyId] ?? []).find((a) => a.code === code)
+    if (match) picks[companyId] = match.id
+  }
+  for (const companyId of Object.keys(assignCatalog.value)) {
+    if (picks[companyId]) continue
+    const accounts = assignCatalog.value[companyId] ?? []
+    if (accounts.length === 1 && accounts[0]) picks[companyId] = accounts[0].id
+  }
+  assignPicks.value = picks
+}
+
+async function loadAssignCatalog(companyIds: string[]) {
+  const groups = await $fetch<Array<{ company_id: string; accounts: AccountOption[] }>>(
+    '/api/backend/treasury/expenses-by-account/accounts',
+    { params: { company_ids: companyIds.join(',') } },
+  )
+  const catalog: Record<string, AccountOption[]> = {}
+  for (const group of groups) catalog[group.company_id] = group.accounts
+  assignCatalog.value = catalog
+}
+
+async function openAssignModal(options?: {
+  mode?: AssignMode
+  payments?: ExpensePayment[]
+  currentCodes?: Record<string, string>
+  title?: string
+}) {
+  const mode = options?.mode ?? 'unassigned'
+  let payments: ExpensePayment[] = []
+  let currentCodes: Record<string, string> = {}
+
+  if (mode === 'unassigned') {
+    payments = options?.payments ?? selectedUnassignedPayments.value
+    if (!options?.payments?.length && !payments.length) return
+  } else {
+    payments = options?.payments ?? []
+    currentCodes = options?.currentCodes ?? {}
+    if (!payments.length) return
+  }
+
+  assignMode.value = mode
+  assignCandidates.value = payments
+  assignCurrentCodes.value = currentCodes
+  assignTitle.value = options?.title
+    ?? (mode === 'reassign' ? 'Reasignar cuenta contable' : 'Asignar cuenta contable')
   assignOpen.value = true
   assigning.value = false
   assignPicks.value = {}
   assignCatalog.value = {}
   assignCatalogLoading.value = true
   try {
-    const companyIds = [...new Set(selectedUnassignedPayments.value.map((p) => p.company_id))]
-    const groups = await $fetch<Array<{ company_id: string; accounts: AccountOption[] }>>(
-      '/api/backend/treasury/expenses-by-account/accounts',
-      { params: { company_ids: companyIds.join(',') } },
-    )
-    const catalog: Record<string, AccountOption[]> = {}
-    for (const group of groups) catalog[group.company_id] = group.accounts
-    assignCatalog.value = catalog
-    const [onlyId] = companyIds
-    const onlyAccounts = onlyId ? catalog[onlyId] : undefined
-    if (onlyId && onlyAccounts?.length === 1 && onlyAccounts[0]) {
-      assignPicks.value = { [onlyId]: onlyAccounts[0].id }
-    }
+    const companyIds = [...new Set(payments.map((p) => p.company_id))]
+    await loadAssignCatalog(companyIds)
+    prefillPicks(currentCodes)
   } catch (e: any) {
     toast.add({ title: 'Error al cargar cuentas contables', description: e?.data?.message || e.message, color: 'error', icon: 'i-lucide-alert-circle' })
     assignOpen.value = false
@@ -262,11 +319,33 @@ async function openAssignModal(single?: ExpensePayment) {
   }
 }
 
+function openReassignRow(p: ExpensePayment, currentCode?: string) {
+  const codes: Record<string, string> = {}
+  if (currentCode) codes[p.company_id] = currentCode
+  void openAssignModal({
+    mode: 'reassign',
+    payments: [p],
+    currentCodes: codes,
+    title: 'Reasignar cuenta contable',
+  })
+}
+
+function openReassignGroup(acc: AccountGroup) {
+  const codes: Record<string, string> = {}
+  for (const p of acc.payments) codes[p.company_id] = acc.code
+  void openAssignModal({
+    mode: 'reassign',
+    payments: [...acc.payments],
+    currentCodes: codes,
+    title: 'Reasignar cuenta del grupo',
+  })
+}
+
 async function submitAssign() {
-  if (!assignReady.value || assigning.value) return
+  if (!assignReady.value || assigning.value || !assignCandidates.value.length) return
   assigning.value = true
   try {
-    const items = selectedUnassignedPayments.value.map((p) => ({
+    const items = assignCandidates.value.map((p) => ({
       payment_id: p.id,
       company_id: p.company_id,
       account_id: assignPicks.value[p.company_id],
@@ -277,19 +356,26 @@ async function submitAssign() {
     )
     if (result.failed.length) {
       toast.add({
-        title: `${result.assigned_count} asignados · ${result.failed.length} con error`,
+        title: `${result.assigned_count} actualizados · ${result.failed.length} con error`,
         description: result.failed[0]?.message,
         color: 'warning',
         icon: 'i-lucide-alert-triangle',
       })
     } else {
-      toast.add({ title: `${result.assigned_count} movimientos asignados`, color: 'success', icon: 'i-lucide-circle-check' })
+      toast.add({
+        title: result.assigned_count === 1
+          ? 'Movimiento actualizado'
+          : `${result.assigned_count} movimientos actualizados`,
+        color: 'success',
+        icon: 'i-lucide-circle-check',
+      })
     }
     assignOpen.value = false
     selectedUnassigned.value = new Set()
+    assignCandidates.value = []
     await loadData()
   } catch (e: any) {
-    toast.add({ title: 'Error al asignar cuenta', description: e?.data?.message || e.message, color: 'error', icon: 'i-lucide-alert-circle' })
+    toast.add({ title: 'Error al guardar cuenta', description: e?.data?.message || e.message, color: 'error', icon: 'i-lucide-alert-circle' })
   } finally {
     assigning.value = false
   }
@@ -588,9 +674,40 @@ onMounted(async () => {
       <!-- Total por cuenta -->
       <UCard>
         <template #header>
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">Total por cuenta</h3>
-            <UBadge :label="`${data.accounts.length} cuentas`" variant="soft" size="sm" />
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold">Total por cuenta</h3>
+              <UBadge
+                :label="accountSearch.trim()
+                  ? `${filteredAccounts.length} de ${data.accounts.length} cuentas`
+                  : `${data.accounts.length} cuentas`"
+                variant="soft"
+                size="sm"
+              />
+            </div>
+            <div class="relative w-64 max-w-full">
+              <UIcon
+                name="i-lucide-search"
+                class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                v-model="accountSearch"
+                type="search"
+                class="w-full rounded-lg border border-default bg-background pl-8 pr-8 py-1.5 text-sm outline-none focus:border-primary/60"
+                placeholder="Buscar por código, nombre o rubro"
+                aria-label="Buscar cuentas contables"
+              />
+              <button
+                v-if="accountSearch"
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-default"
+                aria-label="Limpiar búsqueda de cuentas"
+                @click="() => { accountSearch = '' }"
+              >
+                <UIcon name="i-lucide-x" class="size-4" />
+              </button>
+            </div>
           </div>
         </template>
 
@@ -599,9 +716,15 @@ onMounted(async () => {
           <p>Sin movimientos con cuenta contable en el período seleccionado</p>
         </div>
 
+        <div v-else-if="filteredAccounts.length === 0" class="py-8 text-center text-sm text-muted">
+          <UIcon name="i-lucide-search-x" class="mx-auto mb-2 text-2xl opacity-30" />
+          <p>No hay cuentas que coincidan con “{{ accountSearch }}”</p>
+          <UButton label="Limpiar búsqueda" variant="soft" size="xs" class="mt-2" @click="() => { accountSearch = '' }" />
+        </div>
+
         <div v-else class="space-y-2">
           <div
-            v-for="acc in data.accounts"
+            v-for="acc in filteredAccounts"
             :key="acc.code || acc.name"
             class="border border-default rounded-lg overflow-hidden"
           >
@@ -619,6 +742,16 @@ onMounted(async () => {
               <UBadge :label="`${acc.count} movimientos`" variant="soft" size="xs" />
               <span class="text-sm font-semibold w-36 text-right">{{ fmtMoney(acc.total_por_cuenta) }}</span>
               <span class="text-sm w-36 text-right text-success font-medium">{{ fmtMoney(acc.total_neto) }}</span>
+              <UButton
+                label="Reasignar cuenta"
+                icon="i-lucide-refresh-cw"
+                color="warning"
+                variant="soft"
+                size="xs"
+                class="shrink-0"
+                :aria-label="`Reasignar la cuenta ${acc.code}`"
+                @click.stop="openReassignGroup(acc)"
+              />
             </div>
 
             <div v-if="expanded.has(acc.code || acc.name)" class="border-t border-default bg-muted/20">
@@ -629,6 +762,7 @@ onMounted(async () => {
                 <span class="w-32 shrink-0">Importe</span>
                 <span class="w-36 text-right">Total por cuenta</span>
                 <span class="w-36 text-right">Total Neto</span>
+                <span class="w-24 shrink-0" />
               </div>
               <div
                 v-for="p in acc.payments"
@@ -658,6 +792,15 @@ onMounted(async () => {
                 </span>
                 <span class="w-36 text-right font-mono text-xs">{{ fmtMoney(p.base) }}</span>
                 <span class="w-36 text-right font-mono text-xs text-success">{{ fmtMoney(p.net) }}</span>
+                <UButton
+                  label="Reasignar"
+                  color="warning"
+                  variant="soft"
+                  size="xs"
+                  class="shrink-0 w-24 justify-center"
+                  :aria-label="`Reasignar cuenta del pago ${p.number}`"
+                  @click="openReassignRow(p, acc.code)"
+                />
               </div>
             </div>
           </div>
@@ -763,7 +906,7 @@ onMounted(async () => {
                 size="xs"
                 class="shrink-0"
                 :aria-label="`Asignar cuenta al pago ${p.number}`"
-                @click="openAssignModal(p)"
+                @click="openAssignModal({ payments: [p] })"
               />
             </div>
           </template>
@@ -779,13 +922,34 @@ onMounted(async () => {
       </template>
     </div>
 
-    <!-- Asignar cuenta contable a movimientos sin asignar -->
-    <UModal v-model:open="assignOpen" title="Asignar cuenta contable" :ui="{ content: 'sm:max-w-xl' }">
+    <!-- Asignar / reasignar cuenta contable -->
+    <UModal v-model:open="assignOpen" :title="assignTitle" :ui="{ content: 'sm:max-w-xl' }">
       <template #body>
         <div class="space-y-4">
+          <div class="flex flex-wrap items-center gap-3 text-sm text-muted">
+            <span>
+              {{ assignSelectedCount }}
+              {{ assignSelectedCount === 1 ? 'movimiento seleccionado' : 'movimientos seleccionados' }}
+            </span>
+            <span v-if="assignMode === 'reassign'" class="font-medium text-default">
+              Importe: {{ fmtMoney(assignSelectedTotal) }}
+            </span>
+            <UBadge
+              v-if="assignMode === 'reassign'"
+              label="Reasignación"
+              color="warning"
+              variant="subtle"
+              size="xs"
+            />
+          </div>
           <p class="text-sm text-muted">
-            {{ selectedUnassignedCount }} {{ selectedUnassignedCount === 1 ? 'movimiento seleccionado' : 'movimientos seleccionados' }}.
             Elegí la cuenta contable para cada empresa involucrada.
+            <template v-if="assignMode === 'unassigned'">
+              Los movimientos sin cuenta quedarán imputados a la seleccionada.
+            </template>
+            <template v-else>
+              Se reemplaza la cuenta actual por la nueva.
+            </template>
           </p>
 
           <div v-if="assignCatalogLoading" class="space-y-2">
@@ -794,7 +958,7 @@ onMounted(async () => {
 
           <div v-else class="space-y-4">
             <div
-              v-for="company in selectedUnassignedCompanies"
+              v-for="company in assignCompanies"
               :key="company.id"
               class="rounded-lg border border-default p-3 space-y-2"
             >
@@ -802,6 +966,13 @@ onMounted(async () => {
                 <span class="text-sm font-medium truncate">{{ company.name }}</span>
                 <UBadge :label="`${countSelectedForCompany(company.id)} movimientos`" variant="soft" size="xs" />
               </div>
+              <p
+                v-if="assignCurrentCodes[company.id]"
+                class="text-xs text-muted"
+              >
+                Cuenta actual:
+                <span class="font-mono">{{ assignCurrentCodes[company.id] }}</span>
+              </p>
               <p v-if="!(assignCatalog[company.id]?.length)" class="text-xs text-warning">
                 La empresa no tiene cuentas contables activas.
               </p>
@@ -824,8 +995,8 @@ onMounted(async () => {
         <div class="flex w-full items-center justify-end gap-2">
           <UButton label="Cancelar" variant="ghost" :disabled="assigning" @click="() => { assignOpen = false }" />
           <UButton
-            label="Asignar"
-            icon="i-lucide-link"
+            :label="assignMode === 'reassign' ? 'Reasignar' : 'Asignar'"
+            :icon="assignMode === 'reassign' ? 'i-lucide-refresh-cw' : 'i-lucide-link'"
             :loading="assigning"
             :disabled="!assignReady || assignCatalogLoading"
             @click="submitAssign"
