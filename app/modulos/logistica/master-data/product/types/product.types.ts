@@ -48,6 +48,7 @@ export interface Product {
 
   requires_refrigeration?: boolean | null
   price_enabled: boolean
+  is_commissionable?: boolean
 
   is_rate_type: boolean
   rate_id?: string | null
@@ -185,6 +186,7 @@ export interface CreateProductDto {
   sku?: string
   requires_refrigeration?: boolean
   price_enabled?: boolean
+  is_commissionable?: boolean
 
   is_rate_type?: boolean
   rate_id?: string

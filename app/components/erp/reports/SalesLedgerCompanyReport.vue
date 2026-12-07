@@ -4,7 +4,7 @@ import { UBadge, UButton } from '#components'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn, TableFilter } from '~/components/Tablas/types/tablas.types'
 import { useManagementReportsService } from '~/modulos/erp/management-reports/management-reports.service'
-import type { SalesLedgerReport, SalesLedgerRow } from '~/modulos/erp/management-reports/sales-ledger-report.types'
+import type { SalesLedgerDateBasis, SalesLedgerReport, SalesLedgerReportQuery, SalesLedgerRow } from '~/modulos/erp/management-reports/sales-ledger-report.types'
 import { getStatusLabel } from '~/modulos/erp/documents/types/document-statuses'
 import { paymentMethodLabel } from '~/modulos/erp/management-reports/payment-methods'
 import { useCompanyNavigation } from '~/composables/useCompanyNavigation'
@@ -16,11 +16,19 @@ const localDate = (value: Date) => `${value.getFullYear()}-${String(value.getMon
 const filters = reactive({
   date_from: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`,
   date_to: localDate(today),
+  date_basis: 'DOCUMENT' as SalesLedgerDateBasis,
+  apply_commissionable_products: false,
 })
+const dateBasisOptions: Array<{ label: string; value: SalesLedgerDateBasis }> = [
+  { label: 'Fecha del documento', value: 'DOCUMENT' },
+  { label: 'Fecha de cobro', value: 'COLLECTION' },
+]
 const companies = ref<Awaited<ReturnType<typeof service.getConsolidatedCompanies>>>([])
 const selectedCompanyIds = ref<string[]>([])
 const report = ref<SalesLedgerReport | null>(null)
 const metadata = ref<SalesLedgerReport['metadata'] | null>(null)
+const byCollection = computed(() => report.value?.period.basis === 'COLLECTION')
+const paidLabel = computed(() => byCollection.value ? 'Cobrado en el período' : 'Cobrado')
 const search = ref('')
 const tableFilters = ref<TableFilter[]>([])
 const page = ref(1)
@@ -89,6 +97,7 @@ const companyOptions = computed(() => companies.value.map(company => ({
 })))
 const canGenerate = computed(() => selectedCompanyIds.value.length > 0
   && selectedCompanyIds.value.length <= 20
+  && Boolean(filters.date_from && filters.date_to)
   && filters.date_from <= filters.date_to)
 
 function getTableFilterValues(column: string) {
@@ -119,7 +128,24 @@ function getTableFilterQuery() {
 }
 
 function currentQuerySignature() {
-  return JSON.stringify({ search: search.value.trim(), ...getTableFilterQuery() })
+  return JSON.stringify({
+    company_ids: selectedCompanyIds.value,
+    date_from: filters.date_from,
+    date_to: filters.date_to,
+    date_basis: filters.date_basis,
+    apply_commissionable_products: filters.apply_commissionable_products,
+    search: search.value.trim(),
+    ...getTableFilterQuery(),
+  })
+}
+
+function getReportQuery(): SalesLedgerReportQuery {
+  return {
+    company_ids: [...selectedCompanyIds.value],
+    ...filters,
+    search: search.value.trim() || undefined,
+    ...getTableFilterQuery(),
+  }
 }
 
 function formatMoney(value: number, currencyCode: string) {
@@ -160,7 +186,7 @@ function toggleViewExpanded() {
 
 const columns = computed<ExtendedColumn<SalesLedgerRow>[]>(() => [
   { accessorKey: 'company_name', header: 'Empresa', meta: { label: 'Empresa', filter: { type: 'select', options: optionsFor('company_name') } }, cell: ({ row }: any) => h(UBadge, { variant: 'subtle', size: 'xs', class: 'max-w-40 truncate font-semibold', style: companyBadgeStyle(row.original.company_name) }, () => row.original.company_name) },
-  { accessorKey: 'point_of_sale', header: 'Punto de venta (P)', meta: { label: 'Punto de venta (P)', filter: { type: 'select', options: optionsFor('point_of_sale') } }, cell: ({ row }: any) => row.original.point_of_sale || '—' },
+  { accessorKey: 'point_of_sale', header: 'PV', meta: { label: 'Punto de venta', filter: { type: 'select', options: optionsFor('point_of_sale') } }, cell: ({ row }: any) => row.original.point_of_sale || '—' },
   {
     accessorKey: 'document_reference', header: 'OV / Factura', meta: { label: 'OV / Factura', filter: { type: 'select', options: optionsFor('document_reference') } },
     cell: ({ row }: any) => h(UButton, {
@@ -174,7 +200,7 @@ const columns = computed<ExtendedColumn<SalesLedgerRow>[]>(() => [
     }),
   },
   { accessorKey: 'category', header: 'Documento', meta: { label: 'Documento', filter: { type: 'select', options: [{ label: 'Orden de venta', value: 'ORDER' }, { label: 'Factura sin OV', value: 'INVOICE' }] } }, cell: ({ row }: any) => row.original.category === 'ORDER' ? 'OV' : 'Factura sin OV' },
-  { accessorKey: 'date', header: 'Fecha', meta: { label: 'Fecha', filter: false }, cell: ({ row }: any) => formatDate(row.original.date) },
+  { accessorKey: 'date', header: 'Fecha del documento', meta: { label: 'Fecha del documento', filter: false }, cell: ({ row }: any) => formatDate(row.original.date) },
   { accessorKey: 'seller_name', header: 'Vendedor', meta: { label: 'Vendedor', filter: { type: 'select', options: optionsFor('seller_name') } } },
   { accessorKey: 'seller_group', header: 'Grupo', meta: { label: 'Grupo', filter: { type: 'select', options: groupFilterOptions() } }, cell: ({ row }: any) => h(UBadge, { variant: 'subtle', size: 'xs', class: 'max-w-40 truncate font-semibold', style: groupBadgeStyle(row.original.seller_group) }, () => sellerGroupLabel(row.original.seller_group)) },
   { accessorKey: 'customer_name', header: 'Cliente', meta: { label: 'Cliente', filter: { type: 'select', options: optionsFor('customer_name') } } },
@@ -197,9 +223,9 @@ const columns = computed<ExtendedColumn<SalesLedgerRow>[]>(() => [
       ? h(UButton, { label: `${row.original.payments.length} cobros`, icon: 'i-lucide-hand-coins', color: 'neutral', variant: 'soft', size: 'xs', class: 'cursor-pointer', onClick: () => toggleDetails(row.original, 'payments') })
       : h('span', { class: 'text-muted' }, 'Sin cobros'),
   },
-  { accessorKey: 'total_amount', header: 'Venta', meta: { label: 'Venta', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right tabular-nums' }, formatMoney(row.original.total_amount, row.original.currency_code)) },
-  { accessorKey: 'paid_amount', header: 'Cobrado', meta: { label: 'Cobrado', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right tabular-nums' }, formatMoney(row.original.paid_amount, row.original.currency_code)) },
-  { accessorKey: 'balance', header: 'Saldo', meta: { label: 'Saldo', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right font-semibold tabular-nums text-primary' }, formatMoney(row.original.balance, row.original.currency_code)) },
+  { accessorKey: 'commission_base_amount', header: 'Base sin IVA', meta: { label: 'Base sin IVA', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right font-semibold tabular-nums text-highlighted' }, formatMoney(row.original.commission_base_amount, row.original.currency_code)) },
+  { accessorKey: 'paid_amount', header: paidLabel.value, meta: { label: paidLabel.value, filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right tabular-nums' }, formatMoney(row.original.paid_amount, row.original.currency_code)) },
+  { accessorKey: 'balance', header: 'Saldo actual', meta: { label: 'Saldo actual', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right font-semibold tabular-nums text-primary' }, formatMoney(row.original.balance, row.original.currency_code)) },
 ])
 
 async function loadCompanies() {
@@ -219,15 +245,10 @@ async function loadPage(nextPage = 1) {
   page.value = nextPage
   loading.value = true
   errorMessage.value = ''
-  const requestedSearch = search.value.trim()
   const requestedQuerySignature = currentQuerySignature()
   try {
     report.value = await service.getSalesLedger({
-      company_ids: [...selectedCompanyIds.value],
-      date_from: filters.date_from,
-      date_to: filters.date_to,
-      search: requestedSearch || undefined,
-      ...getTableFilterQuery(),
+      ...getReportQuery(),
       include_metadata: nextPage === 1,
       page: nextPage,
       page_size: pageSize,
@@ -258,19 +279,13 @@ function generateReport() {
 async function exportReport(format: 'xlsx' | 'csv') {
   if (!report.value || exporting.value || !canGenerate.value) return
   exporting.value = true
+  const query = getReportQuery()
   try {
-    const blob = await service.exportSalesLedger({
-      company_ids: [...selectedCompanyIds.value],
-      date_from: filters.date_from,
-      date_to: filters.date_to,
-      search: search.value.trim() || undefined,
-      ...getTableFilterQuery(),
-      format,
-    })
+    const blob = await service.exportSalesLedger({ ...query, format })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `comisiones-de-venta-${filters.date_from}-${filters.date_to}.${format}`
+    anchor.download = `comisiones-de-venta${query.date_basis === 'COLLECTION' ? '-por-cobro' : ''}-${query.date_from}-${query.date_to}.${format}`
     anchor.click()
     URL.revokeObjectURL(url)
   } catch (error: any) {
@@ -288,12 +303,17 @@ watch([
   selectedCompanyIds,
   () => filters.date_from,
   () => filters.date_to,
+  () => filters.date_basis,
+  () => filters.apply_commissionable_products,
 ], () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = undefined
   report.value = null
   metadata.value = null
   hasGenerated.value = false
   page.value = 1
   expandedRows.value = {}
+  expandedKind.value = {}
 }, { deep: true })
 
 watch(tableFilters, () => {
@@ -319,7 +339,7 @@ onBeforeUnmount(() => {
     <div :class="viewExpanded ? 'flex min-h-[calc(100dvh-6rem)] flex-col gap-3' : 'flex flex-col gap-5'">
       <AppPageHeader
         title="Comisiones de venta"
-        description="Consultá las OV, facturas, productos, cobros aplicados y saldos que sirven como base para liquidar comisiones entre empresas."
+        description="Consultá la base para comisiones sin IVA junto con los cobros y saldos de cada venta."
         :hide-sidebar-toggle="viewExpanded"
       >
         <template #links>
@@ -348,7 +368,7 @@ onBeforeUnmount(() => {
       </AppPageHeader>
 
       <UPageCard variant="subtle">
-        <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(18rem,2fr)_repeat(2,minmax(11rem,1fr))_auto] xl:items-end">
+        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(11rem,1.5fr)_minmax(10rem,1fr)_repeat(2,minmax(8.25rem,1fr))_auto] xl:items-end">
           <UFormField label="Empresas" :hint="selectedCompanyIds.length > 20 ? 'Reducí la selección a un máximo de 20 empresas.' : 'Hasta 20 empresas por consulta'">
             <USelectMenu
               v-model="selectedCompanyIds"
@@ -365,6 +385,9 @@ onBeforeUnmount(() => {
               </template>
             </USelectMenu>
           </UFormField>
+          <UFormField label="Filtrar por">
+            <USelect v-model="filters.date_basis" :items="dateBasisOptions" value-key="value" class="w-full" :disabled="loading" />
+          </UFormField>
           <UFormField label="Desde">
             <UInput v-model="filters.date_from" type="date" class="w-full" :disabled="loading" />
           </UFormField>
@@ -380,22 +403,35 @@ onBeforeUnmount(() => {
             @click="generateReport"
           />
         </div>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-default pt-3">
+          <div class="min-w-0">
+            <USwitch v-model="filters.apply_commissionable_products" label="Solo productos comisionables" :disabled="loading" />
+            <p class="mt-1 text-xs text-muted">
+              {{ filters.apply_commissionable_products
+                ? 'Excluye los productos marcados como no comisionables. Los documentos anteriores sin esta marca conservan su base histórica.'
+                : 'Apagado: incluye todos los productos y calcula la base sin IVA.' }}
+            </p>
+          </div>
+          <UBadge color="success" variant="subtle" size="xs">
+            {{ filters.apply_commissionable_products ? 'Criterio por producto' : 'Todos · sin IVA' }}
+          </UBadge>
+        </div>
       </UPageCard>
 
       <UAlert v-if="errorMessage" color="error" variant="soft" title="No se pudo generar el reporte" :description="errorMessage" />
 
       <div v-if="report && metadata" class="grid gap-3 sm:grid-cols-2" :class="loading && page === 1 ? 'opacity-60' : ''">
         <UPageCard variant="subtle">
-          <p class="text-sm text-muted">Ventas totales</p>
-          <div v-if="metadata.totals.length" class="mt-2 flex flex-col gap-1">
-            <p v-for="total in metadata.totals" :key="`sales-${total.currency_code}`" class="text-xl font-semibold tabular-nums text-highlighted">
-              {{ formatMoney(total.total_amount, total.currency_code) }}
+          <p class="text-sm text-muted">Base de comisión · sin IVA</p>
+          <div v-if="metadata.commission_totals.length" class="mt-2 flex flex-col gap-1">
+            <p v-for="total in metadata.commission_totals" :key="`sales-${total.currency_code}`" class="text-xl font-semibold tabular-nums text-highlighted">
+              {{ formatMoney(total.commission_base_amount, total.currency_code) }}
             </p>
           </div>
           <p v-else class="mt-2 text-xl font-semibold tabular-nums">{{ formatMoney(0, 'ARS') }}</p>
         </UPageCard>
         <UPageCard variant="subtle">
-          <p class="text-sm text-muted">Total cobrado</p>
+          <p class="text-sm text-muted">{{ byCollection ? paidLabel : 'Total cobrado' }}</p>
           <div v-if="metadata.totals.length" class="mt-2 flex flex-col gap-1">
             <p v-for="total in metadata.totals" :key="`paid-${total.currency_code}`" class="text-xl font-semibold tabular-nums text-primary">
               {{ formatMoney(total.paid_amount, total.currency_code) }}
@@ -417,14 +453,18 @@ onBeforeUnmount(() => {
                 <template #content>
                   <div class="max-w-sm p-3 text-sm leading-relaxed">
                     <p class="font-semibold text-highlighted">Cómo se agrupa</p>
-                    <p class="mt-1 text-muted">Las facturas vinculadas se muestran dentro de la fila de su OV para no duplicar la venta. Una factura sin OV tiene su propia fila. El período usa la fecha de la OV o, si no existe, la fecha de la factura.</p>
+                    <p class="mt-1 text-muted">Las facturas vinculadas se muestran en la fila de su OV. Cada factura sin OV tiene su propia fila.</p>
+                    <p class="mt-2 text-muted">{{ byCollection ? 'El cobrado incluye las aplicaciones del período. La base de comisión de las ventas seleccionadas excluye el IVA guardado. El saldo actual conserva el total bruto.' : 'El período usa la fecha de la OV o de la factura independiente. La base de comisión excluye el IVA guardado; el cobrado y el saldo conservan los importes brutos.' }}</p>
+                    <p class="mt-2 text-muted">{{ filters.apply_commissionable_products
+                      ? 'El filtro usa el snapshot de cada renglón para excluir productos no comisionables. Los documentos antiguos sin snapshot mantienen su base histórica y no permiten separar productos con exactitud.'
+                      : 'Con el switch apagado entran todos los productos y se calcula la base sin IVA. En documentos históricos se resta el IVA guardado; si no hay detalle, no se estima.' }}</p>
                   </div>
                 </template>
               </UPopover>
             </div>
             <p class="text-xs text-muted">{{ report?.total_rows ?? 0 }} documentos · pagos y productos se abren desde cada fila<span v-if="report && report.total_rows > report.available_rows"> · mostrá hasta 5.000 resultados; acotá el período o la búsqueda para consultar el resto</span></p>
           </div>
-          <UBadge v-if="report" color="primary" variant="subtle">{{ report.period.from }} a {{ report.period.to }}</UBadge>
+          <UBadge v-if="report" color="primary" variant="subtle">{{ byCollection ? 'Por cobro' : 'Por documento' }} · {{ report.period.from }} a {{ report.period.to }}</UBadge>
         </div>
 
         <div v-if="loading && !report" class="space-y-2"><USkeleton class="h-10 w-full" /><USkeleton class="h-10 w-full" /></div>
@@ -477,7 +517,16 @@ onBeforeUnmount(() => {
                     </div>
                     <span class="text-muted">Cant. {{ new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 }).format(product.quantity) }}</span>
                     <span class="text-muted">Unit. {{ formatMoney(product.unit_price, product.currency_code) }}</span>
-                    <span class="font-medium tabular-nums">Renglón {{ formatMoney(product.line_amount, product.currency_code) }}</span>
+                    <div class="font-medium tabular-nums">
+                      <p>Renglón {{ formatMoney(product.line_amount, product.currency_code) }}</p>
+                      <p class="text-xs font-normal text-muted">
+                        {{ product.commissionable_snapshot === null
+                          ? 'Criterio histórico'
+                          : product.commissionable_snapshot
+                            ? `Comisiona ${product.commission_base_amount === null ? '' : formatMoney(product.commission_base_amount, product.currency_code)}`
+                            : filters.apply_commissionable_products ? 'Excluido de comisión' : 'No comisionable · incluido en esta vista' }}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -487,7 +536,7 @@ onBeforeUnmount(() => {
                   <div v-for="invoice in row.original.invoices" :key="invoice.id" class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-default bg-default/50 px-3 py-2 text-sm">
                     <div class="min-w-0">
                       <p class="font-medium text-highlighted">{{ invoice.reference }}</p>
-                      <p class="text-xs text-muted">P {{ invoice.point_of_sale || '—' }} · {{ formatDate(invoice.date) }} · {{ getStatusLabel('INVOICE', invoice.status) }}</p>
+                      <p class="text-xs text-muted">PV {{ invoice.point_of_sale || '—' }} · {{ formatDate(invoice.date) }} · {{ getStatusLabel('INVOICE', invoice.status) }}</p>
                     </div>
                     <span class="font-medium tabular-nums">{{ formatMoney(invoice.total, invoice.currency_code) }}</span>
                   </div>

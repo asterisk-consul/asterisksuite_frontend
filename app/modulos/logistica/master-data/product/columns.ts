@@ -200,6 +200,21 @@ export const productColumns = (actions: {
         }
       },
 
+      {
+        key: 'is_commissionable',
+        label: 'Comisionable',
+        meta: {
+          label: 'Comisionable',
+          filter: { type: 'boolean', operators: ['equals'] }
+        },
+        badge: {
+          resolve: (row) => ({
+            label: row.is_commissionable === false ? 'No' : 'Sí',
+            color: row.is_commissionable === false ? 'neutral' : 'success'
+          })
+        }
+      },
+
       /* ========================
          FLAGS
       ======================== */

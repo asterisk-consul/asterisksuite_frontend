@@ -705,6 +705,10 @@ watch(() => props.product.id, (productId) => {
               <dt class="text-xs font-medium text-muted">Precio habilitado</dt>
               <dd class="mt-0.5 text-sm font-semibold">{{ product.price_enabled ? 'Sí' : 'No' }}</dd>
             </div>
+            <div>
+              <dt class="text-xs font-medium text-muted">Comisionable</dt>
+              <dd class="mt-0.5 text-sm font-semibold">{{ product.is_commissionable !== false ? 'Sí' : 'No' }}</dd>
+            </div>
             <div v-if="Number(product.sale_margin_percentage ?? 0) > 0">
               <dt class="text-xs font-medium text-muted">Margen de venta</dt>
               <dd class="mt-0.5 text-sm font-semibold">{{ formatNumber(product.sale_margin_percentage, 2) }}%</dd>

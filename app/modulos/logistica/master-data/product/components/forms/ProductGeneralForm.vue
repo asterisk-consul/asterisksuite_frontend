@@ -147,6 +147,11 @@ watch(() => props.form.calculation_type, () => {
       />
     </UFormField>
 
+    <div class="md:col-span-2 rounded-lg border border-default bg-muted/10 px-3 py-2.5">
+      <USwitch v-model="form.is_commissionable" label="Comisionable" />
+      <p class="mt-1 text-xs text-muted">Incluye este producto en la base de comisiones. Desactiválo para fletes, almohadones u otros conceptos que no comisionan. Los renglones nuevos guardan esta marca; editar el producto no cambia documentos existentes.</p>
+    </div>
+
     <div class="md:col-span-2">
       <USwitch v-model="form.active" label="Activo" />
     </div>

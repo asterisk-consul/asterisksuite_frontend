@@ -2,7 +2,9 @@
   CurrentAccount,
   CurrentAccountEntry,
   CreateCurrentAccountEntryInput,
-  CurrentAccountStatement
+  CurrentAccountStatement,
+  UsdAccountBalance,
+  UsdAccountStatement
 } from '~/modulos/erp/current-accounts/types/current-accounts.types'
 
 const urlBase = '/api/backend/current-accounts'
@@ -33,6 +35,11 @@ export const useCurrentAccountsService = () => {
   const getStatement = (partyId: string) => {
     return $fetch<CurrentAccountStatement>(`${urlBase}/party/${partyId}/statement`)
   }
+
+  const getUsdStatement = (partyId: string) =>
+    $fetch<UsdAccountStatement>(`${urlBase}/party/${partyId}/statement-usd`)
+
+  const getUsdBalances = () => $fetch<UsdAccountBalance[]>(`${urlBase}/usd-balances`)
 
   const getBalance = (partyId: string) => {
     return $fetch<{ currency_code: string; balance: number }>(`${urlBase}/party/${partyId}/balance`)
@@ -69,6 +76,8 @@ export const useCurrentAccountsService = () => {
     findByParty,
     getEntries,
     getStatement,
+    getUsdStatement,
+    getUsdBalances,
     getBalance,
     deleteOpeningBalance,
     deleteManualAdjustment,

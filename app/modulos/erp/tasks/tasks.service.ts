@@ -49,12 +49,20 @@ export interface TaskRelatedRecord {
   column: { name: string }
 }
 
+export interface TaskCommentReaction {
+  emoji: string
+  count: number
+  reacted_by_me: boolean
+}
+
 export interface TaskComment {
   id: string
   content: string
   created_at: string
+  edited_at: string | null
   created_by: string
   author: TaskMember | null
+  reactions: TaskCommentReaction[]
 }
 
 export interface TaskRecord {
@@ -190,6 +198,21 @@ export interface TaskBoard {
   _count?: { columns: number; tasks: number }
 }
 
+export interface TaskBoardTimeSummary {
+  period_start: string
+  total_minutes: number
+  without_time_count: number
+  without_time_limited: boolean
+  without_time_tasks: Array<{
+    id: string
+    task_number: number
+    title: string
+    assigned_to: string | null
+    completed_at: string | null
+    column: { id: string; name: string }
+  }>
+}
+
 export interface TaskWorkLog {
   id: string
   user_id: string
@@ -287,10 +310,14 @@ export const useTasksService = () => ({
   getBoards: (skip = 0, take = 100) => $fetch<TaskBoard[]>('/api/backend/erp/tasks/boards', { query: { skip, take } }),
   createBoard: (body: { name: string; task_key_prefix?: string; description?: string; party_id?: string | null; columns?: string[] }) =>
     $fetch<TaskBoard>('/api/backend/erp/tasks/boards', { method: 'POST', body }),
+  updateBoard: (id: string, body: { name: string; description: string | null; party_id: string | null; columns: Array<{ id?: string; name: string }> }) =>
+    $fetch<TaskBoard & { columns: TaskColumn[] }>(`/api/backend/erp/tasks/boards/${id}`, { method: 'PATCH', body }),
   updateBoardSettings: (id: string, body: { require_work_log_on_transition: boolean; allow_task_timer: boolean; task_timer_max_hours: number }) => $fetch<Pick<TaskBoard, 'id' | 'require_work_log_on_transition' | 'allow_task_timer' | 'task_timer_max_hours'>>(`/api/backend/erp/tasks/boards/${id}/settings`, { method: 'PATCH', body }),
   getBoard: (id: string, query?: Record<string, string | undefined>) => $fetch<TaskBoard & { columns: TaskColumn[] }>(`/api/backend/erp/tasks/boards/${id}`, {
     query,
   }),
+  getBoardTimeSummary: (id: string, query?: Record<string, string | undefined>) =>
+    $fetch<TaskBoardTimeSummary>(`/api/backend/erp/tasks/boards/${id}/time-summary`, { query }),
   getTask: (id: string) => $fetch<TaskRecord>(`/api/backend/erp/tasks/${id}`),
   createColumn: (boardId: string, name: string) => $fetch<TaskColumn>(`/api/backend/erp/tasks/boards/${boardId}/columns`, { method: 'POST', body: { name } }),
   moveColumn: (id: string, position: number) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/columns/${id}/position`, { method: 'PATCH', body: { position } }),
@@ -314,6 +341,11 @@ export const useTasksService = () => ({
   createCategory: (body: { name: string; color: string }) => $fetch<TaskCategory>('/api/backend/erp/tasks/categories', { method: 'POST', body }),
   updateCategory: (id: string, body: Partial<Pick<TaskCategory, 'name' | 'color' | 'active'>>) => $fetch<TaskCategory>(`/api/backend/erp/tasks/categories/${id}`, { method: 'PATCH', body }),
   getComments: (taskId: string) => $fetch<TaskComment[]>(`/api/backend/erp/tasks/${taskId}/comments`),
+  getCommentReactionUsers: (taskId: string, commentId: string, emoji: string) => $fetch<{ users: string[] }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}/reactions/users`, { query: { emoji } }),
+  updateComment: (taskId: string, commentId: string, body: { content: string }) => $fetch<TaskComment>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}`, { method: 'PATCH', body }),
+  deleteComment: (taskId: string, commentId: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}`, { method: 'DELETE' }),
+  setCommentReaction: (taskId: string, commentId: string, emoji: string) => $fetch(`/api/backend/erp/tasks/${taskId}/comments/${commentId}/reactions`, { method: 'POST', body: { emoji } }),
+  removeCommentReaction: (taskId: string, commentId: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}/reactions`, { method: 'DELETE' }),
   getTaskHistory: (taskId: string, cursor?: string, signal?: AbortSignal) =>
     $fetch<TaskHistoryPage>(`/api/backend/erp/tasks/${taskId}/history`, { query: cursor ? { cursor } : undefined, signal }),
   createComment: (taskId: string, body: { content: string }) => $fetch<TaskComment>(`/api/backend/erp/tasks/${taskId}/comments`, { method: 'POST', body }),

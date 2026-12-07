@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { h, resolveComponent } from 'vue'
+import type { ButtonProps, DropdownMenuItem } from '@nuxt/ui'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
+import type { TableFilter } from '~/components/Tablas/types/tablas.types'
+import CurrentAccountCurrencySwitch from '~/components/current-account/CurrentAccountCurrencySwitch.vue'
+import type { CurrentAccountCurrencyView } from '~/modulos/erp/current-accounts/types/current-accounts.types'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
-import { useCreditorsService, creditorMoney as money, creditorStatus } from '~/modulos/erp/creditors/creditors.service'
+import { useCreditorsService, creditorMoney as money, creditorDate, creditorStatus } from '~/modulos/erp/creditors/creditors.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useCompanyRole } from '~/composables/useCompanyRole'
 import { useCurrencies } from '~/modulos/erp/currencies/composables/useCurrencies'
@@ -11,54 +16,124 @@ definePageMeta({ middleware: ['auth'] })
 const service = useCreditorsService()
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 const { hasPermission } = useRoles()
 const { isOwner } = useCompanyRole()
 const canCreate = computed(() => isOwner.value || hasPermission('creditors.create'))
+const can = (permission: string) => isOwner.value || hasPermission(permission)
+const canCreateDirect = computed(() => canCreate.value && can('creditors.confirm'))
+const UButtonComponent = resolveComponent('UButton')
+const UDropdownMenuComponent = resolveComponent('UDropdownMenu')
+const moneyIfAvailable = (value: unknown, currency: string) => value == null || value === '' ? '—' : money(value, currency)
+const canCreateCreditor = computed(() => isOwner.value || hasPermission('business_parties.create'))
 const { init: initCurrencies, codeSelectItems: currencies } = useCurrencies()
 const rows = ref<any[]>([])
 const summary = ref<any[]>([])
+const currencyView = ref<CurrentAccountCurrencyView>('native')
+const summaryLoading = ref(false)
+const missingHistoricalRates = computed(() => Number(summary.value.find((bucket: any) => Number(bucket.missing_rates) > 0)?.missing_rates ?? 0))
+const hideSettled = ref(true)
 const total = ref(0)
 const page = ref(1)
 const search = ref('')
-const partyFilter = ref(String(route.query.party_id ?? 'ALL'))
+const tableFilters = ref<TableFilter[]>(route.query.party_id ? [{ id: 'creditor-party', column: 'party_id', operator: 'equals', value: String(route.query.party_id) }] : [])
+const partyFilter = computed(() => String(tableFilters.value.find(filter => filter.column === 'party_id')?.value ?? 'ALL'))
 const loading = ref(false)
 const error = ref('')
 const modal = ref(false)
 const partyModal = ref(false)
+const creditorModal = ref(false)
+const headerLinks = computed<ButtonProps[]>(() => [
+  ...(canCreateCreditor.value ? [{ label: 'Nuevo acreedor', icon: 'i-lucide-user-round-plus', variant: 'outline' as const, onClick: () => { creditorModal.value = true } }] : []),
+  ...(canCreate.value ? [{ label: 'Simular préstamo', icon: 'i-lucide-calculator', variant: 'outline' as const, onClick: () => openLoanModal('simulate') }] : []),
+  ...(canCreateDirect.value ? [{ label: 'Crear deuda', icon: 'i-lucide-circle-plus', onClick: () => openLoanModal('direct') }] : [])
+])
 const saving = ref(false)
+const modalMode = ref<'simulate' | 'direct'>('simulate')
+const priorPaymentsExist = ref(false)
 const partySearch = ref('')
 const parties = ref<any[]>([])
-const partyOptions = computed(() => parties.value.map(p => ({ label: `${p.name}${p.type === 'PARTNER' ? ' · Socio' : ''}${p.roles.some((r: any) => r.role === 'CREDITOR') ? ' · Acreedor' : ''}`, value: p.id })))
+const partyOptions = computed(() => parties.value.map(p => ({ label: `${p.name}${p.type === 'PARTNER' ? ' · Socio' : ''}${(p.roles ?? []).some((r: any) => r.role === 'CREDITOR') ? ' · Acreedor' : ''}`, value: p.id })))
 const preview = ref<any>(null)
 const form = reactive({ party_id: '', name: '', capital_amount: 0, currency_code: 'ARS', start_date: new Date().toLocaleDateString('en-CA'), first_due_date: new Date().toLocaleDateString('en-CA'), installments: 1, interval_months: 1, interest_mode: 'NONE', interest_value: 0, origin: 'EXISTING_DEBT', notes: '' })
 const modes = [{ label: 'Sin intereses / definir después', value: 'NONE' }, { label: 'Importe total pactado', value: 'FIXED' }, { label: 'Tasa mensual sobre capital original', value: 'ORIGINAL_CAPITAL' }, { label: 'Tasa mensual sobre capital pendiente', value: 'OUTSTANDING_CAPITAL' }]
-const columns: ExtendedColumn<any>[] = [
+function openLoanModal(mode: 'simulate' | 'direct') {
+  modalMode.value = mode
+  priorPaymentsExist.value = false
+  preview.value = null
+  modal.value = true
+}
+const columns = computed<ExtendedColumn<any>[]>(() => [
   { accessorKey: 'name', header: 'Préstamo / propuesta', meta: { label: 'Descripción' } },
-  { id: 'party', header: 'Acreedor', accessorFn: row => row.party.name, meta: { label: 'Acreedor' } },
-  { accessorKey: 'capital_amount', header: 'Capital registrado', cell: ({ row }) => money(row.original.capital_amount, row.original.currency_code), meta: { label: 'Capital' } },
-  { accessorKey: 'status', header: 'Estado', cell: ({ row }) => creditorStatus[row.original.status], meta: { label: 'Estado' } },
-  { accessorKey: 'origin', header: 'Origen', cell: ({ row }) => row.original.origin === 'EXISTING_DEBT' ? 'Deuda existente' : 'Ingreso de dinero nuevo', meta: { label: 'Origen' } }
-]
+  { id: 'party_id', header: 'Acreedor', accessorFn: row => row.party.id, cell: ({ row }) => row.original.party.name, meta: { label: 'Acreedor', filter: { type: 'select', operators: ['equals'], options: partyOptions.value } } },
+  { accessorKey: 'capital_amount', header: 'Capital original', cell: ({ row }) => money(row.original.capital_amount, row.original.currency_code), meta: { label: 'Capital original' } },
+  { accessorKey: 'debt_total', header: 'Deuda total', cell: ({ row }) => moneyIfAvailable(row.original.debt_total, row.original.currency_code), meta: { label: 'Deuda total' } },
+  { accessorKey: 'paid_amount', header: 'Pagado', cell: ({ row }) => moneyIfAvailable(row.original.paid_amount, row.original.currency_code), meta: { label: 'Pagado' } },
+  { accessorKey: 'pending_amount', header: 'Saldo pendiente', cell: ({ row }) => moneyIfAvailable(row.original.pending_amount, row.original.currency_code), meta: { label: 'Saldo pendiente' } },
+  { accessorKey: 'last_payment_date', header: 'Último pago', cell: ({ row }) => row.original.last_payment_date ? creditorDate(row.original.last_payment_date) : '—', meta: { label: 'Último pago' } },
+  { accessorKey: 'status', header: 'Estado', cell: ({ row }) => creditorStatus[row.original.display_status ?? row.original.status], meta: { label: 'Estado' } },
+  { accessorKey: 'origin', header: 'Origen', cell: ({ row }) => row.original.origin === 'EXISTING_DEBT' ? 'Deuda existente' : 'Ingreso de dinero nuevo', meta: { label: 'Origen' } },
+  {
+    id: 'actions',
+    header: '',
+    meta: { label: 'Acciones', filter: false, disableColumnVisibility: true, class: { th: 'text-right', td: 'text-right' } },
+    enableHiding: false,
+    cell: ({ row }) => {
+      const loan = row.original
+      const openDetail = () => { void router.push(`/erp/treasury/creditors/${loan.id}`) }
+      const actions: DropdownMenuItem[] = []
+      if (loan.status === 'SIMULATION' && can('creditors.confirm')) {
+        actions.push({ label: 'Registrar deuda', icon: 'i-lucide-check', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'activate' } }) } })
+      }
+      if (loan.status === 'ACTIVE' && loan.display_status !== 'SETTLED' && can('creditors.pay') && can('payments.create')) {
+        actions.push({ label: loan.origin === 'NEW_FUNDS' ? 'Registrar ingreso / pagar cuotas' : 'Pagar cuotas', icon: 'i-lucide-hand-coins', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'pay' } }) } })
+      }
+      if (loan.status === 'ACTIVE' && can('creditors.interest')) {
+        actions.push({ label: 'Ajustar intereses', icon: 'i-lucide-percent', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'interest' } }) } })
+      }
+      return h('div', { class: 'flex justify-end gap-1', onClick: (event: Event) => event.stopPropagation() }, [
+        h(UButtonComponent, { icon: 'i-lucide-eye', color: 'neutral', variant: 'ghost', size: 'sm', 'aria-label': `Ver detalle de ${loan.name}`, title: 'Ver detalle', onClick: openDetail }),
+        ...(actions.length ? [h(UDropdownMenuComponent, { items: actions, content: { align: 'end' } }, {
+          default: () => h(UButtonComponent, { icon: 'i-lucide-ellipsis-vertical', color: 'neutral', variant: 'ghost', size: 'sm', 'aria-label': `Más acciones para ${loan.name}`, title: 'Más acciones' })
+        })] : [])
+      ])
+    }
+  }
+])
 let loadVersion = 0
+let summaryVersion = 0
+async function loadSummary() {
+  const version = ++summaryVersion
+  summaryLoading.value = true
+  try {
+    const party_id = partyFilter.value === 'ALL' ? undefined : partyFilter.value
+    const result = await service.summary(party_id, currencyView.value, hideSettled.value)
+    if (version === summaryVersion) summary.value = result
+  } catch (e: any) {
+    if (version === summaryVersion) toast.add({ title: 'No se pudo actualizar el resumen', description: e?.data?.message, color: 'error' })
+  } finally {
+    if (version === summaryVersion) summaryLoading.value = false
+  }
+}
 async function load() {
   const version = ++loadVersion
   loading.value = true
   error.value = ''
   try {
     const party_id = partyFilter.value === 'ALL' ? undefined : partyFilter.value
-    const [result, totals] = await Promise.all([service.list({ page: page.value, search: search.value, party_id }), service.summary(party_id)])
+    const result = await service.list({ page: page.value, search: search.value, party_id, hide_settled: hideSettled.value })
     if (version !== loadVersion) return
     rows.value = result.rows
     if (party_id && !parties.value.some(row => row.id === party_id) && result.rows.length) {
       parties.value = [{ ...result.rows[0].party, roles: [{ role: 'CREDITOR' }] }, ...parties.value]
     }
     total.value = result.total
-    summary.value = totals
   } catch (e: any) { if (version === loadVersion) error.value = e?.data?.message ?? 'No se pudieron cargar los acreedores' }
   finally { if (version === loadVersion) loading.value = false }
 }
-watch([page, search, partyFilter], load)
-watch([search, partyFilter], () => { page.value = 1 })
+watch([page, search, partyFilter, hideSettled], load)
+watch([partyFilter, hideSettled, currencyView], loadSummary)
+watch([search, partyFilter, hideSettled], () => { page.value = 1 })
 let partyVersion = 0
 watch(partySearch, async (value) => {
   const version = ++partyVersion
@@ -81,6 +156,34 @@ async function save() {
   } catch (e: any) { toast.add({ title: 'No se pudo guardar', description: e?.data?.message, color: 'error' }) }
   finally { saving.value = false }
 }
+async function createDirect() {
+  if (saving.value || !canCreateDirect.value || !form.party_id || !form.name.trim()) return
+  saving.value = true
+  try {
+    const created = await service.create({ ...form, interest_value: form.interest_mode === 'NONE' ? 0 : form.interest_value })
+    modal.value = false
+    const detailPath = `/erp/treasury/creditors/${created.id}`
+    if (form.origin === 'EXISTING_DEBT' && priorPaymentsExist.value) {
+      toast.add({ title: 'Completá los pagos previos', description: 'La deuda quedó lista para registrar. Cargá sus fechas e importes sin generar movimientos de caja o banco.', color: 'info' })
+      await navigateTo({ path: detailPath, query: { action: 'activate' } })
+      return
+    }
+    try {
+      await service.activate(created.id, { opening_payments: [] })
+      toast.add({ title: 'Deuda creada', description: form.origin === 'NEW_FUNDS' ? 'La deuda quedó registrada. El ingreso en caja o banco se carga desde el detalle.' : 'La deuda quedó registrada y ya podés consultar sus cuotas.', color: 'success' })
+      await navigateTo(detailPath)
+    } catch (activationError: any) {
+      toast.add({ title: 'La deuda se creó como propuesta', description: activationError?.data?.message ?? 'No se pudo completar el registro. Continuá desde el detalle del préstamo.', color: 'warning' })
+      await navigateTo({ path: detailPath, query: { action: 'activate' } })
+    }
+  } catch (e: any) {
+    toast.add({ title: 'No se pudo crear la deuda', description: e?.data?.message, color: 'error' })
+  } finally { saving.value = false }
+}
+async function submitLoanForm() {
+  if (modalMode.value === 'direct') await createDirect()
+  else await save()
+}
 const previewColumns: ExtendedColumn<any>[] = [
   { accessorKey: 'number', header: 'Cuota', meta: { label: 'Cuota' } },
   { accessorKey: 'due_date', header: 'Vencimiento', cell: ({ row }) => row.original.due_date.slice(0, 10), meta: { label: 'Vencimiento' } },
@@ -90,38 +193,54 @@ async function partyCreated(party: any) {
   parties.value = [party, ...parties.value.filter(p => p.id !== party.id)]
   form.party_id = party.id
 }
+function creditorCreated(party: any) {
+  parties.value = [party, ...parties.value.filter(p => p.id !== party.id)]
+  toast.add({ title: 'Acreedor creado', description: 'Ya podés seleccionarlo al simular un préstamo.', color: 'success' })
+}
 onMounted(async () => {
-  await load()
+  await Promise.all([load(), loadSummary()])
   try { await initCurrencies(); parties.value = await service.parties() } catch (e: any) { toast.add({ title: 'No se pudieron cargar las opciones', description: e?.data?.message, color: 'error' }) }
 })
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div><h1 class="text-2xl font-semibold">Acreedores y préstamos</h1><p class="text-sm text-muted">Capital, intereses y devoluciones por tercero. Los importes se muestran por moneda.</p></div>
-      <UButton v-if="canCreate" label="Simular préstamo" icon="i-lucide-calculator" @click="() => { modal = true }" />
-    </div>
+  <div class="flex flex-col gap-5">
+    <AppPageHeader title="Acreedores y préstamos" description="Deudas, condiciones y devoluciones por acreedor." :links="headerLinks" />
     <UAlert v-if="error" :title="error" color="error" />
-    <div class="flex flex-wrap gap-3">
-      <UFormField label="Cuenta del acreedor"><USelectMenu v-model="partyFilter" v-model:search-term="partySearch" :items="[{ label: 'Todos los acreedores', value: 'ALL' }, ...partyOptions]" value-key="value" ignore-filter class="min-w-64" /></UFormField>
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 class="font-semibold">Deuda total acordada <span v-if="summaryLoading" class="text-xs font-normal text-muted">· Actualizando</span></h2><p class="text-xs text-muted">{{ currencyView === 'USD' ? 'Convertida según la cotización histórica de cada componente de la deuda.' : 'Capital más intereses acordados, separado por moneda.' }}</p></div>
+        <CurrentAccountCurrencySwitch v-model="currencyView" native-label="Moneda original" />
+      </div>
+      <UAlert v-if="currencyView === 'USD' && missingHistoricalRates > 0" color="warning" variant="soft" title="Faltan cotizaciones históricas" :description="`No se pueden convertir ${missingHistoricalRates} acciones a dólares. Revisá las cotizaciones de las fechas correspondientes.`" />
+      <div v-if="summary.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <UCard v-for="bucket in summary" :key="bucket.currency_code" class="overflow-hidden border-primary/25 bg-primary/5" :ui="{ body: 'p-4' }">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted">Deuda total · {{ bucket.currency_code }}</p>
+              <strong class="mt-1 block text-2xl tabular-nums">{{ bucket.total_debt == null ? 'No disponible' : money(bucket.total_debt, bucket.currency_code) }}</strong>
+              <p class="mt-2 text-xs text-muted">Capital {{ bucket.capital_total == null ? '—' : money(bucket.capital_total, bucket.currency_code) }} · Intereses {{ bucket.interest_total == null ? '—' : money(bucket.interest_total, bucket.currency_code) }}</p>
+            </div>
+            <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"><UIcon name="i-lucide-users-round" class="size-4" />{{ bucket.creditor_count }} {{ Number(bucket.creditor_count) === 1 ? 'acreedor' : 'acreedores' }}</span>
+          </div>
+        </UCard>
+      </div>
+      <p v-else class="text-sm text-muted">No hay deudas registradas para este filtro.</p>
     </div>
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <UCard v-for="bucket in summary" :key="bucket.currency_code" :ui="{ body: 'p-4' }">
-        <p class="text-sm text-muted">Deuda registrada · {{ bucket.currency_code }}</p><strong class="text-xl">{{ money(bucket.total_pending, bucket.currency_code) }}</strong>
-        <p class="mt-2 text-xs text-muted">Capital {{ money(bucket.capital_pending, bucket.currency_code) }} · Intereses {{ money(bucket.interest_pending, bucket.currency_code) }}</p>
-      </UCard>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-elevated/20 px-3 py-2">
+      <p class="text-xs text-muted">Los totales no descuentan pagos ni representan el saldo pendiente actual. El resumen cuenta acreedores únicos por moneda.</p>
+      <USwitch v-model="hideSettled" label="Ocultar deudas saldadas" />
     </div>
-    <p class="text-xs text-muted">El resumen incluye deuda activa con fondos recibidos o saldo previo. Las simulaciones y los ingresos pendientes quedan fuera. El buscador filtra los préstamos; el resumen corresponde al acreedor seleccionado.</p>
-    <AsteriskTable v-model:page="page" v-model:search="search" :data="rows" :columns="columns" :loading="loading" server-side :page-size="25" :total-rows="total" storage-key="creditor-loans" search-placeholder="Buscar por descripción del préstamo" :on-row-click="(row: any) => navigateTo(`/erp/treasury/creditors/${row.id}`)" />
+    <p class="text-xs text-muted">La tabla muestra el capital original, el total acordado, lo pagado, el saldo pendiente y la fecha del último pago. Usá <strong>Filtros</strong> para elegir el acreedor. Las simulaciones y los ingresos pendientes no se suman al resumen.</p>
+    <AsteriskTable v-model:page="page" v-model:search="search" v-model:filters="tableFilters" :data="rows" :columns="columns" :loading="loading" server-side :page-size="25" :total-rows="total" storage-key="creditor-loans" search-placeholder="Buscar por descripción del préstamo" :on-row-click="(row: any) => navigateTo(`/erp/treasury/creditors/${row.id}`)" />
 
-    <UModal v-model:open="modal" title="Simular préstamo" description="Compará una propuesta antes de registrar la deuda. Podés agregar los intereses ahora o después." :ui="{ content: 'sm:max-w-5xl' }">
+    <UModal v-model:open="modal" :title="modalMode === 'direct' ? 'Crear deuda' : 'Simular préstamo'" :description="modalMode === 'direct' ? 'Registrá el acuerdo directamente, sin guardar una simulación intermedia.' : 'Compará una propuesta antes de registrar la deuda. Podés agregar los intereses ahora o después.'" :ui="{ content: 'sm:max-w-5xl' }">
       <template #body>
-        <form class="flex flex-col gap-5" @submit.prevent="save">
+        <form class="flex flex-col gap-5" @submit.prevent="submitLoanForm">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField label="Parte interesada" required><div class="flex gap-2"><USelectMenu v-model="form.party_id" v-model:search-term="partySearch" :items="partyOptions" value-key="value" ignore-filter placeholder="Buscar un tercero existente" class="w-full" /><UButton v-if="isOwner || hasPermission('business_parties.create')" icon="i-lucide-plus" aria-label="Crear parte interesada" variant="outline" @click="() => { partyModal = true }" /></div><p class="mt-1 text-xs text-muted">Puede ser un socio, proveedor u otro tercero. Se agrega el rol Acreedor a su misma ficha.</p></UFormField>
             <UFormField label="Descripción" required><UInput v-model="form.name" maxlength="150" class="w-full" required /></UFormField>
-            <UFormField label="Capital pendiente / a recibir" required><UInput v-model.number="form.capital_amount" type="number" min="0.01" step="0.01" class="w-full" required /></UFormField>
+            <UFormField :label="form.origin === 'EXISTING_DEBT' ? 'Capital original de la deuda' : 'Capital a recibir'" required><UInput v-model.number="form.capital_amount" type="number" min="0.01" step="0.01" class="w-full" required /><p v-if="form.origin === 'EXISTING_DEBT'" class="mt-1 text-xs text-muted">Al registrar, vas a poder indicar las cuotas o el importe que ya pagaste para calcular el saldo restante.</p></UFormField>
             <UFormField label="Moneda"><USelect v-model="form.currency_code" :items="currencies" value-key="value" class="w-full" /></UFormField>
             <UFormField label="Origen"><USelect v-model="form.origin" :items="[{ label: 'Deuda que ya existía (sin mover fondos)', value: 'EXISTING_DEBT' }, { label: 'Dinero nuevo a recibir en caja / banco', value: 'NEW_FUNDS' }]" value-key="value" class="w-full" /></UFormField>
             <UFormField label="Fecha de inicio"><UInput v-model="form.start_date" type="date" class="w-full" required /></UFormField>
@@ -133,12 +252,21 @@ onMounted(async () => {
             <UFormField label="Notas"><UTextarea v-model="form.notes" maxlength="2000" class="w-full" /></UFormField>
           </div>
           <p class="text-xs text-muted">Amortización de capital en partes iguales. La tasa mensual se multiplica por los meses entre cuotas. Sin capitalización automática. Al activar, los intereses iniciales pasan a formar parte de la deuda acordada.</p>
-          <UButton label="Calcular proyección" icon="i-lucide-calculator" variant="outline" :loading="saving" class="self-start" @click="simulate" />
-          <template v-if="preview"><p class="font-semibold">Capital {{ money(preview.capital, form.currency_code) }} + intereses {{ money(preview.interest, form.currency_code) }} = {{ money(preview.total, form.currency_code) }}</p><AsteriskTable :data="preview.installments" :columns="previewColumns" :page-size="12" storage-key="creditor-simulation" /></template>
-          <div class="flex justify-end gap-2"><UButton label="Cerrar" variant="ghost" @click="() => { modal = false }" /><UButton type="submit" label="Guardar simulación" :loading="saving" :disabled="!preview || !form.party_id || !form.name.trim()" /></div>
+          <template v-if="modalMode === 'simulate'">
+            <UButton label="Calcular proyección" icon="i-lucide-calculator" variant="outline" :loading="saving" class="self-start" @click="simulate" />
+            <template v-if="preview"><p class="font-semibold">Capital {{ money(preview.capital, form.currency_code) }} + intereses {{ money(preview.interest, form.currency_code) }} = {{ money(preview.total, form.currency_code) }}</p><AsteriskTable :data="preview.installments" :columns="previewColumns" :page-size="12" storage-key="creditor-simulation" /></template>
+          </template>
+          <div v-else class="flex flex-col gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">
+            <p>Se calcularán las cuotas y la deuda quedará registrada al guardar.</p>
+            <USwitch v-if="form.origin === 'EXISTING_DEBT'" v-model="priorPaymentsExist" label="Esta deuda ya tuvo pagos previos" />
+            <p v-if="form.origin === 'EXISTING_DEBT' && priorPaymentsExist" class="text-xs text-muted">Después de crearla, vas a cargar cada pago previo con su fecha e importe para calcular el saldo correcto. No se generan movimientos de caja ni banco.</p>
+            <p v-else-if="form.origin === 'NEW_FUNDS'" class="text-xs text-muted">El ingreso real en caja o banco se registra por separado desde el detalle de la deuda.</p>
+          </div>
+          <div class="flex justify-end gap-2"><UButton label="Cerrar" variant="ghost" @click="() => { modal = false }" /><UButton v-if="modalMode === 'simulate'" type="submit" label="Guardar simulación" :loading="saving" :disabled="!preview || !form.party_id || !form.name.trim()" /><UButton v-else type="submit" label="Crear deuda" icon="i-lucide-circle-plus" :loading="saving" :disabled="!canCreateDirect || !form.party_id || !form.name.trim()" /></div>
         </form>
       </template>
     </UModal>
     <BusinessPartyModal v-model:open="partyModal" @success="partyCreated" />
+    <BusinessPartyModal v-if="creditorModal" v-model:open="creditorModal" :allowed-types="['CREDITOR']" header-title="Nuevo acreedor" @success="creditorCreated" />
   </div>
 </template>

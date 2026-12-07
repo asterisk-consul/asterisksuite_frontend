@@ -145,11 +145,26 @@ const unsavedChangesDescription = computed(() => {
     ? `Cambios pendientes: ${sections.join(', ')}. Guardá el borrador para poder confirmar.`
     : 'Hay cambios pendientes. Guardá el borrador para poder confirmar.'
 })
-const counterpartyLabel = computed(() => currentPayment.value?.type === 'COLLECTION'
-  ? 'Cliente'
-  : currentPayment.value?.type === 'PAYMENT'
-    ? 'Proveedor'
-    : 'Tercero')
+const isCreditorLoanMovement = computed(() => Boolean(currentPayment.value?.creditor_loan_payment))
+const counterpartyLabel = computed(() => isCreditorLoanMovement.value
+  ? 'Acreedor'
+  : currentPayment.value?.type === 'COLLECTION'
+    ? 'Cliente'
+    : currentPayment.value?.type === 'PAYMENT'
+      ? 'Proveedor'
+      : 'Tercero')
+const paymentPageTitle = computed(() => {
+  const purpose = currentPayment.value?.creditor_loan_payment?.purpose
+  if (purpose === 'DISBURSEMENT') return 'Ingreso de préstamo'
+  if (purpose === 'REPAYMENT') return 'Pago de cuota del préstamo'
+  return isDraft.value ? (isAdvance.value ? 'Editar anticipo' : 'Editar pago / cobro') : (isAdvance.value ? 'Detalle del anticipo' : 'Detalle de pago / cobro')
+})
+const paymentPageDescription = computed(() => {
+  if (isCreditorLoanMovement.value) return `${currentPayment.value?.creditor_loan_payment?.loan?.party?.name ?? 'Acreedor'} · movimiento vinculado al préstamo. Se administra desde Acreedores y no requiere asociar facturas.`
+  return isDraft.value
+    ? (isAdvance.value ? 'Anticipo a proveedor o cliente' : 'Modificar pago o cobro en borrador')
+    : 'Solo se pueden editar operaciones en borrador. Esta operación ya no admite cambios.'
+})
 
 const availableBalance = computed(() => {
   if (!currentPayment.value) return 0
@@ -615,10 +630,10 @@ const confirmRemoveApplication = async () => {
 
 <template>
   <UPage class="flex w-full min-w-0 flex-col gap-4">
-    <UAlert v-if="currentPayment?.creditor_loan_payment" color="info" variant="soft" title="Movimiento de financiación" :description="`${currentPayment.creditor_loan_payment.loan.party.name} · ${currentPayment.creditor_loan_payment.loan.name}. Su aplicación se administra desde Acreedores.`" :actions="[{ label: 'Ver préstamo', to: `/erp/treasury/creditors/${currentPayment.creditor_loan_payment.loan_id}`, variant: 'link' }]" />
+    <UAlert v-if="currentPayment?.creditor_loan_payment" color="info" variant="soft" title="Movimiento de financiación" :description="`${currentPayment.creditor_loan_payment.loan.party.name} · ${currentPayment.creditor_loan_payment.loan.name}. El acreedor está asociado; no genera cuenta corriente comercial ni requiere factura.`" :actions="[{ label: 'Ver préstamo', to: `/erp/treasury/creditors/${currentPayment.creditor_loan_payment.loan_id}`, variant: 'link' }]" />
     <AppPageHeader
-      :title="isDraft ? (isAdvance ? 'Editar anticipo' : 'Editar pago / cobro') : (isAdvance ? 'Detalle del anticipo' : 'Detalle de pago / cobro')"
-      :description="isDraft ? (isAdvance ? 'Anticipo a proveedor o cliente' : 'Modificar pago o cobro en borrador') : 'Solo se pueden editar operaciones en borrador. Esta operación ya no admite cambios.'"
+      :title="paymentPageTitle"
+      :description="paymentPageDescription"
     >
       <template #links>
         <PaymentStatusIndicator
@@ -714,7 +729,7 @@ const confirmRemoveApplication = async () => {
 
     <div v-if="currentPayment" class="flex min-w-0 items-center gap-3 rounded-xl border border-default bg-elevated/40 px-4 py-3">
       <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <UIcon :name="currentPayment.type === 'COLLECTION' ? 'i-lucide-user-round' : 'i-lucide-building-2'" class="size-5" />
+        <UIcon :name="isCreditorLoanMovement ? 'i-lucide-hand-coins' : currentPayment.type === 'COLLECTION' ? 'i-lucide-user-round' : 'i-lucide-building-2'" class="size-5" />
       </div>
       <div class="min-w-0">
         <p class="text-xs font-medium uppercase tracking-wide text-muted">{{ counterpartyLabel }}</p>
@@ -811,6 +826,7 @@ const confirmRemoveApplication = async () => {
         <div class="flex w-full min-w-0 flex-col gap-4">
           <PaymentForm
             :model-value="paymentData"
+            :creditor-loan-payment="currentPayment?.creditor_loan_payment ?? undefined"
             :save-draft="handleSubmit"
             action-bar-target="#payment-form-actions"
             :readonly="!isDraft"

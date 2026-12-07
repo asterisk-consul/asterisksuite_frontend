@@ -4,7 +4,7 @@ import { h, resolveComponent } from 'vue'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
 import type { SortField } from '~/components/Tablas/TableToolbar.vue'
-import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
+import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
 import { formatTaskDuration, parseTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
@@ -126,6 +126,10 @@ const attachmentPreviewError = ref('')
 const attachmentPreviewRequestId = ref(0)
 const board = ref<(TaskBoard & { columns: TaskColumn[] }) | null>(null)
 const boardId = ref('')
+const boardTimeSummary = ref<TaskBoardTimeSummary | null>(null)
+const boardTimeSummaryLoading = ref(false)
+const noTimeTasksModalOpen = ref(false)
+let boardTimeSummaryRequestId = 0
 const filterOpen = ref(false)
 const taskFilters = reactive({ search: '', member_ids: [] as string[], label_ids: [] as string[], category_ids: [] as string[], party_ids: [] as string[], completion: 'ALL', priority: 'ALL', due_status: 'ALL' })
 const collapsedClosedColumnIds = ref<string[]>([])
@@ -178,6 +182,17 @@ const movingColumn = ref(false)
 const deleting = ref(false)
 const commentsLoading = ref(false)
 const commentSaving = ref(false)
+const commentEditSaving = ref(false)
+const commentDeleting = ref(false)
+const commentReactionSavingKey = ref('')
+const commentReactionUsersCache = ref<Record<string, string[]>>({})
+const commentReactionUsersLoading = ref<Record<string, boolean>>({})
+const commentReactionUsersFailed = ref<Record<string, boolean>>({})
+const editingCommentId = ref('')
+const commentEditDraft = ref('')
+const commentActionsPopoverId = ref<string | null>(null)
+const commentEmojiPickerOpenId = ref<string | null>(null)
+const commentReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉', '🔥']
 const descriptionSaving = ref(false)
 const descriptionEditing = ref(false)
 const addingLabel = ref(false)
@@ -195,11 +210,13 @@ const showBoardModal = ref(false)
 const showTaskModal = ref(false)
 const showDeleteModal = ref(false)
 const selectedTask = ref<TaskRecord | null>(null)
+const commentToDelete = ref<TaskComment | null>(null)
+const showDeleteCommentModal = ref(false)
 type BoardWorkspaceTab = 'SUMMARY' | 'LIST' | 'BOARD' | 'TIMELINE' | 'CALENDAR' | 'DOCUMENTS' | 'ATTACHMENTS'
 type BoardTaskRow = { id: string; key: string; title: string; list: string; priority: string; assignee: string; assigneeAvatar?: string | null; due: string; time: string; remaining: string; client: string; categoryName: string; labelsText: string; task: TaskRecord; columnId: string }
 const boardWorkspaceExpanded = ref(false)
 const workspaceExpandLabel = computed(() => boardWorkspaceExpanded.value ? 'Salir de la vista expandida' : 'Expandir Tareas')
-const activeBoardTab = ref<BoardWorkspaceTab>('SUMMARY')
+const activeBoardTab = ref<BoardWorkspaceTab>('BOARD')
 const boardTabs: Array<{ id: BoardWorkspaceTab; label: string; icon: string }> = [
   { id: 'SUMMARY', label: 'Resumen', icon: 'i-lucide-layout-dashboard' },
   { id: 'LIST', label: 'Lista', icon: 'i-lucide-list' },
@@ -224,7 +241,10 @@ const boardListShowSubtasks = ref(true)
 const timelineScale = ref<'WEEK' | 'MONTH' | 'QUARTER'>('MONTH')
 const timelineSearch = ref('')
 const timelineMemberId = ref('ALL')
+const timelineShowCompleted = ref(false)
 const boardForm = reactive({ name: '', task_key_prefix: '', description: '', party_id: 'NONE', columns: 'Pendiente\nEn curso\nEn revisión\nFinalizada' })
+const editingBoardId = ref('')
+const boardColumnsDraft = ref<Array<{ id?: string; name: string }>>([])
 const taskKeyPrefixManuallyEdited = ref(false)
 const taskForm = reactive({
   title: '',
@@ -487,7 +507,7 @@ const timelineVisibleRows = computed(() => boardTaskRows.value.filter(row => {
   const search = timelineSearch.value.trim().toLocaleLowerCase('es')
   const matchesSearch = !search || `${row.key} ${row.title} ${row.assignee} ${row.client}`.toLocaleLowerCase('es').includes(search)
   const matchesMember = timelineMemberId.value === 'ALL' || (timelineMemberId.value === 'NONE' ? !row.task.assigned_to : row.task.assigned_to === timelineMemberId.value || row.task.members?.some(member => member.user_id === timelineMemberId.value))
-  return matchesSearch && matchesMember
+  return matchesSearch && matchesMember && (timelineShowCompleted.value || !isScheduleTaskCompleted(row))
 }))
 const timelineRange = computed(() => {
   const anchor = calendarMonth.value
@@ -535,6 +555,7 @@ const attachmentRows = computed(() => boardAttachments.value.map(item => ({
   task_key: item.task?.key ?? '',
 })))
 const documentRows = computed(() => attachmentRows.value.filter(file => file.mime_type === 'application/pdf'))
+const activeBoardFiles = computed(() => activeBoardTab.value === 'ATTACHMENTS' ? attachmentRows.value : documentRows.value)
 const UButtonComponent = resolveComponent('UButton')
 const UBadgeComponent = resolveComponent('UBadge')
 const UAvatarComponent = resolveComponent('UAvatar')
@@ -671,6 +692,90 @@ function formatCommentDate(value: string) {
   return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 
+function commentToneClass(comment: TaskComment) {
+  if (comment.created_by === auth.user?.id) return 'border-primary/40 bg-primary/10'
+  const tones = ['border-info/40 bg-info/10', 'border-success/40 bg-success/10', 'border-warning/40 bg-warning/10', 'border-error/40 bg-error/10']
+  let hash = 0
+  for (const character of comment.created_by) hash = (hash * 31 + character.charCodeAt(0)) | 0
+  return tones[((hash % tones.length) + tones.length) % tones.length]!
+}
+
+function isOwnComment(comment: TaskComment) {
+  return comment.created_by === auth.user?.id
+}
+
+function startCommentEdit(comment: TaskComment) {
+  if (!isOwnComment(comment) || !hasTaskPermission('tasks.comment')) return
+  editingCommentId.value = comment.id
+  commentEditDraft.value = comment.content
+  commentActionsPopoverId.value = null
+  commentEmojiPickerOpenId.value = null
+}
+
+function cancelCommentEdit() {
+  editingCommentId.value = ''
+  commentEditDraft.value = ''
+}
+
+function updateCommentActionsPopover(commentId: string, open: boolean) {
+  commentActionsPopoverId.value = open ? commentId : null
+  if (!open) commentEmojiPickerOpenId.value = null
+}
+
+function commentReactionUsersKey(taskId: string, commentId: string, emoji: string) {
+  return `${taskId}:${commentId}:${emoji}`
+}
+
+function commentReactionTooltipText(commentId: string, emoji: string, count: number) {
+  const taskId = selectedTask.value?.id
+  if (!taskId) return `${emoji} · ${count}`
+  const key = commentReactionUsersKey(taskId, commentId, emoji)
+  if (commentReactionUsersLoading.value[key]) return `${emoji} · ${count}\nCargando quién reaccionó…`
+  if (commentReactionUsersFailed.value[key]) return `${emoji} · ${count}\nNo se pudieron cargar los nombres. Volvé a pasar el cursor para reintentar.`
+  const users = commentReactionUsersCache.value[key]
+  if (!users) return `${emoji} · ${count}\nCargando quién reaccionó…`
+  return `${emoji} · ${count}\n${users.length ? users.join('\n') : 'Todavía no hay reacciones.'}`
+}
+
+async function loadCommentReactionUsers(commentId: string, emoji: string) {
+  const taskId = selectedTask.value?.id
+  if (!taskId) return
+  const key = commentReactionUsersKey(taskId, commentId, emoji)
+  if (Object.hasOwn(commentReactionUsersCache.value, key) || commentReactionUsersLoading.value[key]) return
+  commentReactionUsersLoading.value = { ...commentReactionUsersLoading.value, [key]: true }
+  const failed = { ...commentReactionUsersFailed.value }
+  delete failed[key]
+  commentReactionUsersFailed.value = failed
+  try {
+    const result = await service.getCommentReactionUsers(taskId, commentId, emoji)
+    if (selectedTask.value?.id !== taskId) return
+    const cache = { ...commentReactionUsersCache.value, [key]: result.users }
+    const keys = Object.keys(cache)
+    while (keys.length > 64) delete cache[keys.shift()!]
+    commentReactionUsersCache.value = cache
+  } catch {
+    commentReactionUsersFailed.value = { ...commentReactionUsersFailed.value, [key]: true }
+  } finally {
+    const loading = { ...commentReactionUsersLoading.value }
+    delete loading[key]
+    commentReactionUsersLoading.value = loading
+  }
+}
+
+function requestCommentDeletion(comment: TaskComment) {
+  if (!isOwnComment(comment) || !hasTaskPermission('tasks.comment')) return
+  commentToDelete.value = comment
+  commentActionsPopoverId.value = null
+  commentEmojiPickerOpenId.value = null
+  showDeleteCommentModal.value = true
+}
+
+function cancelCommentDeletion() {
+  if (commentDeleting.value) return
+  showDeleteCommentModal.value = false
+  commentToDelete.value = null
+}
+
 function toDateTimeLocal(value?: string | null) {
   if (!value) return ''
   const date = new Date(value)
@@ -706,6 +811,21 @@ function priorityColor(priority: TaskRecord['priority']) {
 
 function priorityPaletteColor(priority: TaskRecord['priority']) {
   return ({ LOW: 'info', NORMAL: 'success', HIGH: 'warning', URGENT: 'error' } as const)[priority]
+}
+
+function isScheduleTaskCompleted(row: BoardTaskRow) {
+  return !!row.task.completed_at || !!board.value?.columns.find(column => column.id === row.columnId)?.is_closed
+}
+
+function scheduleBarColorStyle(task: TaskRecord, completed = !!task.completed_at) {
+  const colorKey = task.category?.color ?? priorityPaletteColor(task.priority)
+  const palette = labelColorOptions.find(option => option.value === colorKey) ?? labelColorOptions[labelColorOptions.length - 1]!
+  return {
+    backgroundColor: palette.background,
+    borderColor: palette.foreground,
+    color: palette.foreground,
+    opacity: completed ? 0.55 : 1,
+  }
 }
 
 function taskCardMetaBadgeStyle(color: string, expanded: boolean) {
@@ -1180,16 +1300,12 @@ async function loadBoards() {
 }
 
 function openBoardOverviewItem(item: TaskBoard) {
-  activeBoardTab.value = 'SUMMARY'
+  activeBoardTab.value = 'BOARD'
   void router.push({ path: '/erp/tasks', query: { board_id: item.id } })
 }
 
-async function loadBoard() {
-  if (!boardId.value) {
-    board.value = null
-    return
-  }
-  board.value = await service.getBoard(boardId.value, {
+function boardQueryFilters(): Record<string, string | undefined> {
+  return {
     ...(taskFilters.party_ids.length ? { party_ids: taskFilters.party_ids.join(',') } : {}),
     ...(taskFilters.search.trim() ? { search: taskFilters.search.trim() } : {}),
     ...(taskFilters.member_ids.length ? { member_ids: taskFilters.member_ids.join(',') } : {}),
@@ -1198,7 +1314,32 @@ async function loadBoard() {
     ...(taskFilters.completion !== 'ALL' ? { completion: taskFilters.completion } : {}),
     ...(taskFilters.priority !== 'ALL' ? { priority: taskFilters.priority } : {}),
     ...(taskFilters.due_status !== 'ALL' ? { due_status: taskFilters.due_status } : {}),
-  })
+  }
+}
+
+async function loadBoard() {
+  if (!boardId.value) {
+    board.value = null
+    return
+  }
+  board.value = await service.getBoard(boardId.value, boardQueryFilters())
+}
+
+async function loadBoardTimeSummary() {
+  if (!boardId.value) return
+  const requestId = ++boardTimeSummaryRequestId
+  boardTimeSummary.value = null
+  boardTimeSummaryLoading.value = true
+  try {
+    const summary = await service.getBoardTimeSummary(boardId.value, boardQueryFilters())
+    if (requestId === boardTimeSummaryRequestId) boardTimeSummary.value = summary
+  } catch (error: any) {
+    if (requestId === boardTimeSummaryRequestId) {
+      toast.add({ title: 'No se pudo cargar el resumen de tiempo', description: error?.data?.message ?? error.message, color: 'error' })
+    }
+  } finally {
+    if (requestId === boardTimeSummaryRequestId) boardTimeSummaryLoading.value = false
+  }
 }
 
 async function openTaskFromRoute() {
@@ -1366,7 +1507,9 @@ watch(relationSearch, search => {
 
 watch(boardId, async () => {
   if (loading.value || !boardId.value) return
-  activeBoardTab.value = 'SUMMARY'
+  activeBoardTab.value = 'BOARD'
+  noTimeTasksModalOpen.value = false
+  boardTimeSummary.value = null
   if (route.query.board_id !== boardId.value) {
     const query = { ...route.query, board_id: boardId.value }
     void router.replace({ query })
@@ -1388,7 +1531,9 @@ watch(() => route.query.board_id, id => {
     showTaskModal.value = false
     selectedTask.value = null
     boardSettingsOpen.value = false
-    activeBoardTab.value = 'SUMMARY'
+    activeBoardTab.value = 'BOARD'
+    boardTimeSummary.value = null
+    noTimeTasksModalOpen.value = false
   }
 })
 
@@ -1416,7 +1561,12 @@ watch([boardId, activeBoardTab], async ([id, tab]) => {
 })
 
 watch([boardId, activeBoardTab], async ([id, tab]) => {
-  if (!id || tab !== 'SUMMARY') return
+  if (!id || tab !== 'SUMMARY') {
+    boardTimeSummaryRequestId++
+    boardTimeSummaryLoading.value = false
+    return
+  }
+  void loadBoardTimeSummary()
   summaryActivityLoading.value = true
   await notificationFeed.refresh(50)
   summaryActivityLoading.value = false
@@ -1426,7 +1576,9 @@ watch(taskFilters, () => {
   if (loading.value || !boardId.value) return
   if (taskFilterReloadTimer) clearTimeout(taskFilterReloadTimer)
   taskFilterReloadTimer = setTimeout(() => {
-    loadBoard().catch((error: any) => toast.add({ title: 'No se pudieron aplicar los filtros', description: error?.data?.message ?? error.message, color: 'error' }))
+    const requests = [loadBoard()]
+    if (activeBoardTab.value === 'SUMMARY') requests.push(loadBoardTimeSummary())
+    Promise.all(requests).catch((error: any) => toast.add({ title: 'No se pudieron aplicar los filtros', description: error?.data?.message ?? error.message, color: 'error' }))
   }, taskFilters.search.trim() ? 250 : 0)
 }, { deep: true })
 
@@ -1446,10 +1598,50 @@ watch(() => route.query.task_id, async taskId => {
 })
 
 function openBoardModal() {
+  editingBoardId.value = ''
+  boardColumnsDraft.value = []
   taskPartySearch.value = ''
   taskKeyPrefixManuallyEdited.value = false
   Object.assign(boardForm, { name: '', task_key_prefix: '', description: '', party_id: taskFilters.party_ids.length === 1 ? taskFilters.party_ids[0] : 'NONE', columns: 'Pendiente\nEn curso\nEn revisión\nFinalizada' })
   showBoardModal.value = true
+}
+
+function openEditBoardModal() {
+  const current = board.value
+  if (!current || !hasTaskPermission('tasks.update')) return
+  editingBoardId.value = current.id
+  taskPartySearch.value = ''
+  taskKeyPrefixManuallyEdited.value = true
+  if (current.party && !customerSuggestions.value.some(option => option.value === current.party_id)) {
+    customerSuggestions.value = [...customerSuggestions.value, { label: current.party.name, value: current.party.id }]
+  }
+  taskPartyOptions.value = [{ label: 'Sin cliente asociado', value: 'NONE' }, ...customerSuggestions.value]
+  Object.assign(boardForm, {
+    name: current.name,
+    task_key_prefix: current.task_key_prefix,
+    description: current.description ?? '',
+    party_id: current.party_id ?? 'NONE',
+    columns: '',
+  })
+  boardColumnsDraft.value = (current.columns ?? []).map(column => ({ id: column.id, name: column.name }))
+  showBoardModal.value = true
+}
+
+function addBoardColumn() {
+  if (boardColumnsDraft.value.length >= 50) return
+  boardColumnsDraft.value.push({ name: '' })
+}
+
+function removeBoardColumn(index: number) {
+  if (boardColumnsDraft.value.length <= 2) return
+  boardColumnsDraft.value.splice(index, 1)
+}
+
+function moveBoardColumn(index: number, offset: -1 | 1) {
+  const target = index + offset
+  if (target < 0 || target >= boardColumnsDraft.value.length) return
+  const [column] = boardColumnsDraft.value.splice(index, 1)
+  if (column) boardColumnsDraft.value.splice(target, 0, column)
 }
 
 function suggestTaskKeyPrefix(name: string) {
@@ -1462,7 +1654,10 @@ watch(() => boardForm.name, name => {
   if (!taskKeyPrefixManuallyEdited.value) boardForm.task_key_prefix = suggestTaskKeyPrefix(name)
 })
 
-function closeBoardModal() { showBoardModal.value = false }
+function closeBoardModal() {
+  showBoardModal.value = false
+  editingBoardId.value = ''
+}
 function closeTaskModal() {
   showTaskModal.value = false
   timeModalOpen.value = false
@@ -1476,6 +1671,7 @@ function closeTaskModal() {
     delete query.task_id
     void router.replace({ query })
   }
+  if (activeBoardTab.value === 'SUMMARY') void loadBoardTimeSummary()
 }
 function clearAttachmentPreview() {
   attachmentPreviewRequestId.value += 1
@@ -1551,10 +1747,28 @@ function toggleTaskLabel(labelId: string) {
     : [...taskForm.label_ids, labelId]
 }
 
-async function createBoard() {
+async function saveBoard() {
   if (boardForm.name.trim().length < 2) return
+  const boardToUpdateId = editingBoardId.value
   saving.value = true
   try {
+    if (boardToUpdateId) {
+      const updated = await service.updateBoard(boardToUpdateId, {
+        name: boardForm.name.trim(),
+        description: boardForm.description.trim() || null,
+        party_id: boardForm.party_id === 'NONE' ? null : boardForm.party_id,
+        columns: boardColumnsDraft.value.map(column => column.id
+          ? { id: column.id, name: column.name.trim() }
+          : { name: column.name.trim() }),
+      })
+      toast.add({ title: 'Tablero actualizado', color: 'success' })
+      showBoardModal.value = false
+      editingBoardId.value = ''
+      await loadBoards()
+      boardId.value = updated.id
+      await loadBoard()
+      return
+    }
     const columns = boardForm.columns.split(/\r?\n/).map(item => item.trim()).filter(Boolean)
     const created = await service.createBoard({ name: boardForm.name.trim(), task_key_prefix: boardForm.task_key_prefix.trim() || suggestTaskKeyPrefix(boardForm.name), description: boardForm.description.trim() || undefined, party_id: boardForm.party_id === 'NONE' ? null : boardForm.party_id, columns })
     toast.add({ title: 'Tablero creado', color: 'success' })
@@ -1563,7 +1777,7 @@ async function createBoard() {
     boardId.value = created.id
     await loadBoard()
   } catch (error: any) {
-    toast.add({ title: 'No se pudo crear el tablero', description: error?.data?.message ?? error.message, color: 'error' })
+    toast.add({ title: boardToUpdateId ? 'No se pudo actualizar el tablero' : 'No se pudo crear el tablero', description: error?.data?.message ?? error.message, color: 'error' })
   } finally {
     saving.value = false
   }
@@ -1687,6 +1901,9 @@ async function toggleColumnPreference(column: TaskColumn, key: 'is_pinned' | 'is
 
 function openNewTask(column: TaskColumn) {
   selectedTask.value = null
+  cancelCommentEdit()
+  commentActionsPopoverId.value = null
+  commentEmojiPickerOpenId.value = null
   taskActivityTab.value = 'comments'
   comments.value = []
   workLogs.value = []
@@ -1724,6 +1941,9 @@ function openNewTask(column: TaskColumn) {
 
 function openEditTask(task: TaskRecord, columnId: string) {
   selectedTask.value = task
+  cancelCommentEdit()
+  commentActionsPopoverId.value = null
+  commentEmojiPickerOpenId.value = null
   taskActivityTab.value = 'comments'
   comments.value = []
   workLogs.value = []
@@ -1782,6 +2002,7 @@ function openBoardTask(row: BoardTaskRow) {
 
 async function openBoardTaskById(taskId: string) {
   try {
+    noTimeTasksModalOpen.value = false
     const task = await service.getTask(taskId)
     const column = board.value?.columns.find(item => item.id === task.column_id)
     openEditTask(task, column?.id ?? task.column_id ?? '')
@@ -1832,7 +2053,20 @@ function timelineBarStyle(row: BoardTaskRow) {
   if (Number.isNaN(startTime) || startTime >= rangeEnd || endTime <= rangeStart) return { display: 'none' }
   const left = Math.max(0, (startTime - rangeStart) / (rangeEnd - rangeStart) * 100)
   const right = Math.min(100, (endTime - rangeStart) / (rangeEnd - rangeStart) * 100)
-  return { left: `${left}%`, width: `${Math.max(1.5, right - left)}%` }
+  return {
+    ...scheduleBarColorStyle(row.task, isScheduleTaskCompleted(row)),
+    left: `${left}%`,
+    width: `${Math.max(1.5, right - left)}%`,
+  }
+}
+
+function calendarBarStyle(bar: BoardTaskRow & { column: number; span: number; continuesBefore: boolean; continuesAfter: boolean; lane: number }, weekSize: number) {
+  return {
+    ...scheduleBarColorStyle(bar.task, isScheduleTaskCompleted(bar)),
+    left: `${bar.column / weekSize * 100}%`,
+    width: `${bar.span / weekSize * 100}%`,
+    top: `${4 + bar.lane * 26}px`,
+  }
 }
 
 function calendarChangeView(view: 'MONTH' | 'WEEK') {
@@ -2180,6 +2414,63 @@ async function addComment() {
   }
 }
 
+async function saveCommentEdit(comment: TaskComment) {
+  const taskId = selectedTask.value?.id
+  const content = commentEditDraft.value.trim()
+  if (!taskId || !content || !isOwnComment(comment)) return
+  commentEditSaving.value = true
+  try {
+    await service.updateComment(taskId, comment.id, { content })
+    cancelCommentEdit()
+    await loadComments(taskId)
+    toast.add({ title: 'Comentario actualizado', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo editar el comentario', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    commentEditSaving.value = false
+  }
+}
+
+async function deleteTaskComment() {
+  const taskId = selectedTask.value?.id
+  const comment = commentToDelete.value
+  if (!taskId || !comment || !isOwnComment(comment)) return
+  commentDeleting.value = true
+  try {
+    await service.deleteComment(taskId, comment.id)
+    if (editingCommentId.value === comment.id) cancelCommentEdit()
+    showDeleteCommentModal.value = false
+    commentToDelete.value = null
+    commentReactionUsersCache.value = {}
+    commentReactionUsersFailed.value = {}
+    await loadComments(taskId)
+    toast.add({ title: 'Comentario eliminado', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo eliminar el comentario', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    commentDeleting.value = false
+  }
+}
+
+async function toggleCommentReaction(comment: TaskComment, emoji: string) {
+  const taskId = selectedTask.value?.id
+  if (!taskId || !hasTaskPermission('tasks.comment')) return
+  const reaction = comment.reactions?.find(item => item.emoji === emoji)
+  const savingKey = `${comment.id}:${emoji}`
+  commentReactionSavingKey.value = savingKey
+  try {
+    if (reaction?.reacted_by_me) await service.removeCommentReaction(taskId, comment.id)
+    else await service.setCommentReaction(taskId, comment.id, emoji)
+    commentReactionUsersCache.value = {}
+    commentReactionUsersFailed.value = {}
+    await loadComments(taskId)
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo actualizar la reacción', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    commentReactionSavingKey.value = ''
+  }
+}
+
 async function saveTask() {
   if (!taskForm.title.trim() || !taskForm.column_id || !boardId.value) return
   saving.value = true
@@ -2396,7 +2687,7 @@ onBeforeUnmount(() => {
 
     <UPageCard v-if="!loading && boards.length && !isAllBoardsView" variant="subtle" class="w-full min-w-0 max-w-full space-y-4" :class="boardWorkspaceExpanded ? 'min-h-[calc(100dvh-10rem)]' : ''">
         <div class="grid min-w-0 grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1fr)_18rem]">
-          <div class="min-w-0"><h2 class="truncate text-lg font-semibold">{{ board?.name ?? 'Tablero' }}</h2><p class="text-xs text-muted">{{ board?.task_key_prefix ? `Clave de tareas: ${board.task_key_prefix}1` : 'Espacio de trabajo del tablero' }}</p></div>
+          <div class="min-w-0"><div class="group flex items-center gap-1.5"><h2 class="truncate text-lg font-semibold">{{ board?.name ?? 'Tablero' }}</h2><UButton v-if="board && hasTaskPermission('tasks.update')" icon="i-lucide-pencil" color="neutral" variant="ghost" size="xs" class="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" aria-label="Editar tablero" title="Editar tablero" @click="openEditBoardModal" /></div><p class="text-xs text-muted">{{ board?.task_key_prefix ? `Clave de tareas: ${board.task_key_prefix}1` : 'Espacio de trabajo del tablero' }}</p></div>
           <UFormField label="Clientes" class="w-full min-w-0">
             <USelectMenu v-model="taskFilters.party_ids" :items="clientFilterOptions" value-key="value" multiple searchable v-model:search-term="partyFilterSearch" :loading="partySearchLoading" placeholder="Todos los clientes" class="w-full min-w-0" :ui="selectMenuUi" />
           </UFormField>
@@ -2413,10 +2704,10 @@ onBeforeUnmount(() => {
             <button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button>
             <span v-if="boardPeopleExtraCount" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-xs font-semibold text-muted" :title="`${boardPeopleExtraCount} personas más`">+{{ boardPeopleExtraCount }}</span>
           </div>
-          <UPopover v-model:open="filterOpen" :content="{ align: 'end', sideOffset: 8 }">
+          <UPopover v-model:open="filterOpen" :content="{ side: 'bottom', align: 'end', sideOffset: 8, collisionPadding: 12, avoidCollisions: true }">
             <UButton :label="activeBoardFilterCount ? `Filtrar · ${activeBoardFilterCount}` : 'Filtrar'" icon="i-lucide-list-filter" :color="activeBoardFilterCount ? 'primary' : 'neutral'" variant="outline" />
             <template #content>
-              <div class="flex max-h-[min(60vh,42rem)] w-[min(22rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+              <div class="flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto overscroll-contain p-4" :style="{ maxHeight: 'var(--reka-popper-available-height, calc(100dvh - 2rem))' }">
                 <div class="flex items-center justify-between"><h3 class="font-semibold">Filtrar tablero</h3><UButton label="Limpiar" color="neutral" variant="ghost" size="xs" :disabled="!activeBoardFilterCount" @click="resetBoardFilters" /></div>
                 <UFormField label="Palabra clave" description="Busca tareas, personas, clientes, categorías y etiquetas."><UInput v-model="taskFilters.search" icon="i-lucide-search" placeholder="Buscar en las tareas…" class="w-full" /></UFormField>
                 <UFormField label="Miembros"><USelectMenu v-model="taskFilters.member_ids" :items="boardFilterMemberOptions" value-key="value" multiple searchable placeholder="Todos los miembros" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
@@ -2466,12 +2757,26 @@ onBeforeUnmount(() => {
 
       <div v-if="board" class="pb-2" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
         <div class="grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
-          <section v-for="column in visibleBoardColumns" :key="column.id" :data-task-column="column.id" class="flex flex-col rounded-xl border border-default bg-elevated/25 transition-[background-color,border-color,box-shadow] duration-200" :class="[dragOverColumnId === column.id ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : '', isColumnCollapsed(column) ? 'h-full w-12 min-w-12 items-center' : boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full min-h-0' : 'h-fit', !isColumnCollapsed(column) && boardViewSettings.columnWidth === 'FIXED' ? 'w-[340px] min-w-[340px]' : '', !isColumnCollapsed(column) && boardViewSettings.columnWidth === 'FLEXIBLE' ? 'w-full min-w-[275px]' : '']">
+          <section
+            v-for="column in visibleBoardColumns"
+            :key="column.id"
+            :data-task-column="column.id"
+            class="flex flex-col rounded-xl border border-default bg-elevated/25 transition-[background-color,border-color,box-shadow] duration-200"
+            :class="[
+              { 'border-primary bg-primary/5 ring-2 ring-primary/20': dragOverColumnId === column.id },
+              isColumnCollapsed(column)
+                ? 'h-fit min-h-0 max-h-full w-12 min-w-12 self-start items-center'
+                : [
+                    boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full min-h-0' : 'h-fit',
+                    boardViewSettings.columnWidth === 'FIXED' ? 'w-[340px] min-w-[340px]' : 'w-full min-w-[275px]',
+                  ],
+            ]"
+          >
             <template v-if="isColumnCollapsed(column)">
-              <div class="flex h-full flex-col items-center gap-3 py-3">
-                <span class="[writing-mode:vertical-rl] rotate-180 truncate text-sm font-semibold" :title="column.name">{{ column.name }}</span>
-                <UBadge color="neutral" variant="subtle" size="xs">{{ column.total_tasks ?? column.tasks.length }}</UBadge>
-                <UButton class="mt-auto" icon="i-lucide-arrow-left-right" color="neutral" variant="outline" size="sm" :aria-label="`Expandir ${column.name}`" :title="`Expandir ${column.name}`" @click="toggleColumnCollapsed(column)" />
+              <div class="flex min-h-0 flex-col items-center gap-2 py-3">
+                <span class="min-h-0 [writing-mode:vertical-rl] rotate-180 truncate text-sm font-semibold" :title="column.name">{{ column.name }}</span>
+                <UBadge class="shrink-0" color="neutral" variant="subtle" size="xs">{{ column.total_tasks ?? column.tasks.length }}</UBadge>
+                <UButton class="shrink-0" icon="i-lucide-arrow-left-right" color="neutral" variant="outline" size="sm" :aria-label="`Expandir ${column.name}`" :title="`Expandir ${column.name}`" @click="toggleColumnCollapsed(column)" />
               </div>
             </template>
             <template v-else>
@@ -2549,10 +2854,10 @@ onBeforeUnmount(() => {
             <button v-for="person in summaryPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary transition hover:z-10 hover:scale-105" :class="taskFilters.member_ids.includes(person.id) ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar tareas de ${person.name}`" :aria-label="`Filtrar tareas de ${person.name}`" :aria-pressed="taskFilters.member_ids.includes(person.id)" @click="toggleBoardMemberFilter(person.id)"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button>
             <span v-if="summaryPeopleExtraCount" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-xs font-semibold text-muted" :title="`${summaryPeopleExtraCount} personas más`">+{{ summaryPeopleExtraCount }}</span>
           </div>
-          <UPopover v-model:open="filterOpen" :content="{ align: 'start', sideOffset: 8 }">
+          <UPopover v-model:open="filterOpen" :content="{ side: 'bottom', align: 'start', sideOffset: 8, collisionPadding: 12, avoidCollisions: true }">
             <UButton :label="activeBoardFilterCount ? `Filtro · ${activeBoardFilterCount}` : 'Filtro'" icon="i-lucide-list-filter" :color="activeBoardFilterCount ? 'primary' : 'neutral'" variant="outline" />
             <template #content>
-              <div class="flex max-h-[min(60vh,42rem)] w-[min(22rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+              <div class="flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto overscroll-contain p-4" :style="{ maxHeight: 'var(--reka-popper-available-height, calc(100dvh - 2rem))' }">
                 <div class="flex items-center justify-between"><h3 class="font-semibold">Filtrar resumen</h3><UButton label="Limpiar" color="neutral" variant="ghost" size="xs" :disabled="!activeBoardFilterCount" @click="resetBoardFilters" /></div>
                 <UFormField label="Palabra clave" description="Busca tareas, personas, clientes, categorías y etiquetas."><UInput v-model="taskFilters.search" icon="i-lucide-search" placeholder="Buscar en las tareas…" class="w-full" /></UFormField>
                 <UFormField label="Persona asignada"><USelectMenu v-model="taskFilters.member_ids" :items="boardFilterMemberOptions" value-key="value" multiple searchable placeholder="Todas las personas" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
@@ -2566,7 +2871,10 @@ onBeforeUnmount(() => {
           </UPopover>
         </div>
         <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <UPageCard v-for="metric in boardSummaryMetrics" :key="metric.label" variant="subtle" class="bg-elevated/30"><div class="flex items-center gap-3"><span class="flex size-11 items-center justify-center rounded-xl bg-muted/50"><UIcon :name="metric.icon" class="size-5 text-primary"/></span><div><p class="text-2xl font-semibold">{{ metric.value }}</p><p class="text-sm font-medium">{{ metric.label }}</p><p class="text-xs text-muted">{{ metric.detail }}</p></div></div></UPageCard>
+          <UPageCard v-for="metric in boardSummaryMetrics" :key="metric.label" variant="subtle" class="bg-elevated/30"><div class="flex items-center gap-3"><span class="flex size-11 items-center justify-center rounded-xl bg-muted/50"><UIcon :name="metric.icon" class="size-5 text-primary"/></span><div><p class="text-2xl font-semibold">{{ metric.value }}</p><p class="text-sm font-medium">{{ metric.label }}</p><p class="text-xs text-muted">{{ metric.detail }}</p></div></div></UPageCard>
+        </div>
+        <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <UPageCard variant="subtle" class="min-w-0 sm:col-span-2 xl:col-span-4"><div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-5 text-primary"/></span><div class="min-w-0"><p class="text-2xl font-semibold">{{ boardTimeSummaryLoading ? '…' : formatWorkedTime(boardTimeSummary?.total_minutes ?? 0) }}</p><p class="text-sm font-medium">Tiempo registrado</p><p class="text-xs text-muted">En los últimos 7 días, según los filtros activos.</p></div></div><div class="flex flex-col items-start gap-1 sm:items-end"><UButton v-if="(boardTimeSummary?.without_time_count ?? 0) > 0" :label="`Ver ${boardTimeSummary?.without_time_count} tareas sin registro`" icon="i-lucide-list-todo" color="neutral" variant="outline" size="sm" :disabled="boardTimeSummaryLoading" @click="noTimeTasksModalOpen = true"/><p v-else-if="boardTimeSummaryLoading" class="text-sm text-muted">Buscando tareas sin registro…</p><p v-else class="text-sm text-muted">No hay tareas recientes sin registro de tiempo.</p><p v-if="boardTimeSummary?.without_time_count" class="text-xs text-muted">Sin carga de tiempo durante el mismo período.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Resumen de estado</h3><p class="text-sm text-muted">Distribución de las tareas por lista.</p><div class="mt-5 flex min-h-64 flex-wrap items-center justify-center gap-8 lg:justify-around"><div class="relative size-56 shrink-0 rounded-full p-8" :style="boardStatusChartStyle"><div class="flex size-full flex-col items-center justify-center rounded-full bg-default text-center"><span class="text-4xl font-semibold">{{ boardSummary.total }}</span><span class="max-w-28 text-sm font-medium text-muted">Tareas en el tablero</span></div></div><div class="flex min-w-40 flex-col gap-3"> <div v-for="(status, index) in boardStatusSummary" :key="status.id" class="flex items-center gap-2 text-sm"><span class="size-3 shrink-0 rounded-sm" :style="{ backgroundColor: boardStatusColors[index % boardStatusColors.length] }"/><span class="min-w-0 flex-1 truncate">{{ status.name }}</span><span class="text-muted">{{ status.count }}</span></div><p v-if="!boardStatusSummary.length" class="text-sm text-muted">Este tablero todavía no tiene listas.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><div class="flex items-start justify-between gap-3"><div><h3 class="font-semibold">Actividad reciente</h3><p class="text-sm text-muted">Avisos de tareas de este tablero que te involucran.</p></div><UIcon name="i-lucide-activity" class="size-5 shrink-0 text-muted"/></div><div v-if="summaryActivityLoading" class="mt-4 flex flex-col gap-3"><USkeleton v-for="item in 3" :key="item" class="h-14 w-full"/></div><div v-else-if="recentBoardActivities.length" class="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto pr-1"><button v-for="activity in recentBoardActivities" :key="activity.id" type="button" class="flex min-w-0 items-start gap-3 rounded-lg p-2 text-left transition hover:bg-elevated/60" @click="activity.target_path && router.push(activity.target_path)"><span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{{ (activity.actor?.name ?? 'Sistema').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</span><span class="min-w-0 flex-1"><span class="block text-sm"><strong>{{ activity.actor?.name ?? 'Sistema' }}</strong> {{ activity.title.toLocaleLowerCase('es') }}</span><span class="block truncate text-sm text-primary">{{ activity.message }}</span><span class="mt-1 block text-xs text-muted">{{ formatCommentDate(activity.created_at) }}</span></span><UIcon name="i-lucide-arrow-up-right" class="mt-1 size-4 shrink-0 text-muted"/></button></div><div v-else class="flex min-h-56 flex-col items-center justify-center text-center"><UIcon name="i-lucide-message-square-text" class="size-9 text-muted"/><p class="mt-3 font-medium">Aún no hay actividad reciente</p><p class="mt-1 text-sm text-muted">Los avisos relacionados con tareas del tablero aparecerán acá.</p></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Desglose de prioridad</h3><p class="text-sm text-muted">Distribución de la prioridad de las tareas visibles.</p><div class="mt-5 flex h-56 items-end justify-around gap-3 border-b border-default px-2 pb-2"><div v-for="item in boardPrioritySummary" :key="item.value" class="flex h-full min-w-12 flex-1 flex-col items-center justify-end gap-2"><span class="text-sm text-muted">{{ item.count }}</span><span class="flex w-full max-w-16 items-end justify-center rounded-t bg-muted/50" :style="{ height: '72%' }"><span class="w-full rounded-t bg-primary/60" :style="{ height: `${item.percent}%` }"/></span><div class="flex items-center gap-1 text-xs text-muted"><UIcon :name="item.icon" class="size-3.5" :class="item.value === 'URGENT' ? 'text-error' : item.value === 'HIGH' ? 'text-warning' : item.value === 'LOW' ? 'text-info' : 'text-muted'"/><span>{{ item.label }}</span></div></div></div></UPageCard>
@@ -2578,20 +2886,23 @@ onBeforeUnmount(() => {
       <section v-else-if="activeBoardTab === 'LIST'" class="min-w-0 overflow-x-auto">
         <div class="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
           <UInput v-model="boardListSearch" icon="i-lucide-search" placeholder="Buscar actividad…" class="w-full max-w-sm" aria-label="Buscar en todas las tareas de la lista" clearable />
-          <UDropdownMenu :items="boardListMenuItems" :content="{ align: 'end' }">
-            <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" aria-label="Más opciones de la lista" title="Más opciones" />
-          </UDropdownMenu>
+          <div class="flex items-center gap-2">
+            <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" :disabled="!board?.columns.length" @click="board?.columns[0] && openNewTask(board.columns[0])" />
+            <UDropdownMenu :items="boardListMenuItems" :content="{ align: 'end' }">
+              <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" aria-label="Más opciones de la lista" title="Más opciones" />
+            </UDropdownMenu>
+          </div>
         </div>
         <AsteriskTable :storage-key="`tasks-board-${boardId}-list`" :data="visibleBoardListRows" :columns="boardTaskColumns" :filter-fields="[]" :sort-fields="boardTaskSortFields" :get-row-id="(row: BoardTaskRow) => row.id" :on-row-click="openBoardTask" :table-min-width="1100" />
       </section>
       <section v-else-if="activeBoardTab === 'TIMELINE'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
-          <div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
+          <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2"><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="timelineShowCompleted" size="sm" aria-label="Mostrar tareas finalizadas"/><span>Finalizadas</span></div><div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div></div>
         </div>
-        <div class="w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-default">
+        <div class="max-h-[65vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default">
           <div class="min-w-[1250px]">
-            <div class="grid grid-cols-[minmax(18rem,2fr)_9rem_12rem_minmax(42rem,4fr)] border-b border-default bg-elevated/60 text-xs font-semibold text-muted">
+            <div class="sticky top-0 z-30 grid grid-cols-[minmax(18rem,2fr)_9rem_12rem_minmax(42rem,4fr)] border-b border-default bg-elevated text-xs font-semibold text-muted">
               <div class="px-3 py-3">Actividad</div><div class="border-l border-default px-3 py-3">Estado</div><div class="border-l border-default px-3 py-3">Persona asignada</div>
               <div class="relative h-10 border-l border-default"> <div v-for="period in timelinePeriods" :key="period.label" class="absolute inset-y-0 flex items-center justify-center overflow-hidden border-l border-default px-1 capitalize" :style="{ left: `${period.left}%`, width: `${period.width}%` }">{{ period.label }}</div></div>
             </div>
@@ -2602,7 +2913,7 @@ onBeforeUnmount(() => {
               <div class="relative min-h-12 border-l border-default">
                 <span v-for="period in timelinePeriods" :key="period.label" class="pointer-events-none absolute inset-y-0 border-l border-default/70" :style="{ left: `${period.left}%` }" />
                 <div v-if="timelineTodayPosition !== null" class="absolute inset-y-0 z-10 w-px bg-primary" :style="{ left: `${timelineTodayPosition}%` }"><span class="absolute -top-1 -left-1.5 size-3 rotate-45 bg-primary" /></div>
-                <button v-if="row.task.start_at || row.task.due_at" type="button" class="absolute top-1/2 z-20 h-7 -translate-y-1/2 truncate rounded-md border border-success/40 bg-success/25 px-2 text-left text-xs font-medium text-success transition hover:brightness-110" :style="timelineBarStyle(row)" :title="`${row.title} · ${formatDueDate(row.task.start_at)} — ${formatDueDate(row.task.due_at)}`" @click="openBoardTask(row)">{{ row.title }}</button>
+                <button v-if="row.task.start_at || row.task.due_at" type="button" class="absolute top-1/2 z-20 h-7 -translate-y-1/2 truncate rounded-md border px-2 text-left text-xs font-medium transition hover:brightness-110" :class="isScheduleTaskCompleted(row) ? 'line-through' : ''" :style="timelineBarStyle(row)" :title="`${row.title} · ${row.task.category?.name ?? priorityLabel(row.task.priority)} · ${formatDueDate(row.task.start_at)} — ${formatDueDate(row.task.due_at)}`" @click="openBoardTask(row)">{{ row.title }}</button>
               </div>
             </div>
             <p v-if="!timelineVisibleRows.length" class="p-8 text-center text-sm text-muted">No hay tareas que coincidan con esta búsqueda.</p>
@@ -2611,7 +2922,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else-if="activeBoardTab === 'CALENDAR'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/></div>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
           <div class="flex items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setCalendarToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftCalendarMonth(-1)"/><span class="min-w-28 px-2 text-center text-sm font-medium capitalize">{{ calendarHeading }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftCalendarMonth(1)"/><USelectMenu :model-value="calendarView" :items="[{ label: 'Mes', value: 'MONTH' }, { label: 'Semana', value: 'WEEK' }]" value-key="value" class="w-28" :ui="selectMenuUi" aria-label="Período del calendario" @update:model-value="calendarChangeView"/></div>
         </div>
         <div class="max-h-[70vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default">
@@ -2621,7 +2932,7 @@ onBeforeUnmount(() => {
               <div class="grid grid-cols-7 border-b border-default/60"><div v-for="cell in week.cells" :key="cell.dateKey" class="h-9 border-r border-default/60 px-2 py-1.5 text-xs last:border-r-0" :class="cell.inMonth ? '' : 'text-muted/60'"><span class="inline-flex min-w-5 justify-center rounded" :class="cell.date.toDateString() === new Date().toDateString() ? 'bg-primary px-1 text-white' : ''">{{ dateForCalendar(cell.date) }}</span></div></div>
               <div class="relative" :style="{ minHeight: `${Math.max(48, (Math.max(0, ...week.bars.map(bar => bar.lane + 1))) * 26 + 8)}px` }">
                 <div class="pointer-events-none absolute inset-0 grid grid-cols-7"><span v-for="n in 7" :key="n" class="border-r border-default/60 last:border-r-0"/></div>
-                <button v-for="bar in week.bars" :key="bar.id" type="button" class="absolute z-10 h-6 truncate border-y border-success/30 px-2 text-left text-xs font-medium" :class="[bar.task.completed_at ? 'bg-success/30 text-success' : 'bg-primary/20 text-primary', bar.continuesBefore ? 'rounded-l-none' : 'rounded-l-md', bar.continuesAfter ? 'rounded-r-none' : 'rounded-r-md']" :style="{ left: `${bar.column / week.cells.length * 100}%`, width: `${bar.span / week.cells.length * 100}%`, top: `${4 + bar.lane * 26}px` }" :title="`${bar.key} · ${bar.title} · ${formatDueDate(bar.task.start_at)} — ${formatDueDate(bar.task.due_at)}`" @click="openBoardTask(bar)"><span v-if="!bar.continuesBefore">{{ bar.task.completed_at ? '☑ ' : '' }}{{ bar.key }} {{ bar.title }}</span></button>
+                <button v-for="bar in week.bars" :key="bar.id" type="button" class="absolute z-10 h-6 truncate border-y px-2 text-left text-xs font-medium" :class="[isScheduleTaskCompleted(bar) ? 'line-through' : '', bar.continuesBefore ? 'rounded-l-none' : 'rounded-l-md', bar.continuesAfter ? 'rounded-r-none' : 'rounded-r-md']" :style="calendarBarStyle(bar, week.cells.length)" :title="`${bar.key} · ${bar.title} · ${bar.task.category?.name ?? priorityLabel(bar.task.priority)} · ${formatDueDate(bar.task.start_at)} — ${formatDueDate(bar.task.due_at)}`" @click="openBoardTask(bar)"><span v-if="!bar.continuesBefore">{{ isScheduleTaskCompleted(bar) ? '☑ ' : '' }}{{ bar.key }} {{ bar.title }}</span></button>
               </div>
             </div>
             <p v-if="!calendarWeeks.some(week => week.bars.length)" class="p-8 text-center text-sm text-muted">No hay tareas con fechas que coincidan con estos filtros.</p>
@@ -2631,8 +2942,8 @@ onBeforeUnmount(() => {
       <section v-else-if="activeBoardTab === 'DOCUMENTS' || activeBoardTab === 'ATTACHMENTS'" class="flex flex-col gap-3">
         <USkeleton v-if="boardAttachmentsLoading" class="h-24 w-full" />
         <UAlert v-else-if="boardAttachmentsHasMore || boardAttachmentsHasMoreTasks" color="warning" variant="subtle" title="Listado parcial" description="El tablero tiene más adjuntos de los que se muestran en esta vista. Abrí la tarea para consultar todos sus archivos." />
-        <div v-if="!boardAttachmentsLoading && (activeBoardTab === 'ATTACHMENTS' ? attachmentRows : documentRows).length" class="flex flex-col gap-2">
-          <div v-for="file in (activeBoardTab === 'ATTACHMENTS' ? attachmentRows : documentRows)" :key="file.id" class="flex min-w-0 items-center gap-3 rounded-lg border border-default p-3"><UIcon :name="file.mime_type === 'application/pdf' ? 'i-lucide-file-text' : 'i-lucide-paperclip'" class="size-5 shrink-0 text-primary"/><div class="min-w-0 flex-1"><p class="truncate font-medium">{{ file.file_name }}</p><button v-if="file.task" type="button" class="text-xs text-primary hover:underline" @click="openBoardTaskById(file.task.id)">{{ file.task.key }} · {{ file.task.title }}</button></div><UButton v-if="file.mime_type === 'application/pdf' || file.mime_type?.startsWith('image/')" icon="i-lucide-eye" color="neutral" variant="ghost" aria-label="Previsualizar adjunto" @click="openAttachmentPreview(file)"/><UButton icon="i-lucide-download" color="neutral" variant="ghost" aria-label="Descargar adjunto" @click="downloadTaskAttachment(file)"/></div>
+        <div v-if="!boardAttachmentsLoading && activeBoardFiles.length" class="flex flex-col gap-2" :class="activeBoardFiles.length > 10 ? 'max-h-[min(70vh,36rem)] overflow-y-auto overscroll-contain pr-1' : ''">
+          <div v-for="file in activeBoardFiles" :key="file.id" class="flex min-w-0 items-center gap-3 rounded-lg border border-default p-3"><UIcon :name="file.mime_type === 'application/pdf' ? 'i-lucide-file-text' : 'i-lucide-paperclip'" class="size-5 shrink-0 text-primary"/><div class="min-w-0 flex-1"><p class="truncate font-medium">{{ file.file_name }}</p><button v-if="file.task" type="button" class="text-xs text-primary hover:underline" @click="openBoardTaskById(file.task.id)">{{ file.task.key }} · {{ file.task.title }}</button></div><UButton v-if="file.mime_type === 'application/pdf' || file.mime_type?.startsWith('image/')" icon="i-lucide-eye" color="neutral" variant="ghost" aria-label="Previsualizar adjunto" @click="openAttachmentPreview(file)"/><UButton icon="i-lucide-download" color="neutral" variant="ghost" aria-label="Descargar adjunto" @click="downloadTaskAttachment(file)"/></div>
         </div>
         <p v-else-if="!boardAttachmentsLoading" class="rounded-lg border border-dashed border-default p-8 text-center text-sm text-muted">{{ activeBoardTab === 'DOCUMENTS' ? 'Este tablero todavía no tiene documentos PDF.' : 'Este tablero todavía no tiene archivos adjuntos.' }}</p>
       </section>
@@ -2748,17 +3059,46 @@ onBeforeUnmount(() => {
     <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="submittingRequiredWorkLog" @click="cancelRequiredWorkLog"/><UButton label="Registrar y continuar" icon="i-lucide-check" :loading="submittingRequiredWorkLog" :disabled="parsedRequiredWorkLogMinutes == null || parsedRequiredWorkLogMinutes < 1 || parsedRequiredWorkLogRemainingMinutes === null" @click="submitRequiredWorkLog" /></div></template>
   </UModal>
 
-  <UModal v-model:open="showBoardModal" title="Crear tablero" description="Podés tener varios tableros por cliente o crear uno general para la empresa." :ui="{ content: 'sm:max-w-2xl' }">
+  <UModal v-model:open="noTimeTasksModalOpen" title="Tareas sin registro de tiempo" description="Tareas creadas, actualizadas o finalizadas durante los últimos 7 días que no tienen tiempo registrado en ese período." :ui="{ content: 'sm:max-w-2xl' }">
+    <template #body>
+      <div class="flex max-h-[min(65vh,38rem)] flex-col gap-3 overflow-y-auto">
+        <p class="text-sm text-muted">El listado respeta los filtros activos del Resumen.</p>
+        <div v-if="boardTimeSummary?.without_time_tasks.length" class="divide-y divide-default rounded-lg border border-default">
+          <button v-for="task in boardTimeSummary.without_time_tasks" :key="task.id" type="button" class="flex min-w-0 items-center gap-3 p-3 text-left transition hover:bg-elevated/50" @click="openBoardTaskById(task.id)">
+            <span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ board?.task_key_prefix }}{{ task.task_number }}</span>
+            <span class="min-w-0 flex-1"><span class="block truncate font-medium">{{ task.title }}</span><span class="block truncate text-xs text-muted">{{ task.column.name }}<template v-if="task.assigned_to && memberDirectory.get(task.assigned_to)"> · {{ memberDirectory.get(task.assigned_to)?.name }}</template></span></span>
+            <UIcon name="i-lucide-arrow-up-right" class="size-4 shrink-0 text-muted" />
+          </button>
+        </div>
+        <p v-else class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">No hay tareas sin registro para este período y estos filtros.</p>
+        <p v-if="boardTimeSummary?.without_time_limited" class="text-xs text-muted">Se muestran las primeras 100 tareas. El total incluye todas las coincidencias.</p>
+      </div>
+    </template>
+    <template #footer><div class="flex justify-end"><UButton label="Cerrar" color="neutral" variant="outline" @click="noTimeTasksModalOpen = false" /></div></template>
+  </UModal>
+
+  <UModal v-model:open="showBoardModal" :title="editingBoardId ? 'Editar tablero' : 'Crear tablero'" :description="editingBoardId ? 'Actualizá los datos y las listas del tablero. El prefijo de tareas permanece fijo.' : 'Podés tener varios tableros por cliente o crear uno general para la empresa.'" :ui="{ content: 'sm:max-w-2xl' }">
     <template #body>
       <div class="space-y-4">
         <UFormField label="Nombre del tablero" required><UInput v-model="boardForm.name" maxlength="120" placeholder="Ej.: Seguimiento comercial" class="w-full" /></UFormField>
-        <UFormField label="Prefijo de tareas" description="Se sugiere desde el nombre del tablero. Podés ajustarlo ahora; después queda fijo. Por ejemplo: DY1, DY2, DY3."><UInput v-model="boardForm.task_key_prefix" maxlength="8" placeholder="Ej.: DY" class="w-full uppercase" @update:model-value="taskKeyPrefixManuallyEdited = true" /></UFormField>
+        <UFormField label="Prefijo de tareas" :description="editingBoardId ? 'El prefijo queda fijo para conservar las claves de las tareas existentes.' : 'Se sugiere desde el nombre del tablero. Podés ajustarlo ahora; después queda fijo. Por ejemplo: DY1, DY2, DY3.'"><UInput v-model="boardForm.task_key_prefix" maxlength="8" placeholder="Ej.: DY" class="w-full uppercase" :disabled="!!editingBoardId" @update:model-value="taskKeyPrefixManuallyEdited = true" /></UFormField>
         <UFormField label="Descripción"><UTextarea v-model="boardForm.description" maxlength="500" :rows="2" class="w-full" /></UFormField>
         <UFormField label="Cliente asociado" description="Podés crear varios tableros para el mismo cliente."><USelectMenu v-model="boardForm.party_id" :items="taskPartyOptions" value-key="value" searchable v-model:search-term="taskPartySearch" :loading="taskPartySearchLoading" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
-        <UFormField label="Columnas iniciales" description="Una columna por línea; entre 2 y 12 columnas."><UTextarea v-model="boardForm.columns" :rows="5" class="w-full" /></UFormField>
+        <UFormField v-if="!editingBoardId" label="Columnas iniciales" description="Una columna por línea; entre 2 y 12 columnas."><UTextarea v-model="boardForm.columns" :rows="5" class="w-full" /></UFormField>
+        <UFormField v-else label="Columnas del tablero" description="Renombrá, reordená, agregá o quitá listas. Solo se pueden quitar listas vacías.">
+          <div class="max-h-72 space-y-2 overflow-y-auto overscroll-contain pr-1">
+            <div v-for="(column, index) in boardColumnsDraft" :key="column.id ?? `new-${index}`" class="flex min-w-0 items-center gap-1.5">
+              <UInput v-model="column.name" maxlength="80" class="min-w-0 flex-1" :aria-label="`Nombre de la lista ${index + 1}`" />
+              <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" :disabled="index === 0" :aria-label="`Mover ${column.name || 'lista'} hacia arriba`" @click="moveBoardColumn(index, -1)" />
+              <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" size="xs" :disabled="index === boardColumnsDraft.length - 1" :aria-label="`Mover ${column.name || 'lista'} hacia abajo`" @click="moveBoardColumn(index, 1)" />
+              <UButton icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" :disabled="boardColumnsDraft.length <= 2" :aria-label="`Quitar ${column.name || 'lista'}`" @click="removeBoardColumn(index)" />
+            </div>
+          </div>
+          <UButton label="Añadir lista" icon="i-lucide-plus" color="neutral" variant="outline" size="sm" class="mt-2" :disabled="boardColumnsDraft.length >= 50" @click="addBoardColumn" />
+        </UFormField>
       </div>
     </template>
-    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" @click="closeBoardModal"/><UButton label="Crear tablero" icon="i-lucide-plus" :loading="saving" :disabled="boardForm.name.trim().length < 2" @click="createBoard"/></div></template>
+    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="saving" @click="closeBoardModal"/><UButton :label="editingBoardId ? 'Guardar cambios' : 'Crear tablero'" :icon="editingBoardId ? 'i-lucide-check' : 'i-lucide-plus'" :loading="saving" :disabled="boardForm.name.trim().length < 2 || (!!editingBoardId && (boardColumnsDraft.length < 2 || boardColumnsDraft.some(column => !column.name.trim())))" @click="saveBoard"/></div></template>
   </UModal>
 
   <UModal v-model:open="showTaskModal" :title="selectedTask ? 'Detalle de la tarea' : 'Nueva tarea'" description="Organizá responsables, fechas, etiquetas y comentarios." :ui="{ content: 'sm:max-w-6xl' }">
@@ -3210,11 +3550,41 @@ onBeforeUnmount(() => {
                 <div v-if="selectedTask" class="space-y-3 rounded-lg border border-default p-3">
                   <div v-if="commentsLoading" class="flex items-center gap-2 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Cargando comentarios…</div>
                   <p v-else-if="!comments.length" class="py-6 text-center text-sm text-muted">Todavía no hay comentarios.</p>
-                  <article v-for="comment in comments" :key="comment.id" class="flex gap-2.5">
+                  <article v-for="comment in comments" :key="comment.id" class="group flex gap-2.5">
                     <UAvatar :src="comment.author?.avatar ?? undefined" :alt="comment.author?.name ?? 'Usuario'" loading="lazy" size="sm" class="shrink-0" aria-hidden="true" />
-                    <div class="min-w-0 flex-1 rounded-lg bg-elevated/50 p-2.5">
-                      <div class="mb-1 flex flex-wrap items-baseline justify-between gap-2"><span class="text-sm font-medium">{{ comment.author?.name ?? 'Usuario' }}</span><time :datetime="comment.created_at" class="text-xs text-muted">{{ formatCommentDate(comment.created_at) }}</time></div>
-                      <p class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>
+                    <div class="min-w-0 flex-1 rounded-lg border p-2.5 transition-colors duration-200" :class="commentToneClass(comment)">
+                      <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2"><span class="text-sm font-medium">{{ comment.author?.name ?? 'Usuario' }}</span><UBadge v-if="isOwnComment(comment)" color="primary" variant="subtle" size="xs">Vos</UBadge><UBadge v-else color="neutral" variant="subtle" size="xs">Otro miembro</UBadge><span v-if="comment.edited_at" class="text-xs italic text-muted">editado</span></div>
+                        <div class="flex items-center gap-1">
+                          <time :datetime="comment.created_at" class="text-xs text-muted">{{ formatCommentDate(comment.created_at) }}</time>
+                          <UPopover v-if="hasTaskPermission('tasks.comment')" :open="commentActionsPopoverId === comment.id" :content="{ side: 'top', align: 'end', sideOffset: 6, collisionPadding: 12 }" :ui="{ content: 'z-[10060] w-52 max-w-[calc(100vw-1.5rem)] p-1' }" @update:open="open => updateCommentActionsPopover(comment.id, open)">
+                            <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" class="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100" aria-label="Opciones del comentario" title="Opciones del comentario" />
+                            <template #content>
+                              <div v-if="commentEmojiPickerOpenId === comment.id" class="flex flex-col gap-1">
+                                <div class="flex items-center gap-1 px-1 pb-1"><UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Volver a opciones" @click="commentEmojiPickerOpenId = null"/><span class="text-xs font-medium text-muted">Reaccionar</span></div>
+                                <div class="grid grid-cols-4 gap-1">
+                                  <UButton v-for="emoji in commentReactionEmojis" :key="emoji" :label="emoji" color="neutral" variant="ghost" size="lg" class="h-10 w-10 justify-center p-0 text-xl" :aria-label="`Reaccionar con ${emoji}`" :disabled="!!commentReactionSavingKey" @click="commentActionsPopoverId = null; commentEmojiPickerOpenId = null; toggleCommentReaction(comment, emoji)" />
+                                </div>
+                              </div>
+                              <div v-else class="flex flex-col gap-1">
+                                <UButton v-if="isOwnComment(comment)" label="Editar comentario" icon="i-lucide-pencil" color="neutral" variant="ghost" class="justify-start" @click="startCommentEdit(comment)" />
+                                <UButton label="Reaccionar" icon="i-lucide-smile" color="neutral" variant="ghost" class="justify-start" @click="commentEmojiPickerOpenId = comment.id" />
+                                <UButton v-if="isOwnComment(comment)" label="Eliminar comentario" icon="i-lucide-trash-2" color="error" variant="ghost" class="justify-start" @click="requestCommentDeletion(comment)" />
+                              </div>
+                            </template>
+                          </UPopover>
+                        </div>
+                      </div>
+                      <template v-if="editingCommentId === comment.id">
+                        <UTextarea v-model="commentEditDraft" :rows="4" maxlength="5000" :ui="{ root: 'w-full min-w-0', base: 'block w-full min-w-0 resize-y' }" aria-label="Editar comentario" />
+                        <div class="mt-2 flex justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="ghost" size="xs" :disabled="commentEditSaving" @click="cancelCommentEdit"/><UButton label="Guardar" icon="i-lucide-check" size="xs" :loading="commentEditSaving" :disabled="!commentEditDraft.trim()" @click="saveCommentEdit(comment)"/></div>
+                      </template>
+                      <p v-else class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>
+                      <div v-if="comment.reactions?.length" class="mt-2 flex flex-wrap items-center gap-1.5">
+                        <UTooltip v-for="reaction in comment.reactions ?? []" :key="reaction.emoji" :text="commentReactionTooltipText(comment.id, reaction.emoji, reaction.count)" :content="{ side: 'top', align: 'center', sideOffset: 6 }" :ui="{ content: 'max-w-72 whitespace-pre-line break-words text-left leading-5' }">
+                          <button type="button" class="inline-flex h-7 items-center gap-1 rounded-full border px-2 text-sm transition-colors" :class="reaction.reacted_by_me ? 'border-primary/60 bg-primary/15 text-primary' : 'border-default bg-default/40 hover:bg-elevated'" :aria-label="`${reaction.emoji} ${reaction.count} reacciones${reaction.reacted_by_me ? ', tu reacción' : ''}`" :aria-pressed="reaction.reacted_by_me" :disabled="!!commentReactionSavingKey" @mouseenter="loadCommentReactionUsers(comment.id, reaction.emoji)" @focus="loadCommentReactionUsers(comment.id, reaction.emoji)" @click="toggleCommentReaction(comment, reaction.emoji)"><span>{{ reaction.emoji }}</span><span class="text-xs font-medium">{{ reaction.count }}</span></button>
+                        </UTooltip>
+                      </div>
                     </div>
                   </article>
                 </div>
@@ -3250,6 +3620,10 @@ onBeforeUnmount(() => {
 
   <UModal v-model:open="showDeleteModal" title="Eliminar tarea" description="La tarea dejará de aparecer en los tableros de esta empresa.">
     <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" @click="closeDeleteModal"/><UButton label="Eliminar tarea" color="error" icon="i-lucide-trash-2" :loading="deleting" @click="deleteTask"/></div></template>
+  </UModal>
+
+  <UModal v-model:open="showDeleteCommentModal" title="Eliminar comentario" description="Se eliminarán el comentario y sus reacciones. Esta acción no se puede deshacer.">
+    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="commentDeleting" @click="cancelCommentDeletion"/><UButton label="Eliminar comentario" color="error" icon="i-lucide-trash-2" :loading="commentDeleting" @click="deleteTaskComment"/></div></template>
   </UModal>
 
   <UModal v-model:open="showMoveTasksModal" title="Mover todas las tarjetas" :description="moveTasksFrom ? `Se moverán todas las tarjetas de “${moveTasksFrom.name}”, incluso las que el filtro actual no muestre.` : undefined" :ui="{ content: 'sm:max-w-md' }">

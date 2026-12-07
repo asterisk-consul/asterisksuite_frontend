@@ -8,6 +8,8 @@ const props = defineProps<{
   entries: any[]
   loading?: boolean
   partyType?: string
+  currencyCode?: string
+  projected?: boolean
   initialSorting?: SortingState
   canDeleteManualAdjustments?: boolean
   onViewDetails?: (entry: any) => void
@@ -25,7 +27,8 @@ const columns = computed(() => currentAccountEntryColumns({
   onSortFieldSelect,
   onViewDetails: props.onViewDetails,
   partyType: props.partyType,
-  baseCurrency: 'ARS',
+  baseCurrency: props.currencyCode,
+  projected: props.projected,
   canDeleteManualAdjustments: props.canDeleteManualAdjustments,
   onDeleteManualAdjustment: props.onDeleteManualAdjustment
 }))

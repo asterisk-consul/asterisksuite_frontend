@@ -3,7 +3,7 @@ import { NuxtLink, UButton } from '#components'
 import type { CurrentAccountEntry } from '~/modulos/erp/current-accounts/types/current-accounts.types'
 import type { TableColumn } from '@nuxt/ui'
 import { createTableBuilder } from '@/composables/table/createColumns'
-import { resolveCurrentAccountDescription, resolveEntrySide, resolveHrValeLabel } from './utils'
+import { getDisplayedEntryAmount, getDisplayedEntryBalance, resolveCurrentAccountDescription, resolveEntrySide, resolveHrValeLabel } from './utils'
 import DocumentChainPopover from '~/components/current-account/DocumentChainPopover.vue'
 
 type Row = CurrentAccountEntry
@@ -69,6 +69,7 @@ export const currentAccountEntryColumns = (actions: {
   onViewDetails?: (entry: Row) => void
   partyType?: string
   baseCurrency?: string
+  projected?: boolean
   canDeleteManualAdjustments?: boolean
   onDeleteManualAdjustment?: (entry: Row) => void
 }): TableColumn<Row>[] => {
@@ -88,9 +89,8 @@ export const currentAccountEntryColumns = (actions: {
     ...build([
       {
         id: 'details',
-        header: '',
-        enableSorting: false,
-        enableHiding: false,
+        label: '',
+        column: { enableSorting: false, enableHiding: false },
         meta: { label: 'Detalle', disableColumnVisibility: true },
         cell: ({ row }) => h(UButton, {
           icon: 'i-lucide-eye',
@@ -207,7 +207,7 @@ export const currentAccountEntryColumns = (actions: {
         label: 'Debito',
         cell: ({ row }) => {
           if (resolveEntrySide(row.original, actions?.partyType) !== 'debit') return '—'
-          const value = row.original.converted_amount ?? row.original.amount
+          const value = getDisplayedEntryAmount(row.original)
           if (value == null) return '—'
           return h('span', { class: 'font-medium' }, formatCurrency(value, baseCurrency))
         }
@@ -217,7 +217,7 @@ export const currentAccountEntryColumns = (actions: {
         label: 'Credito',
         cell: ({ row }) => {
           if (resolveEntrySide(row.original, actions?.partyType) !== 'credit') return '—'
-          const value = row.original.converted_amount ?? row.original.amount
+          const value = getDisplayedEntryAmount(row.original)
           if (value == null) return '—'
           return h('span', { class: 'font-medium' }, formatCurrency(value, baseCurrency))
         }
@@ -226,7 +226,7 @@ export const currentAccountEntryColumns = (actions: {
         key: 'balance_before',
         label: 'Saldo ant.',
         cell: ({ row }) => {
-          const value = row.original.balance_before
+          const value = getDisplayedEntryBalance(row.original, 'balance_before')
           if (value == null) return '—'
           return formatCurrency(value, baseCurrency)
         }
@@ -235,8 +235,9 @@ export const currentAccountEntryColumns = (actions: {
         key: 'balance_after',
         label: 'Saldo',
         sortable: true,
+        accessorFn: row => getDisplayedEntryBalance(row, 'balance_after'),
         cell: ({ row }) => {
-          const value = row.original.balance_after
+          const value = getDisplayedEntryBalance(row.original, 'balance_after')
           if (value == null) return '—'
           return h('span', { class: 'font-semibold' }, formatCurrency(value, baseCurrency))
         }
@@ -246,7 +247,7 @@ export const currentAccountEntryColumns = (actions: {
         label: 'Descripción',
         cell: ({ row }) => resolveCurrentAccountDescription(row.original.description) ?? '—'
       }
-    ]),
+    ]).filter(column => !actions.projected || column.id !== 'original_amount'),
     ...(actions.canDeleteManualAdjustments && actions.onDeleteManualAdjustment
       ? [{
           id: 'actions',
