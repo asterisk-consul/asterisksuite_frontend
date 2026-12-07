@@ -5,6 +5,7 @@ export interface SalesLedgerReportQuery {
   date_from: string
   date_to: string
   date_basis?: SalesLedgerDateBasis
+  apply_commissionable_products?: boolean
   search?: string
   seller?: string[]
   seller_group?: NonNullable<SalesLedgerRow['seller_group']>
@@ -25,6 +26,8 @@ export interface SalesLedgerProduct {
   quantity: number
   unit_price: number
   line_amount: number
+  commissionable_snapshot: boolean | null
+  commission_base_amount: number | null
   currency_code: string
 }
 
@@ -67,6 +70,7 @@ export interface SalesLedgerRow {
   status: number
   currency_code: string
   total_amount: number
+  commission_base_amount: number
   paid_amount: number
   credited_amount: number
   balance: number
@@ -88,6 +92,7 @@ export interface SalesLedgerReport {
     covered_rows: number
     complete: boolean
     totals: Array<{ currency_code: string; total_amount: number; paid_amount: number }>
+    commission_totals: Array<{ currency_code: string; commission_base_amount: number }>
     filter_options: Record<string, string[]>
   }
   items: SalesLedgerRow[]

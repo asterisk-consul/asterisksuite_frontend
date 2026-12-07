@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.190.0-alpha",
+  "date": "2026-12-07",
+  "stage": "alpha",
+  "notes": "El reporte Comisiones de venta muestra la base sin IVA e incluye todos los productos por defecto. Al activar Solo productos comisionables, aplica la marca guardada en los renglones de venta.",
+  "changes": [
+   { "type": "fix", "scope": "sales-ledger", "title": "Mostrar y exportar la base de comisión sin IVA" },
+   { "type": "feat", "scope": "products", "title": "Configurar y filtrar la marca Comisionable en el catálogo de productos" },
+   { "type": "feat", "scope": "sales-ledger", "title": "Filtrar la base por productos comisionables con el selector apagado por defecto" },
+   { "type": "compat", "scope": "sales-ledger", "title": "Conservar la base histórica para comprobantes sin la marca guardada por renglón" },
+   { "type": "docs", "scope": "sales-ledger", "title": "Documentar el cálculo sin IVA y el filtro por producto" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Calcular la base de comisión sin IVA y filtrar por producto"
+ },
+ {
   "version": "0.189.0-alpha",
   "date": "2026-12-07",
   "stage": "alpha",

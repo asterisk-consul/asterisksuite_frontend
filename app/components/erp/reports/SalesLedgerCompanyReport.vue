@@ -17,6 +17,7 @@ const filters = reactive({
   date_from: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`,
   date_to: localDate(today),
   date_basis: 'DOCUMENT' as SalesLedgerDateBasis,
+  apply_commissionable_products: false,
 })
 const dateBasisOptions: Array<{ label: string; value: SalesLedgerDateBasis }> = [
   { label: 'Fecha del documento', value: 'DOCUMENT' },
@@ -127,7 +128,15 @@ function getTableFilterQuery() {
 }
 
 function currentQuerySignature() {
-  return JSON.stringify({ search: search.value.trim(), ...getTableFilterQuery() })
+  return JSON.stringify({
+    company_ids: selectedCompanyIds.value,
+    date_from: filters.date_from,
+    date_to: filters.date_to,
+    date_basis: filters.date_basis,
+    apply_commissionable_products: filters.apply_commissionable_products,
+    search: search.value.trim(),
+    ...getTableFilterQuery(),
+  })
 }
 
 function getReportQuery(): SalesLedgerReportQuery {
@@ -214,7 +223,7 @@ const columns = computed<ExtendedColumn<SalesLedgerRow>[]>(() => [
       ? h(UButton, { label: `${row.original.payments.length} cobros`, icon: 'i-lucide-hand-coins', color: 'neutral', variant: 'soft', size: 'xs', class: 'cursor-pointer', onClick: () => toggleDetails(row.original, 'payments') })
       : h('span', { class: 'text-muted' }, 'Sin cobros'),
   },
-  { accessorKey: 'total_amount', header: 'Venta', meta: { label: 'Venta', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right tabular-nums' }, formatMoney(row.original.total_amount, row.original.currency_code)) },
+  { accessorKey: 'commission_base_amount', header: 'Base sin IVA', meta: { label: 'Base sin IVA', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right font-semibold tabular-nums text-highlighted' }, formatMoney(row.original.commission_base_amount, row.original.currency_code)) },
   { accessorKey: 'paid_amount', header: paidLabel.value, meta: { label: paidLabel.value, filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right tabular-nums' }, formatMoney(row.original.paid_amount, row.original.currency_code)) },
   { accessorKey: 'balance', header: 'Saldo actual', meta: { label: 'Saldo actual', filter: false }, cell: ({ row }: any) => h('span', { class: 'block text-right font-semibold tabular-nums text-primary' }, formatMoney(row.original.balance, row.original.currency_code)) },
 ])
@@ -295,6 +304,7 @@ watch([
   () => filters.date_from,
   () => filters.date_to,
   () => filters.date_basis,
+  () => filters.apply_commissionable_products,
 ], () => {
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = undefined
@@ -329,7 +339,7 @@ onBeforeUnmount(() => {
     <div :class="viewExpanded ? 'flex min-h-[calc(100dvh-6rem)] flex-col gap-3' : 'flex flex-col gap-5'">
       <AppPageHeader
         title="Comisiones de venta"
-        description="Consultá las OV, facturas, productos, cobros aplicados y saldos que sirven como base para liquidar comisiones entre empresas."
+        description="Consultá la base para comisiones sin IVA junto con los cobros y saldos de cada venta."
         :hide-sidebar-toggle="viewExpanded"
       >
         <template #links>
@@ -393,16 +403,29 @@ onBeforeUnmount(() => {
             @click="generateReport"
           />
         </div>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-default pt-3">
+          <div class="min-w-0">
+            <USwitch v-model="filters.apply_commissionable_products" label="Solo productos comisionables" :disabled="loading" />
+            <p class="mt-1 text-xs text-muted">
+              {{ filters.apply_commissionable_products
+                ? 'Excluye los productos marcados como no comisionables. Los documentos anteriores sin esta marca conservan su base histórica.'
+                : 'Apagado: incluye todos los productos y calcula la base sin IVA.' }}
+            </p>
+          </div>
+          <UBadge color="success" variant="subtle" size="xs">
+            {{ filters.apply_commissionable_products ? 'Criterio por producto' : 'Todos · sin IVA' }}
+          </UBadge>
+        </div>
       </UPageCard>
 
       <UAlert v-if="errorMessage" color="error" variant="soft" title="No se pudo generar el reporte" :description="errorMessage" />
 
       <div v-if="report && metadata" class="grid gap-3 sm:grid-cols-2" :class="loading && page === 1 ? 'opacity-60' : ''">
         <UPageCard variant="subtle">
-          <p class="text-sm text-muted">{{ byCollection ? 'Ventas con cobros' : 'Ventas totales' }}</p>
-          <div v-if="metadata.totals.length" class="mt-2 flex flex-col gap-1">
-            <p v-for="total in metadata.totals" :key="`sales-${total.currency_code}`" class="text-xl font-semibold tabular-nums text-highlighted">
-              {{ formatMoney(total.total_amount, total.currency_code) }}
+          <p class="text-sm text-muted">Base de comisión · sin IVA</p>
+          <div v-if="metadata.commission_totals.length" class="mt-2 flex flex-col gap-1">
+            <p v-for="total in metadata.commission_totals" :key="`sales-${total.currency_code}`" class="text-xl font-semibold tabular-nums text-highlighted">
+              {{ formatMoney(total.commission_base_amount, total.currency_code) }}
             </p>
           </div>
           <p v-else class="mt-2 text-xl font-semibold tabular-nums">{{ formatMoney(0, 'ARS') }}</p>
@@ -431,7 +454,10 @@ onBeforeUnmount(() => {
                   <div class="max-w-sm p-3 text-sm leading-relaxed">
                     <p class="font-semibold text-highlighted">Cómo se agrupa</p>
                     <p class="mt-1 text-muted">Las facturas vinculadas se muestran en la fila de su OV. Cada factura sin OV tiene su propia fila.</p>
-                    <p class="mt-2 text-muted">{{ byCollection ? 'El cobrado incluye las aplicaciones del período. Ventas con cobros muestra el importe completo de esas ventas. El saldo es el actual.' : 'El período usa la fecha de la OV o de la factura independiente. El cobrado y el saldo son acumulados.' }}</p>
+                    <p class="mt-2 text-muted">{{ byCollection ? 'El cobrado incluye las aplicaciones del período. La base de comisión de las ventas seleccionadas excluye el IVA guardado. El saldo actual conserva el total bruto.' : 'El período usa la fecha de la OV o de la factura independiente. La base de comisión excluye el IVA guardado; el cobrado y el saldo conservan los importes brutos.' }}</p>
+                    <p class="mt-2 text-muted">{{ filters.apply_commissionable_products
+                      ? 'El filtro usa el snapshot de cada renglón para excluir productos no comisionables. Los documentos antiguos sin snapshot mantienen su base histórica y no permiten separar productos con exactitud.'
+                      : 'Con el switch apagado entran todos los productos y se calcula la base sin IVA. En documentos históricos se resta el IVA guardado; si no hay detalle, no se estima.' }}</p>
                   </div>
                 </template>
               </UPopover>
@@ -491,7 +517,16 @@ onBeforeUnmount(() => {
                     </div>
                     <span class="text-muted">Cant. {{ new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 }).format(product.quantity) }}</span>
                     <span class="text-muted">Unit. {{ formatMoney(product.unit_price, product.currency_code) }}</span>
-                    <span class="font-medium tabular-nums">Renglón {{ formatMoney(product.line_amount, product.currency_code) }}</span>
+                    <div class="font-medium tabular-nums">
+                      <p>Renglón {{ formatMoney(product.line_amount, product.currency_code) }}</p>
+                      <p class="text-xs font-normal text-muted">
+                        {{ product.commissionable_snapshot === null
+                          ? 'Criterio histórico'
+                          : product.commissionable_snapshot
+                            ? `Comisiona ${product.commission_base_amount === null ? '' : formatMoney(product.commission_base_amount, product.currency_code)}`
+                            : filters.apply_commissionable_products ? 'Excluido de comisión' : 'No comisionable · incluido en esta vista' }}
+                      </p>
+                    </div>
                   </div>
                 </div>
 

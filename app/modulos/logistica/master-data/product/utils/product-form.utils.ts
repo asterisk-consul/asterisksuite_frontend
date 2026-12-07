@@ -25,6 +25,7 @@ export function createDefaultProductGeneral() {
 export function createDefaultProductCosting() {
   return {
     price_enabled: true,
+    is_commissionable: true,
     auto_calculate_cost: false,
     sale_margin_percentage: 0,
     cost_source: 'MANUAL' as ProductCostSource,
@@ -78,6 +79,7 @@ export function toUpdateProductPayload(form: ProductFormState): UpdateProductDto
     calculation_type: form.calculation_type,
 
     price_enabled: form.price_enabled,
+    is_commissionable: form.is_commissionable,
     auto_calculate_cost: form.auto_calculate_cost,
     sale_margin_percentage: Number(form.sale_margin_percentage || 0),
     cost_source: form.cost_source,
@@ -111,6 +113,7 @@ export function toCreateProductPayload(form: ProductFormState): CreateProductDto
     calculation_type: form.calculation_type,
 
     price_enabled: form.price_enabled,
+    is_commissionable: form.is_commissionable,
     auto_calculate_cost: form.auto_calculate_cost,
     sale_margin_percentage: Number(form.sale_margin_percentage || 0),
     cost_source: form.cost_source,
