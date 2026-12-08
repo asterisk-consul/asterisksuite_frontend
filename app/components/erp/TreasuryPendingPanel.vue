@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdvanceReminderSettings from '~/modulos/erp/payments/components/AdvanceReminderSettings.vue'
 import type { TreasuryPending, TreasuryPendingKind, TreasuryPendingItem } from '~/modulos/erp/treasury-reports/types/treasury-reports.types'
 import { formatCheckDate, getArgentinaDateKey, getCheckDateKey } from '~/modulos/erp/checks/utils/check-dates'
 
@@ -35,7 +36,7 @@ function actionLabel(group: TreasuryPendingKind) {
         <h2 class="text-base font-semibold">Pendientes de tesorería</h2>
         <p class="text-sm text-muted">Trabajo por completar o saldos por aplicar, empezando por los registros más antiguos.</p>
       </div>
-      <UButton label="Actualizar" icon="i-lucide-refresh-cw" size="xs" color="neutral" variant="ghost" :loading="loading" @click="emit('refresh')" />
+      <div class="flex flex-wrap gap-2"><AdvanceReminderSettings /><UButton label="Actualizar" icon="i-lucide-refresh-cw" size="xs" color="neutral" variant="ghost" :loading="loading" @click="emit('refresh')" /></div>
     </div>
     <div v-if="loading && !data" class="grid gap-4 lg:grid-cols-2"><USkeleton v-for="n in 2" :key="n" class="h-40 rounded-lg" /></div>
     <UAlert v-else-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" title="No se pudieron cargar los pendientes" description="Usá Actualizar para volver a consultar." />

@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import AdvanceDocumentPicker from '~/modulos/erp/payments/components/AdvanceDocumentPicker.vue'
+import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
+import { useAdvanceAssistanceService, type AdvanceSelection } from '~/modulos/erp/payments/service/advance-assistance.service'
+const assistance = useAdvanceAssistanceService()
+const advanceSelections = ref<AdvanceSelection[]>([])
+const advancesLoading = ref(false)
 definePageMeta({ middleware: ['auth'] })
 
 import { useDocumentsSalesStore } from '~/modulos/erp/sales/stores/sales.store'
@@ -268,6 +274,7 @@ const {
   printElement,
   store: {
     confirm: (id) => {
+      if (category.value === 'INVOICE' && advanceSelections.value.length) return assistance.documentAction(id, advanceSelections.value, true)
       const options: {
         assigned_to?: string | null
         confirm_empty_delivery_data?: boolean
@@ -424,6 +431,7 @@ watch(confirmModalOpen, async (open) => {
   </UPage>
 
   <!-- Modals -->
+  <AdvanceAvailabilityNotice v-if="category === 'INVOICE' && doc?.party_id && doc.status === 2" :party-id="doc.party_id" type="COLLECTION" @resolved="store.fetchOne(route.params.id as string)" />
   <UModal v-model:open="confirmModalOpen" title="Confirmar documento" :ui="{ content: 'sm:max-w-4xl' }">
     <template #body>
       <div class="space-y-4">
@@ -455,6 +463,7 @@ watch(confirmModalOpen, async (open) => {
           <p class="text-sm text-muted mt-2">Una vez confirmado, no podrá ser editado.</p>
         </div>
         <OrderStockAvailability v-if="isSalesOrder" :availability="stockAvailability" :loading="stockAvailabilityLoading" />
+        <AdvanceDocumentPicker v-if="confirmModalOpen && category === 'INVOICE' && doc?.party_id" v-model="advanceSelections" :document-id="doc.id" :party-id="doc.party_id" type="COLLECTION" @loading="advancesLoading = $event" />
         <UAlert
           v-if="isSalesOrder && stockAvailability?.policy?.blocks_confirmation"
           color="error"
@@ -482,10 +491,10 @@ watch(confirmModalOpen, async (open) => {
           @click="() => { void router.push(`/erp/sales/${doc?.id}/edit`) }"
         />
         <UButton
-          :label="isSalesOrder && (showAssigneePrompt || orderHasAssignee) && effectiveConfirmationAssigneeId && effectiveConfirmationAssigneeId !== doc?.assigned_to ? 'Asignar y confirmar' : (isSalesOrder && stockAvailability?.summary?.with_shortage ? 'Confirmar OV con faltante' : (isSalesOrder && !orderHasAssignee ? 'Confirmar sin asignar' : 'Confirmar'))"
+          :label="advanceSelections.length ? 'Confirmar y aplicar' : isSalesOrder && (showAssigneePrompt || orderHasAssignee) && effectiveConfirmationAssigneeId && effectiveConfirmationAssigneeId !== doc?.assigned_to ? 'Asignar y confirmar' : (isSalesOrder && stockAvailability?.summary?.with_shortage ? 'Confirmar OV con faltante' : (isSalesOrder && !orderHasAssignee ? 'Confirmar sin asignar' : 'Confirmar'))"
           color="success"
-          :loading="processing || stockAvailabilityLoading"
-          :disabled="stockAvailabilityLoading || assignmentContextLoading || stockAvailability?.policy?.blocks_confirmation || (isSalesOrder && requiredOrderDeliveryAddressMissing) || (isSalesOrder && assignmentSettings.require_order_assignee_on_confirmation && !orderHasAssignee && !effectiveConfirmationAssigneeId)"
+          :loading="processing || stockAvailabilityLoading || advancesLoading"
+          :disabled="advancesLoading || stockAvailabilityLoading || assignmentContextLoading || stockAvailability?.policy?.blocks_confirmation || (isSalesOrder && requiredOrderDeliveryAddressMissing) || (isSalesOrder && assignmentSettings.require_order_assignee_on_confirmation && !orderHasAssignee && !effectiveConfirmationAssigneeId)"
           @click="confirmWithAvailability"
         />
       </div>

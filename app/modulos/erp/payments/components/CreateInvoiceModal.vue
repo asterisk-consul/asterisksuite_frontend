@@ -2,6 +2,10 @@
 import FacturaForm from '~/modulos/erp/facturas/components/FacturaForm.vue'
 import { DocumentsSalesService } from '~/modulos/erp/sales/services/sales.service'
 import { DocumentsPurchasesService } from '~/modulos/erp/purchases/purchases-documents.services'
+import AdvanceDocumentPicker from './AdvanceDocumentPicker.vue'
+import { useAdvanceAssistanceService, type AdvanceSelection } from '../service/advance-assistance.service'
+import { useAuthStore } from '~/modulos/auth/auth.store'
+import { useRoles } from '~/modulos/access-control/composables/useRoles'
 
 const props = defineProps<{
   moduleCode: 'SALES' | 'PURCHASES'
@@ -20,6 +24,13 @@ const confirmAutomatically = ref(true)
 const alertDismissed = ref(false)
 const createdDocument = ref<any | null>(null)
 const confirmationFailed = ref(false)
+const assistance = useAdvanceAssistanceService()
+const auth = useAuthStore()
+const { hasPermission } = useRoles()
+const reviewAdvances = ref(false)
+const advancePartyId = ref('')
+const advanceSelections = ref<AdvanceSelection[]>([])
+const advancesLoading = ref(false)
 
 const title = computed(() =>
   props.moduleCode === 'SALES' ? 'Nueva Factura de Venta' : 'Nueva Factura de Compra'
@@ -41,7 +52,7 @@ const alertDescription = computed(() =>
     : 'Podés confirmarla después desde la vista del documento.'
 )
 
-async function handleSubmit(payload: any) {
+async function handleSubmit(payload: any, reviewed = false) {
   if (saving.value) return
   try {
     saving.value = true
@@ -49,7 +60,18 @@ async function handleSubmit(payload: any) {
     createdDocument.value = created
     if (confirmAutomatically.value) {
       try {
-        await service.value.confirm(created.id)
+        const canApply = auth.selectedCompany?.role === 'OWNER' || hasPermission('payments.read') && hasPermission('payments.update')
+        const partyId = created.party_id || payload.party_id
+        if (!reviewed && canApply && partyId) {
+          const context = await assistance.context(partyId, props.moduleCode === 'SALES' ? 'COLLECTION' : 'PAYMENT', created.id)
+          if (context.advances.some(a => a.usable && a.max_payment_amount > 0)) {
+            advancePartyId.value = partyId
+            reviewAdvances.value = true
+            return
+          }
+        }
+        if (reviewed && advanceSelections.value.length) await assistance.documentAction(created.id, advanceSelections.value, true)
+        else await service.value.confirm(created.id)
         toast.add({ title: 'Factura creada y confirmada', color: 'success' })
       } catch (confirmError: any) {
         confirmationFailed.value = true
@@ -66,6 +88,8 @@ async function handleSubmit(payload: any) {
       toast.add({ title: 'Factura creada como borrador', color: 'success' })
     }
     createdDocument.value = null
+    reviewAdvances.value = false
+    advanceSelections.value = []
     confirmationFailed.value = false
     open.value = false
     emit('success')
@@ -85,6 +109,11 @@ async function handleSubmit(payload: any) {
 <template>
   <UModal v-model:open="open" :title="title" :ui="{ content: 'max-w-4xl' }">
     <template #body>
+      <div v-if="reviewAdvances && createdDocument" class="flex flex-col gap-3">
+        <p class="text-sm">La factura está guardada como borrador. Hay anticipos disponibles: revisá la distribución antes de confirmar.</p>
+        <AdvanceDocumentPicker v-model="advanceSelections" :document-id="createdDocument.id" :party-id="advancePartyId" :type="moduleCode === 'SALES' ? 'COLLECTION' : 'PAYMENT'" @loading="advancesLoading = $event" />
+      </div>
+      <template v-else>
       <UAlert
         v-if="!alertDismissed"
         color="warning"
@@ -131,23 +160,24 @@ async function handleSubmit(payload: any) {
         category="INVOICE"
         @submit="handleSubmit"
       />
+      </template>
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
         <UButton label="Cancelar" variant="ghost" :disabled="saving" @click="() => { open = false }" />
         <UButton
-          v-if="!confirmAutomatically"
+          v-if="!reviewAdvances && !confirmAutomatically"
           label="Crear borrador"
           variant="outline"
           :loading="saving"
           @click="formRef?.submit()"
         />
         <UButton
-          :label="createdDocument ? 'Reintentar confirmación' : 'Crear y confirmar'"
+          :label="reviewAdvances ? (advanceSelections.length ? 'Confirmar y aplicar' : 'Confirmar sin aplicar') : createdDocument ? 'Reintentar confirmación' : 'Crear y confirmar'"
           color="success"
           :loading="saving"
-          :disabled="saving"
-          @click="formRef?.submit()"
+          :disabled="saving || advancesLoading"
+          @click="() => { if (reviewAdvances) void handleSubmit({}, true); else formRef?.submit() }"
         />
       </div>
     </template>

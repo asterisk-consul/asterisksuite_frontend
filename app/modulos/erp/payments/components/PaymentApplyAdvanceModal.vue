@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { usePayments } from '~/modulos/erp/payments/composables/usePayments'
 import type { PendingDocument } from '~/modulos/erp/payments/service/payments.service'
+import { useAdvanceAssistanceService } from '../service/advance-assistance.service'
 
 const props = defineProps<{
   open: boolean
@@ -11,6 +12,7 @@ const props = defineProps<{
   exchangeRate?: number | string | null
   partyId?: string
   partyName?: string | null
+  confirming?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -26,12 +28,18 @@ const {
   pendingSalesDocuments
 } = usePayments()
 const toast = useToast()
+const assistance = useAdvanceAssistanceService()
 
 const selectedDocIds = ref<string[]>([])
 const allocations = ref<Record<string, number>>({})
 const submitting = ref(false)
 const loadingDocuments = ref(false)
 const documentsLoadError = ref<string | null>(null)
+const reserveForFuture = ref(false)
+const reservationNote = ref('')
+const reservationReviewDate = ref('')
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+const reservationValid = computed(() => !reserveForFuture.value || Boolean(reservationNote.value.trim() && reservationReviewDate.value > today()))
 
 const isCollection = computed(() => props.paymentType === 'COLLECTION')
 
@@ -101,7 +109,10 @@ const pendingAmountInPaymentCurrency = (document: PendingDocument) => {
   if (from === to) return Number(value.toFixed(2))
   if (!rate || !supportedCurrencyPair(document)) return 0
   if (from === 'USD' && to === 'ARS') return Number((value * rate).toFixed(2))
-  if (from === 'ARS' && to === 'USD') return Number((value / rate).toFixed(2))
+  if (from === 'ARS' && to === 'USD') {
+    const rounded = Number((value / rate).toFixed(2))
+    return Number((rounded * rate > value + 0.001 ? Math.max(0, rounded - 0.01) : rounded).toFixed(2))
+  }
   return 0
 }
 const maxApplicableAmount = (document: PendingDocument) => pendingAmountInPaymentCurrency(document)
@@ -183,6 +194,9 @@ const applyMaximum = (documentId: string) => {
 }
 
 const loadPendingDocuments = async () => {
+  reserveForFuture.value = false
+  reservationNote.value = ''
+  reservationReviewDate.value = ''
   loadingDocuments.value = true
   documentsLoadError.value = null
   selectedDocIds.value = []
@@ -206,24 +220,28 @@ watch([() => props.open, () => props.paymentType, () => props.partyId], ([open])
   if (open) void loadPendingDocuments()
 }, { immediate: true })
 
-const handleSubmit = async () => {
+const handleSubmit = async (skip = false) => {
   if (submitting.value) return
-  if (!canSubmit.value) return
+  if (!skip && !canSubmit.value) return
+  if (skip && !reservationValid.value || !skip && reserveForFuture.value) return
 
   submitting.value = true
   try {
-    await applyAdvance(props.paymentId, {
-      applications: allocationRows.value
+    const applications = allocationRows.value
         .filter(row => row.amount > 0)
-        .map(row => ({ document_id: row.document.id, amount: row.amount })),
+        .map(row => ({ document_id: row.document.id, amount: row.amount }))
+    if (props.confirming) await assistance.confirmPayment(props.paymentId, {
+      applications: skip ? [] : applications,
+      followup: skip && reserveForFuture.value ? { intent: 'RESERVED', note: reservationNote.value.trim(), review_date: reservationReviewDate.value } : undefined,
     })
+    else await applyAdvance(props.paymentId, { applications })
     emit('success')
     emit('update:open', false)
     selectedDocIds.value = []
     allocations.value = {}
   } catch (e: any) {
     toast.add({
-      title: 'Error al aplicar anticipo',
+      title: props.confirming ? 'No se pudo confirmar el anticipo' : 'Error al aplicar anticipo',
       description: e?.data?.message || e?.message,
       color: 'error',
       icon: 'i-lucide-alert-circle'
@@ -251,13 +269,22 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-AR', {
 <template>
   <UModal
     :open="open"
-    :title="isCollection ? 'Aplicar cobro anticipado' : 'Aplicar pago anticipado'"
+    :title="confirming ? 'Confirmar y asociar anticipo' : isCollection ? 'Aplicar cobro anticipado' : 'Aplicar pago anticipado'"
     description="Distribuí el saldo disponible entre uno o varios documentos pendientes del mismo tercero."
     :ui="{ content: 'sm:max-w-2xl' }"
     @update:open="emit('update:open', $event)"
   >
     <template #body>
       <div class="flex flex-col gap-5">
+        <p v-if="confirming" class="text-sm text-muted">Podés asociar comprobantes ahora o confirmar sin aplicar. La confirmación y las asociaciones se guardan juntas.</p>
+        <div v-if="confirming" class="flex flex-col gap-3">
+          <USwitch v-model="reserveForFuture" label="Reservar para futuras facturas" :disabled="submitting" />
+          <div v-if="reserveForFuture" class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Motivo de la reserva" required><UInput v-model="reservationNote" :maxlength="500" :disabled="submitting" class="w-full" /></UFormField>
+            <UFormField label="Fecha de revisión" required><UInput v-model="reservationReviewDate" type="date" :disabled="submitting" class="w-full" /></UFormField>
+            <p class="text-xs text-muted sm:col-span-2">No se aplicará a los documentos seleccionados. Volverá a estar disponible al llegar la fecha de revisión.</p>
+          </div>
+        </div>
         <div class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
           <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <UIcon :name="isCollection ? 'i-lucide-hand-coins' : 'i-lucide-wallet-cards'" class="size-5" />
@@ -428,12 +455,13 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-AR', {
     <template #footer>
       <div class="flex justify-end gap-2">
         <UButton label="Cancelar" variant="ghost" :disabled="submitting" @click="emit('update:open', false)" />
+        <UButton v-if="confirming" :label="reserveForFuture ? 'Confirmar y reservar' : 'Confirmar sin aplicar'" color="neutral" variant="outline" :disabled="submitting || !reservationValid" @click="handleSubmit(true)" />
         <UButton
-          label="Aplicar"
+          :label="confirming ? 'Confirmar y aplicar' : 'Aplicar'"
           color="info"
           :loading="submitting"
-          :disabled="!canSubmit"
-          @click="handleSubmit"
+          :disabled="!canSubmit || reserveForFuture"
+          @click="handleSubmit(false)"
         />
       </div>
     </template>

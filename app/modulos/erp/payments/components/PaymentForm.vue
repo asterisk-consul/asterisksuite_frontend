@@ -23,6 +23,7 @@ import type { WithholdingProposal, PaymentWithholdingPayload } from '~/modulos/e
 import { useBankAccountsService } from '~/modulos/erp/bank-accounts/service/bank-accounts.service'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useIntercompanyTreasuryService, type IntercompanyFundOption } from '~/modulos/erp/treasury/intercompany-treasury.service'
+import AdvanceAvailabilityNotice from './AdvanceAvailabilityNotice.vue'
 
 export interface PaymentFormData {
   type: 'PAYMENT' | 'COLLECTION' | 'EXPENSE'
@@ -2678,6 +2679,8 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           />
         </UFormField>
       </div>
+
+      <AdvanceAvailabilityNotice v-if="form.payment_mode === 'ADVANCE' && form.party_id" :party-id="form.party_id" :type="form.type === 'COLLECTION' ? 'COLLECTION' : 'PAYMENT'" payment-draft preview-only />
 
       <UAlert
         v-if="requiresUsdConversion"

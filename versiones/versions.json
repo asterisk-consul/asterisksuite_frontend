@@ -1,5 +1,26 @@
 [
  {
+  "version": "0.191.0-alpha",
+  "date": "2026-12-08",
+  "stage": "alpha",
+  "notes": "Pagos a cuenta, facturas y cuentas corrientes invitan a resolver las asociaciones pendientes. Permite distribuir anticipos entre documentos, reservarlos para futuras facturas, marcarlos en revisión y configurar recordatorios en la campanita. Aplicar un anticipo reduce los saldos pendientes sin volver a mover dinero. En empresas existentes requiere instalar la migración tenant antes de desplegar el cambio.",
+  "changes": [
+   { "type": "feat", "scope": "payments", "title": "Invitar a asociar varios documentos al confirmar pagos y cobros a cuenta" },
+   { "type": "feat", "scope": "invoices", "title": "Mostrar anticipos disponibles al facturar y permitir confirmar y aplicar una distribución editable" },
+   { "type": "feat", "scope": "current-accounts", "title": "Resolver asociaciones desde la cuenta corriente y distinguir anticipos disponibles, parciales o esperando comprobantes" },
+   { "type": "feat", "scope": "payments", "title": "Reservar anticipos con motivo y fecha de revisión o excluirlos de sugerencias mediante En revisión" },
+   { "type": "feat", "scope": "notifications", "title": "Configurar recordatorios de anticipos con documentos compatibles y mantener un aviso actualizable hasta resolverlos" },
+   { "type": "fix", "scope": "payments", "title": "Incluir anticipos pagados, restaurar vínculos eliminados y limitar las aplicaciones por saldo y cotización" },
+   { "type": "fix", "scope": "payments", "title": "Confirmar y aplicar en una misma transacción, conservando la fecha y evitando duplicar movimientos de dinero" },
+   { "type": "fix", "scope": "access-control", "title": "Validar acceso a los documentos y cancelar consultas de anticipos al cambiar de empresa" },
+   { "type": "compat", "scope": "payments", "title": "Agregar la migración tenant y un instalador por empresa para seguimiento y recordatorios de anticipos" },
+   { "type": "style", "scope": "products", "title": "Mostrar Comisionable o No comisionable como badge en la ficha del producto" },
+   { "type": "docs", "scope": "treasury", "title": "Documentar asociaciones asistidas, reservas, recordatorios, permisos e instalación en empresas existentes" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Facilitar la aplicación de anticipos con reservas y recordatorios"
+ },
+ {
   "version": "0.190.0-alpha",
   "date": "2026-12-07",
   "stage": "alpha",

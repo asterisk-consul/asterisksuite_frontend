@@ -100,6 +100,7 @@ function notificationIcon(type: string) {
     return 'i-lucide-list-todo'
   }
   if (type === 'CHECK_DUE') return 'i-lucide-calendar-days'
+  if (type === 'ADVANCE_REMINDER') return 'i-lucide-link'
   if (type === 'CHECK_OVERDUE') return 'i-lucide-calendar-clock'
   if (type === 'CHECK_ACCREDITED') return 'i-lucide-circle-check'
   if (type === 'CHECK_ACCREDITATION_FAILED') return 'i-lucide-circle-alert'
@@ -115,6 +116,7 @@ function notificationIconTone(type: string) {
     return 'success'
   }
   if (type === 'CHECK_DUE') return 'info'
+  if (type === 'ADVANCE_REMINDER') return 'warning'
   if (type === 'CHECK_OVERDUE') return 'warning'
   if (type === 'CHECK_ACCREDITED') return 'success'
   if (type === 'CHECK_ACCREDITATION_FAILED') return 'warning'
@@ -496,7 +498,7 @@ onBeforeUnmount(() => {
             />
             <UButton
               v-if="notification.target_path"
-              label="Abrir"
+              :label="notification.type === 'ADVANCE_REMINDER' ? 'Resolver' : 'Abrir'"
               icon="i-lucide-arrow-up-right"
               color="primary"
               variant="solid"

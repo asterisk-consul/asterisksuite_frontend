@@ -118,6 +118,10 @@ const openDetail = (row: Payment) => {
 }
 
 const openAction = (type: typeof actionType.value, payment: Payment) => {
+  if (type === 'confirm' && payment.payment_mode === 'ADVANCE') {
+    void router.push(`/erp/treasury/payments/${payment.id}?confirm=1`)
+    return
+  }
   actionType.value = type
   actionPayment.value = payment
   checkAction.value = 'RETURN_TO_PORTFOLIO'

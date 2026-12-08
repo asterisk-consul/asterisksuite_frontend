@@ -25,6 +25,7 @@ const stockRows = ref<ProductStockItem[]>([])
 const stockSummaryLoading = ref(true)
 const stockSummaryFailed = ref(false)
 const mainPhotoUrl = computed(() => photoUrls.value[photoUrlIndex.value] ?? null)
+const isCommissionable = computed(() => props.product.is_commissionable !== false)
 
 const cardUi = {
   header: 'border-b border-default bg-muted/20 px-3 py-2.5',
@@ -464,6 +465,7 @@ watch(() => props.product.id, (productId) => {
             <UBadge :color="product.active === false ? 'neutral' : 'success'" variant="subtle">{{ product.active === false ? 'Inactivo' : 'Activo' }}</UBadge>
             <UBadge :color="product.manages_stock ? 'success' : 'neutral'" variant="subtle">{{ product.manages_stock ? 'Administra stock' : 'Sin control de stock' }}</UBadge>
             <UBadge :color="product.price_enabled ? 'success' : 'neutral'" variant="subtle">{{ product.price_enabled ? 'Precio habilitado' : 'Precio deshabilitado' }}</UBadge>
+            <UBadge :color="isCommissionable ? 'success' : 'neutral'" variant="subtle">{{ isCommissionable ? 'Comisionable' : 'No comisionable' }}</UBadge>
             <UBadge color="neutral" variant="subtle">{{ usageLabels[product.usage_type] ?? 'Compra y venta' }}</UBadge>
             <UBadge color="neutral" variant="subtle">Costo {{ PRODUCT_COST_SOURCE_LABELS[product.cost_source] ?? 'sin definir' }}</UBadge>
             <UBadge v-if="product.is_composed" color="primary" variant="subtle">Producto compuesto</UBadge>
@@ -707,7 +709,7 @@ watch(() => props.product.id, (productId) => {
             </div>
             <div>
               <dt class="text-xs font-medium text-muted">Comisionable</dt>
-              <dd class="mt-0.5 text-sm font-semibold">{{ product.is_commissionable !== false ? 'Sí' : 'No' }}</dd>
+              <dd class="mt-0.5 text-sm font-semibold">{{ isCommissionable ? 'Sí' : 'No' }}</dd>
             </div>
             <div v-if="Number(product.sale_margin_percentage ?? 0) > 0">
               <dt class="text-xs font-medium text-muted">Margen de venta</dt>

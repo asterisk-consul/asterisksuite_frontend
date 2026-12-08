@@ -19,6 +19,9 @@ import { useDocumentDetailShortcuts } from '~/modulos/erp/documents/composables/
 import { getCancelledDocumentStatus } from '~/modulos/erp/documents/types/document-statuses'
 import { usePrint } from '~/composables/usePrint'
 import { usePaymentsService } from '~/modulos/erp/payments/service/payments.service'
+import AdvanceDocumentPicker from '~/modulos/erp/payments/components/AdvanceDocumentPicker.vue'
+import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
+import { useAdvanceAssistanceService, type AdvanceSelection } from '~/modulos/erp/payments/service/advance-assistance.service'
 
 const documentsPurchasesStore = useDocumentsPurchasesStore()
 const companiesStore = useCompaniesStore()
@@ -29,6 +32,10 @@ const router = useRouter()
 const { printElement } = usePrint()
 const paymentsService = usePaymentsService()
 const toast = useToast()
+const assistance = useAdvanceAssistanceService()
+const advanceSelections = ref<AdvanceSelection[]>([])
+const advancesLoading = ref(false)
+const hasAdvances = ref(false)
 
 const loading = ref(true)
 const factura = computed(() => documentsPurchasesStore.current)
@@ -126,7 +133,9 @@ const {
   printElement,
   customTransitions: customTransitions.value,
   store: {
-    confirm: (id) => documentsPurchasesStore.confirm(id),
+    confirm: (id) => advanceSelections.value.length
+      ? assistance.documentAction(id, advanceSelections.value, true)
+      : documentsPurchasesStore.confirm(id),
     cancel: (id) => documentsPurchasesStore.cancel(id),
     changeStatus: (id, status) => documentsPurchasesStore.update(id, { status }),
     fetchOne: (id) => documentsPurchasesStore.fetchOne(id),
@@ -245,13 +254,15 @@ const { shortcutKeys } = useDocumentDetailShortcuts(primaryActions, [
     </template>
   </UModal>
 
-  <UModal v-model:open="confirmModalOpen" :title="`Confirmar ${confirmationDocumentLabel}`">
+  <AdvanceAvailabilityNotice v-if="category === 'INVOICE' && factura?.party_id && factura.status === 2" :party-id="factura.party_id" type="PAYMENT" @resolved="documentsPurchasesStore.fetchOne(route.params.id as string)" />
+  <UModal v-model:open="confirmModalOpen" :title="`Confirmar ${confirmationDocumentLabel}`" :ui="{ content: 'sm:max-w-2xl' }">
     <template #body>
       <p>¿Estás seguro de que deseas confirmar {{ confirmationDocumentLabel }} <strong>#{{ factura?.number }}</strong>?</p>
       <p class="text-sm text-muted mt-2">Una vez confirmada, no podrá ser editada.</p>
+      <AdvanceDocumentPicker v-if="confirmModalOpen && category === 'INVOICE' && factura?.party_id" v-model="advanceSelections" :document-id="factura.id" :party-id="factura.party_id" type="PAYMENT" class="mt-3" @loading="advancesLoading = $event" @available="hasAdvances = $event" />
       <div class="flex justify-end gap-2 pt-4">
         <UButton label="Cancelar" variant="ghost" @click="() => { confirmModalOpen = false }" />
-        <UButton label="Confirmar" color="success" :loading="processing" @click="handleConfirm" />
+        <UButton :label="advanceSelections.length ? 'Confirmar y aplicar' : hasAdvances ? 'Confirmar sin aplicar' : 'Confirmar'" color="success" :loading="processing" :disabled="advancesLoading" @click="handleConfirm" />
       </div>
     </template>
   </UModal>

@@ -46,6 +46,7 @@ import { getDocumentTypeForVatCondition, type VatCondition } from '~/modulos/erp
 import { usePartyPricesService } from '~/modulos/erp/pricing/services/party-prices.service'
 
 import type { CommercialAdjustment, Document, FacturaFormValues, FacturaItem } from '../types/factura.types'
+import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
 
 const BusinessPartyModal = defineAsyncComponent(() => import('~/modulos/logistica/master-data/bussiness-parties/components/BusinnesPartyModal.vue'))
 const ReferenceDocumentPicker = defineAsyncComponent(() => import('./ReferenceDocumentPicker.vue'))
@@ -1987,6 +1988,8 @@ defineExpose({ submit, completeDraft })
           </p>
           <p v-else class="mt-1 text-xs text-muted">Escribí al menos 2 caracteres para buscar en toda la lista por nombre, razón social o CUIT.</p>
         </UFormField>
+
+        <AdvanceAvailabilityNotice v-if="props.category === 'INVOICE' && form.party_id" :party-id="form.party_id" :type="moduleCode === 'SALES' ? 'COLLECTION' : 'PAYMENT'" preview-only class="md:col-span-2 xl:col-span-12" />
 
         <UFormField label="Tipo de documento" :error="validationErrors.document_type_id" class="min-w-0 xl:col-span-6">
           <USelectMenu

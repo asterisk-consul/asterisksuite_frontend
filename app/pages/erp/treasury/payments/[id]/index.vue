@@ -5,6 +5,7 @@ import { usePayments } from '~/modulos/erp/payments/composables/usePayments'
 import PaymentForm from '~/modulos/erp/payments/components/PaymentForm.vue'
 import PaymentStatusIndicator from '~/modulos/erp/payments/components/PaymentStatusIndicator.vue'
 import PaymentApplyAdvanceModal from '~/modulos/erp/payments/components/PaymentApplyAdvanceModal.vue'
+import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
 import type { PaymentFormData } from '~/modulos/erp/payments/components/PaymentForm.vue'
 import type { Payment } from '~/modulos/erp/payments/types/payments.types'
 import { useAuthStore } from '~/modulos/auth/auth.store'
@@ -50,6 +51,7 @@ const initialWithholdings = ref<any[]>([])
 const isProcessing = ref(false)
 const isSaving = ref(false)
 const actionModalOpen = ref(false)
+const advanceConfirmOpen = ref(false)
 const actionType = ref<'confirm' | 'pay' | 'reject' | 'reverse' | 'reopen'>('confirm')
 const checkAction = ref<'RETURN_TO_PORTFOLIO' | 'CANCEL'>('RETURN_TO_PORTFOLIO')
 const unsavedChangeSections = ref<string[]>([])
@@ -176,6 +178,12 @@ const availableBalance = computed(() => {
 
 const advanceModalOpen = ref(false)
 const advanceRequestedFromDashboard = ref(route.query.apply === '1')
+const confirmRequestedFromList = ref(route.query.confirm === '1')
+watch([currentPayment, canManageAdvance, canConfirmPayment, isInitialLoading], () => {
+  if (!confirmRequestedFromList.value || isInitialLoading.value || !currentPayment.value || !canConfirmPayment.value || !canManageAdvance.value) return
+  confirmRequestedFromList.value = false
+  if (isAdvance.value && isDraft.value) advanceConfirmOpen.value = true
+})
 watch([currentPayment, canManageAdvance], () => {
   if (!advanceRequestedFromDashboard.value || !currentPayment.value || !canManageAdvance.value) return
   advanceRequestedFromDashboard.value = false
@@ -432,6 +440,10 @@ const openAction = (type: typeof actionType.value) => {
     return
   }
   actionType.value = type
+  if (type === 'confirm' && isAdvance.value && canManageAdvance.value) {
+    advanceConfirmOpen.value = true
+    return
+  }
   checkAction.value = 'RETURN_TO_PORTFOLIO'
   actionModalOpen.value = true
 }
@@ -457,7 +469,7 @@ const paymentShortcutActions = computed(() => {
   return actions
 })
 
-const { shortcutKeys: paymentShortcutKeys } = useDocumentDetailShortcuts(paymentShortcutActions, [actionModalOpen, advanceModalOpen])
+const { shortcutKeys: paymentShortcutKeys } = useDocumentDetailShortcuts(paymentShortcutActions, [actionModalOpen, advanceModalOpen, advanceConfirmOpen])
 
 const handleFormModelUpdate = (value: PaymentFormData) => {
   latestFormData.value = value
@@ -584,7 +596,7 @@ const handleAdvanceSuccess = async () => {
       }
     }
   }
-  toast.add({ title: 'Anticipo aplicado correctamente', color: 'success' })
+  toast.add({ title: 'Anticipo actualizado', color: 'success' })
 }
 
 const requestRemoveApplication = (application: NonNullable<Payment['documents']>[number]) => {
@@ -872,6 +884,10 @@ const confirmRemoveApplication = async () => {
         </div>
       </div>
     </template>
+
+    <AdvanceAvailabilityNotice v-if="isAdvance && currentPayment?.party_id" :party-id="currentPayment.party_id" :type="currentPayment.type" :payment-draft="isDraft" :preview-only="isDraft" @resolved="handleAdvanceSuccess" />
+
+    <PaymentApplyAdvanceModal v-if="isAdvance && isDraft && currentPayment" v-model:open="advanceConfirmOpen" confirming :payment-id="paymentId" :payment-type="currentPayment.type" :available-balance="Number(currentPayment.amount)" :currency-code="currentPayment.currency_code || 'ARS'" :exchange-rate="currentPayment.exchange_rate" :party-id="currentPayment.party_id || undefined" :party-name="currentPayment.party?.name" @success="handleAdvanceSuccess" />
 
     <!-- ACTION MODAL -->
     <UModal v-model:open="actionModalOpen" :title="actionLabels[actionType]?.title">

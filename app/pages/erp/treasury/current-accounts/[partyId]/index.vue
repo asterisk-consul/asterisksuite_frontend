@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
 definePageMeta({ middleware: ['auth'] })
 
 import { useCurrentAccounts } from '~/modulos/erp/current-accounts/composables/useCurrentAccounts'
@@ -354,6 +355,8 @@ const accountActionItems = computed(() => [
         :account-count="entries.length"
       />
     </section>
+
+    <AdvanceAvailabilityNotice v-if="account" :party-id="String(route.params.partyId)" :type="account.party_type === 'CUSTOMER' ? 'COLLECTION' : 'PAYMENT'" @resolved="reloadAccount" />
 
     <UTabs
       v-model="activeAccountTab"
