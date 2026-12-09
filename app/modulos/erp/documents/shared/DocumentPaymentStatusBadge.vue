@@ -19,6 +19,9 @@ const status = computed(() => {
   if (summary.state === 'SETTLED_BY_CREDIT_NOTE') {
     return { label: 'Saldada por NC', color: 'success' as const }
   }
+  if (summary.state === 'SETTLED_BY_ADJUSTMENT') {
+    return { label: 'Saldada por ajuste', color: 'success' as const }
+  }
   if (summary.state === 'PARTIAL') {
     return { label: isSale ? 'Cobro parcial' : 'Pago parcial', color: 'warning' as const }
   }

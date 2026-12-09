@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AdvanceDocumentPicker from '~/modulos/erp/payments/components/AdvanceDocumentPicker.vue'
 import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
+import DocumentCashFlowCommitment from '~/modulos/erp/cash-flow/DocumentCashFlowCommitment.vue'
 import { useAdvanceAssistanceService, type AdvanceSelection } from '~/modulos/erp/payments/service/advance-assistance.service'
 const assistance = useAdvanceAssistanceService()
 const advanceSelections = ref<AdvanceSelection[]>([])
@@ -18,6 +19,7 @@ import DocumentActionButton from '~/modulos/erp/documents/shared/DocumentActionB
 import DocumentChain from '~/modulos/erp/documents/shared/DocumentChain.vue'
 import DocumentItemsTable from '~/modulos/erp/documents/shared/DocumentItemsTable.vue'
 import DocumentTotals from '~/modulos/erp/documents/shared/DocumentTotals.vue'
+import DocumentBalanceAdjustments from '~/components/current-account/DocumentBalanceAdjustments.vue'
 import DocumentRelatedPayments from '~/modulos/erp/documents/shared/DocumentRelatedPayments.vue'
 import DocumentPaymentStatusBadge from '~/modulos/erp/documents/shared/DocumentPaymentStatusBadge.vue'
 import DocumentPrintSelector from '~/components/documents/DocumentPrintSelector.vue'
@@ -351,6 +353,14 @@ watch(confirmModalOpen, async (open) => {
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <DocumentPaymentStatusBadge v-if="doc" :document="doc" />
+            <DocumentCashFlowCommitment
+              v-if="doc && doc.amounts_visible !== false && (
+                (category === 'ORDER' && [0, 1, 2, 5].includes(Number(doc.status)))
+                || ((category === 'INVOICE' || category === 'OPENING_BALANCE') && Number(doc.status) < 3 && Number(doc.total) > 0)
+              )"
+              :document-id="doc.id"
+              direction="IN"
+            />
             <UBadge v-if="invoiceState === 'invoiced'" label="Facturada" color="success" variant="subtle" />
             <UBadge v-else-if="invoiceState === 'partial'" label="Factura parcial" color="warning" variant="subtle" />
             <UButton v-if="isSalesOrder" label="Ver disponibilidad" icon="i-lucide-warehouse" color="neutral" variant="outline" size="sm" :loading="stockAvailabilityLoading" @click="openStockAvailability" />
@@ -406,6 +416,11 @@ watch(confirmModalOpen, async (open) => {
           :show-warehouse="category === 'REMITO'"
         />
         <DocumentTotals v-if="doc && category !== 'REMITO' && amountsVisible" :document="doc" />
+        <DocumentBalanceAdjustments
+          v-if="doc && amountsVisible && Number(doc.adjusted_amount) > 0"
+          :document-id="doc.id"
+          @changed="store.fetchOne(route.params.id as string)"
+        />
         <DocumentRelatedPayments
           v-if="doc && (category === 'INVOICE' || category === 'OPENING_BALANCE')"
           :key="doc.id"

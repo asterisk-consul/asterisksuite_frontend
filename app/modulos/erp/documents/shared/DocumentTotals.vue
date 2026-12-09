@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useCurrencies } from '~/modulos/erp/currencies/composables/useCurrencies'
+import { getDocumentPaymentSummary } from '../utils/document-payment-status'
 import { getLineSubtotalBeforeCommercialAdjustments, getItemDiscountAmount, hasLegacyGrossLinePrices } from './document-line-values'
 
 const props = defineProps<{
@@ -59,17 +60,25 @@ const convertedSupplierTotalDifference = computed(() => convertedTotal.value != 
   && convertedTotalTaxes.value != null
   ? convertedTotal.value - convertedSubtotal.value - convertedTotalTaxes.value
   : null)
-const convertedPaidAmount = computed(() =>
-  props.document?.converted_paid_amount != null ? Number(props.document.converted_paid_amount) : null
-)
-const creditedAmount = computed(() => Math.max(0, Number(props.document?.credited_amount ?? 0)))
+const paymentSummary = computed(() => getDocumentPaymentSummary(props.document))
+const usesOrderBalance = computed(() => props.document?.document_types?.category === 'ORDER'
+  && ['ORDER', 'BOTH'].includes(props.document?.commercial_operation?.payment_document_basis))
+const paidAmount = computed(() => paymentSummary.value.paid)
+const convertedPaidAmount = computed(() => {
+  if (usesOrderBalance.value && showConversion.value) {
+    return paidAmount.value * Number(props.document.exchange_rate)
+  }
+  return props.document?.converted_paid_amount != null ? Number(props.document.converted_paid_amount) : null
+})
+const creditedAmount = computed(() => paymentSummary.value.credited)
 const convertedCreditedAmount = computed(() => convertedTotal.value != null
   ? creditedAmount.value * Number(props.document?.exchange_rate ?? 1)
   : null)
-const pendingAmount = computed(() => Math.max(
-  0,
-  Number(props.document?.total ?? 0) - Number(props.document?.paid_amount ?? 0) - creditedAmount.value,
-))
+const adjustedAmount = computed(() => paymentSummary.value.adjusted)
+const convertedAdjustedAmount = computed(() => convertedTotal.value != null
+  ? adjustedAmount.value * Number(props.document?.exchange_rate ?? 1)
+  : null)
+const pendingAmount = computed(() => paymentSummary.value.pending)
 const commercialAdjustments = computed(() => Array.isArray(props.document?.commercial_adjustments)
   ? props.document.commercial_adjustments
   : [])
@@ -97,7 +106,7 @@ const convertedOriginalSubtotal = computed(() => convertedSubtotal.value != null
   : null)
 const convertedPending = computed(() =>
   convertedTotal.value != null
-    ? Math.max(0, convertedTotal.value - Number(convertedPaidAmount.value ?? 0) - Number(convertedCreditedAmount.value ?? 0))
+    ? Math.max(0, convertedTotal.value - Number(convertedPaidAmount.value ?? 0) - Number(convertedCreditedAmount.value ?? 0) - Number(convertedAdjustedAmount.value ?? 0))
     : null
 )
 </script>
@@ -200,10 +209,10 @@ const convertedPending = computed(() =>
       </div>
 
       <!-- Pagado / Pendiente -->
-      <template v-if="Number(document.paid_amount) > 0">
+      <template v-if="paidAmount > 0">
         <div class="grid grid-cols-[1fr_auto_auto] gap-x-6 py-1 text-sm">
           <span class="text-muted">Pagado</span>
-          <span class="text-right min-w-[120px] text-success-500 font-medium">{{ fmt(Number(document.paid_amount)) }}</span>
+          <span class="text-right min-w-[120px] text-success-500 font-medium">{{ fmt(paidAmount) }}</span>
           <span v-if="convertedPaidAmount != null" class="text-right min-w-[120px] text-success-500 text-xs">{{ fmtBase(convertedPaidAmount) }}</span>
           <span v-else class="min-w-[120px]"></span>
         </div>
@@ -212,6 +221,12 @@ const convertedPending = computed(() =>
         <span class="text-muted">Cubierto por notas de crédito</span>
         <span class="text-right min-w-[120px] text-success-500 font-medium">{{ fmt(creditedAmount) }}</span>
         <span v-if="convertedCreditedAmount != null" class="text-right min-w-[120px] text-success-500 text-xs">{{ fmtBase(convertedCreditedAmount) }}</span>
+        <span v-else class="min-w-[120px]"></span>
+      </div>
+      <div v-if="adjustedAmount > 0.01" class="grid grid-cols-[1fr_auto_auto] gap-x-6 py-1 text-sm">
+        <span class="text-muted">Diferencia cerrada por ajuste</span>
+        <span class="text-right min-w-[120px] text-info font-medium">{{ fmt(adjustedAmount) }}</span>
+        <span v-if="convertedAdjustedAmount != null" class="text-right min-w-[120px] text-info text-xs">{{ fmtBase(convertedAdjustedAmount) }}</span>
         <span v-else class="min-w-[120px]"></span>
       </div>
       <div v-if="pendingAmount > 0.01" class="grid grid-cols-[1fr_auto_auto] gap-x-6 py-1 text-sm">
@@ -273,14 +288,19 @@ const convertedPending = computed(() =>
         <span>{{ fmt(Number(document.total)) }}</span>
       </div>
 
-      <div v-if="Number(document.paid_amount) > 0" class="flex justify-between text-sm">
+      <div v-if="paidAmount > 0" class="flex justify-between text-sm">
         <span class="text-muted">Pagado</span>
-        <span class="text-success-500 font-medium">{{ fmt(Number(document.paid_amount)) }}</span>
+        <span class="text-success-500 font-medium">{{ fmt(paidAmount) }}</span>
       </div>
 
       <div v-if="creditedAmount > 0.01" class="flex justify-between text-sm">
         <span class="text-muted">Cubierto por notas de crédito</span>
         <span class="text-success-500 font-medium">{{ fmt(creditedAmount) }}</span>
+      </div>
+
+      <div v-if="adjustedAmount > 0.01" class="flex justify-between text-sm">
+        <span class="text-muted">Diferencia cerrada por ajuste</span>
+        <span class="text-info font-medium">{{ fmt(adjustedAmount) }}</span>
       </div>
 
       <div v-if="pendingAmount > 0.01" class="flex justify-between text-sm">

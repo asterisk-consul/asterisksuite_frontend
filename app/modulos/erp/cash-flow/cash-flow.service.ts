@@ -22,7 +22,28 @@ export interface CashFlowData {
   limits: { undated_open_documents: number; max_period_days: number; limited_sources: boolean }
 }
 
+export interface CashFlowCommitment {
+  date: string | null
+  remind: boolean
+  managed_by_obligation: boolean
+}
+
+export interface CashFlowCommitmentAlert {
+  id: string
+  title: string
+  date: string
+  direction: 'IN' | 'OUT'
+  party_name: string | null
+  amount: number
+  currency_code: string
+  href: string
+}
+
 const base = '/api/backend/erp/treasury/cash-flow'
 export const useCashFlowService = () => ({
   get: (from: string, to: string) => $fetch<CashFlowData>(base, { query: { from, to } }),
+  getCommitment: (id: string) => $fetch<CashFlowCommitment>(`${base}/documents/${id}/commitment`),
+  saveCommitment: (id: string, body: Pick<CashFlowCommitment, 'date' | 'remind'>) =>
+    $fetch<CashFlowCommitment>(`${base}/documents/${id}/commitment`, { method: 'PUT', body }),
+  getCommitmentAlerts: () => $fetch<CashFlowCommitmentAlert[]>(`${base}/commitment-alerts`)
 })

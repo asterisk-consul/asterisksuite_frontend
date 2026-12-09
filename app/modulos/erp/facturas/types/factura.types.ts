@@ -149,6 +149,7 @@ export interface Document {
   } | null
 
   paid_amount?: number | null
+  adjusted_amount?: number | null
 
   descrip?: string | null
 

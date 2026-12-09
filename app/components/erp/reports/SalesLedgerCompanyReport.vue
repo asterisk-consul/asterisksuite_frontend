@@ -408,7 +408,7 @@ onBeforeUnmount(() => {
             <USwitch v-model="filters.apply_commissionable_products" label="Solo productos comisionables" :disabled="loading" />
             <p class="mt-1 text-xs text-muted">
               {{ filters.apply_commissionable_products
-                ? 'Excluye los productos marcados como no comisionables. Los documentos anteriores sin esta marca conservan su base histórica.'
+                ? 'Excluye los renglones no comisionables. En ventas antiguas sin marca guardada, toma la configuración actual del producto.'
                 : 'Apagado: incluye todos los productos y calcula la base sin IVA.' }}
             </p>
           </div>
@@ -456,7 +456,7 @@ onBeforeUnmount(() => {
                     <p class="mt-1 text-muted">Las facturas vinculadas se muestran en la fila de su OV. Cada factura sin OV tiene su propia fila.</p>
                     <p class="mt-2 text-muted">{{ byCollection ? 'El cobrado incluye las aplicaciones del período. La base de comisión de las ventas seleccionadas excluye el IVA guardado. El saldo actual conserva el total bruto.' : 'El período usa la fecha de la OV o de la factura independiente. La base de comisión excluye el IVA guardado; el cobrado y el saldo conservan los importes brutos.' }}</p>
                     <p class="mt-2 text-muted">{{ filters.apply_commissionable_products
-                      ? 'El filtro usa el snapshot de cada renglón para excluir productos no comisionables. Los documentos antiguos sin snapshot mantienen su base histórica y no permiten separar productos con exactitud.'
+                      ? 'Los renglones con snapshot conservan la marca guardada al emitir. Los documentos antiguos sin snapshot usan la configuración actual del producto para excluir artículos no comisionables.'
                       : 'Con el switch apagado entran todos los productos y se calcula la base sin IVA. En documentos históricos se resta el IVA guardado; si no hay detalle, no se estima.' }}</p>
                   </div>
                 </template>
@@ -509,7 +509,9 @@ onBeforeUnmount(() => {
 
                 <div v-if="expandedKind[row.original.id] === 'products'" class="flex flex-col gap-2">
                   <h4 class="text-sm font-semibold">Productos de la {{ row.original.category === 'ORDER' ? 'OV' : 'factura' }}</h4>
-                  <div v-if="!row.original.products.length" class="text-sm text-muted">El documento no tiene productos cargados.</div>
+                  <div v-if="!row.original.products.length" class="text-sm text-muted">
+                    {{ filters.apply_commissionable_products ? 'No hay renglones comisionables para mostrar.' : 'El documento no tiene productos cargados.' }}
+                  </div>
                   <div v-for="product in row.original.products" :key="product.id" class="grid gap-2 rounded-md border border-default bg-default/50 px-3 py-2 text-sm sm:grid-cols-[minmax(0,2fr)_minmax(5rem,0.7fr)_minmax(7rem,1fr)_minmax(8rem,1fr)] sm:items-center">
                     <div class="min-w-0">
                       <p class="truncate font-medium text-highlighted">{{ product.name }}{{ product.variant ? ` · ${product.variant}` : '' }}</p>
@@ -521,7 +523,11 @@ onBeforeUnmount(() => {
                       <p>Renglón {{ formatMoney(product.line_amount, product.currency_code) }}</p>
                       <p class="text-xs font-normal text-muted">
                         {{ product.commissionable_snapshot === null
-                          ? 'Criterio histórico'
+                          ? product.commissionable_for_report === null
+                            ? 'Criterio histórico'
+                            : product.commissionable_for_report
+                              ? 'Comisionable · marca actual'
+                              : 'No comisionable · marca actual'
                           : product.commissionable_snapshot
                             ? `Comisiona ${product.commission_base_amount === null ? '' : formatMoney(product.commission_base_amount, product.currency_code)}`
                             : filters.apply_commissionable_products ? 'Excluido de comisión' : 'No comisionable · incluido en esta vista' }}

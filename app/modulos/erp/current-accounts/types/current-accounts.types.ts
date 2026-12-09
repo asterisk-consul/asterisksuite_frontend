@@ -52,6 +52,7 @@ export interface DocumentChainNode {
   id: string
   number: number
   type_code: string
+  category?: string | null
   description: string | null
   role: 'parent' | 'current' | 'child'
 }

@@ -66,7 +66,7 @@ const detailSection = ref<HTMLElement | null>(null)
 const detailCurrency = ref('ARS')
 const detailAccountKey = ref<string | null>(null)
 const detailSearch = ref('')
-const detailPaymentState = ref<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID'>('ALL')
+const detailPaymentState = ref<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'SETTLED_BY_ADJUSTMENT'>('ALL')
 const detailPage = ref(1)
 const detail = ref<FinancialResultsDetail | null>(null)
 const detailLoading = ref(false)
@@ -86,6 +86,7 @@ const metricLabels: Record<FinancialResultsMetric, string> = {
   sales_confirmed: 'OV confirmadas',
   purchase_invoices: 'Compras facturadas',
   purchase_invoices_paid: 'Facturas de compra con pagos aplicados',
+  purchase_invoices_adjusted: 'Facturas con diferencias ajustadas',
   purchase_invoice_payments: 'Pagos aplicados a facturas',
   purchase_invoices_pending: 'Saldo pendiente de facturas',
   outflows: 'Salió · total de caja',
@@ -103,6 +104,7 @@ const metricIcons: Record<FinancialResultsMetric, string> = {
   sales_confirmed: 'i-lucide-trending-up',
   purchase_invoices: 'i-lucide-file-text',
   purchase_invoices_paid: 'i-lucide-circle-check',
+  purchase_invoices_adjusted: 'i-lucide-scale',
   purchase_invoice_payments: 'i-lucide-receipt-text',
   purchase_invoices_pending: 'i-lucide-hourglass',
   outflows: 'i-lucide-arrow-up-right',
@@ -117,7 +119,7 @@ const metricIcons: Record<FinancialResultsMetric, string> = {
   opening_balance_receivable: 'i-lucide-wallet',
 }
 const drillMetrics: FinancialResultsMetric[] = [
-  'sales_confirmed', 'collections', 'pending_orders', 'purchase_invoices', 'purchase_invoices_paid', 'purchase_invoice_payments', 'purchase_invoices_pending', 'outflows', 'payments', 'invoice_payment_outflows', 'non_invoice_payments', 'expenses', 'other_outflows', 'non_invoice_outflows', 'opening_balance_receivable',
+  'sales_confirmed', 'collections', 'pending_orders', 'purchase_invoices', 'purchase_invoices_paid', 'purchase_invoices_adjusted', 'purchase_invoice_payments', 'purchase_invoices_pending', 'outflows', 'payments', 'invoice_payment_outflows', 'non_invoice_payments', 'expenses', 'other_outflows', 'non_invoice_outflows', 'opening_balance_receivable',
 ]
 const companyOptions = computed(() => companies.value.map(company => ({
   label: `${company.name} · ${company.subdomain}`,
@@ -330,14 +332,14 @@ const visibleComposition = computed(() => (detail.value?.composition ?? [])
   .filter(row => row.currency_code === detailCurrency.value))
 const selectedComposition = computed(() => visibleComposition.value.find(row => row.key === detailAccountKey.value) ?? null)
 const selectedCompanyCountLabel = computed(() => `${selectedCompanyIds.value.length} de ${companies.value.length} empresas`)
-const invoiceMetrics = ['purchase_invoices', 'purchase_invoices_paid', 'purchase_invoices_pending']
+const invoiceMetrics = ['purchase_invoices', 'purchase_invoices_paid', 'purchase_invoices_adjusted', 'purchase_invoices_pending']
 const paymentStateMetrics = ['sales_confirmed', 'pending_orders', ...invoiceMetrics]
 const hasPaymentStateFilter = computed(() => paymentStateMetrics.includes(activeDetail.value?.metric ?? ''))
 const detailPaymentStateLabel = computed(() => invoiceMetrics.includes(activeDetail.value?.metric ?? '') ? 'Estado de pago' : 'Estado de cobro')
 const detailPaymentStateOptions = computed(() => invoiceMetrics.includes(activeDetail.value?.metric ?? '')
   ? activeDetail.value?.metric === 'purchase_invoices_paid'
-    ? [{ label: 'Todos', value: 'ALL' }, { label: 'Pago parcial', value: 'PARTIAL' }, { label: 'Pagadas', value: 'PAID' }]
-    : [{ label: 'Todos', value: 'ALL' }, { label: 'Sin pagar', value: 'UNPAID' }, { label: 'Pago parcial', value: 'PARTIAL' }, { label: 'Pagadas', value: 'PAID' }]
+    ? [{ label: 'Todos', value: 'ALL' }, { label: 'Pago parcial', value: 'PARTIAL' }, { label: 'Pagadas', value: 'PAID' }, { label: 'Saldadas por ajuste', value: 'SETTLED_BY_ADJUSTMENT' }]
+    : [{ label: 'Todos', value: 'ALL' }, { label: 'Sin pagar', value: 'UNPAID' }, { label: 'Pago parcial', value: 'PARTIAL' }, { label: 'Pagadas', value: 'PAID' }, { label: 'Saldadas por ajuste', value: 'SETTLED_BY_ADJUSTMENT' }]
   : [{ label: 'Todos', value: 'ALL' }, { label: 'Sin cobrar', value: 'UNPAID' }, { label: 'Cobro parcial', value: 'PARTIAL' }, { label: 'Cobradas', value: 'PAID' }])
 const detailAmountLabel = computed(() => activeDetail.value?.metric === 'purchase_invoices_pending'
   ? 'Saldo pendiente considerado'
@@ -629,6 +631,7 @@ function statusLabel(row: FinancialResultsDetailRow) {
 function paymentStateLabel(row: FinancialResultsDetailRow) {
   const invoice = invoiceMetrics.includes(activeDetail.value?.metric ?? '')
   if (row.payment_state === 'PAID') return invoice ? 'Pagada' : 'Cobrada'
+  if (row.payment_state === 'SETTLED_BY_ADJUSTMENT') return 'Saldada por ajuste'
   if (row.payment_state === 'PARTIAL') return invoice ? 'Pago parcial' : 'Cobro parcial'
   return invoice ? 'Sin pagar' : 'Sin cobrar'
 }
@@ -698,6 +701,7 @@ const summaryTableColumns = computed<ExtendedColumn<SummaryRow>[]>(() => {
       const entries: Array<{ key: FinancialResultsMetric; label: string; countLabel: string; tone: string }> = [
         { key: 'purchase_invoices', label: 'Facturado en el período', countLabel: 'facturas', tone: 'text-highlighted' },
         { key: 'purchase_invoices_paid', label: 'Con pagos aplicados · acumulado actual', countLabel: 'con pagos', tone: 'text-success' },
+        { key: 'purchase_invoices_adjusted', label: 'Diferencias cerradas por ajuste', countLabel: 'ajustadas', tone: 'text-info' },
         { key: 'purchase_invoices_pending', label: 'Saldo pendiente actual', countLabel: 'con saldo', tone: 'text-warning' },
       ]
       return h('div', { class: 'flex min-w-64 flex-col items-end gap-2 text-right tabular-nums' }, entries.map(entry => {
@@ -801,12 +805,16 @@ function purchaseInvoiceFlowColumn(): ExtendedColumn<SummaryRow> {
       const original = row.original as SummaryRow
       const currency = original.currency_code
       const total = original.metrics.purchase_invoices[currency] ?? '0'
+      const paid = original.metrics.purchase_invoices_paid[currency] ?? '0'
+      const adjusted = original.metrics.purchase_invoices_adjusted[currency] ?? '0'
       const applied = original.metrics.purchase_invoice_payments[currency] ?? '0'
       const pending = original.metrics.purchase_invoices_pending[currency] ?? '0'
       const invoiceCount = original.counts.purchase_invoices[currency] ?? 0
+      const paidCount = original.counts.purchase_invoices_paid[currency] ?? 0
+      const adjustedCount = original.counts.purchase_invoices_adjusted[currency] ?? 0
       const applicationCount = original.counts.purchase_invoice_payments[currency] ?? 0
       const pendingCount = original.counts.purchase_invoices_pending[currency] ?? 0
-      const hasAny = invoiceCount > 0 || applicationCount > 0 || pendingCount > 0
+      const hasAny = invoiceCount > 0 || applicationCount > 0 || pendingCount > 0 || adjustedCount > 0
       const amount = (label: string, value: string, metric: FinancialResultsMetric, count: number, tone: string) => {
         const text = `${label} · ${formatMoney(value, currency)}`
         if (!original.company_id || !count) return h('span', { class: `text-xs tabular-nums ${tone}` }, text)
@@ -821,6 +829,8 @@ function purchaseInvoiceFlowColumn(): ExtendedColumn<SummaryRow> {
       if (!original.company_id || !hasAny) {
         return h('div', { class: 'flex min-w-72 flex-col items-end gap-1.5 text-right tabular-nums' }, [
           amount('Facturado en el período', total, 'purchase_invoices', invoiceCount, 'font-medium text-highlighted'),
+          amount('Pagado aplicado actualmente', paid, 'purchase_invoices_paid', paidCount, 'text-success'),
+          amount('Diferencias cerradas por ajuste', adjusted, 'purchase_invoices_adjusted', adjustedCount, 'text-info'),
           amount('Pagado aplicado en el período (moneda del pago)', applied, 'purchase_invoice_payments', applicationCount, 'text-success'),
           amount('Saldo actual de facturas del período', pending, 'purchase_invoices_pending', pendingCount, 'text-warning'),
         ])
@@ -829,6 +839,14 @@ function purchaseInvoiceFlowColumn(): ExtendedColumn<SummaryRow> {
         h('div', { class: 'flex flex-col items-end' }, [
           amount('Facturado en el período', total, 'purchase_invoices', invoiceCount, 'font-medium text-highlighted'),
           h('span', { class: 'text-[10px] leading-4 text-muted' }, `${formatCount(invoiceCount)} ${invoiceCount === 1 ? 'factura' : 'facturas'}`),
+        ]),
+        h('div', { class: 'flex flex-col items-end' }, [
+          amount('Pagado aplicado actualmente', paid, 'purchase_invoices_paid', paidCount, 'text-success'),
+          h('span', { class: 'text-[10px] leading-4 text-muted' }, `${formatCount(paidCount)} facturas con pagos`),
+        ]),
+        h('div', { class: 'flex flex-col items-end' }, [
+          amount('Diferencias cerradas por ajuste', adjusted, 'purchase_invoices_adjusted', adjustedCount, 'text-info'),
+          h('span', { class: 'text-[10px] leading-4 text-muted' }, `${formatCount(adjustedCount)} facturas ajustadas · no son pagos`),
         ]),
         h('div', { class: 'flex flex-col items-end' }, [
           amount('Pagado aplicado en el período (moneda del pago)', applied, 'purchase_invoice_payments', applicationCount, 'text-success'),
@@ -915,12 +933,13 @@ function documentPaymentColumns(): ExtendedColumn<FinancialResultsDetailRow>[] {
   const stateLabel = invoice ? 'Estado de pago' : 'Estado de cobro'
   return [
     ...(!paidMetric ? [{ accessorKey: 'paid_amount', header: appliedLabel, meta: { label: appliedLabel, filter: false }, cell: ({ row }: any) => h('span', { class: 'block min-w-32 text-right tabular-nums text-success' }, formatMoney(row.original.paid_amount ?? '0', row.original.currency_code)) } as ExtendedColumn<FinancialResultsDetailRow>] : []),
+    ...(invoice ? [{ accessorKey: 'adjusted_amount', header: 'Ajustado', meta: { label: 'Ajustado', filter: false }, cell: ({ row }: any) => h('span', { class: 'block min-w-32 text-right tabular-nums text-info' }, formatMoney(row.original.adjusted_amount ?? '0', row.original.currency_code)) } as ExtendedColumn<FinancialResultsDetailRow>] : []),
     { accessorKey: 'pending_amount', header: pendingLabel, meta: { label: pendingLabel, filter: false }, cell: ({ row }: any) => h('span', { class: 'block min-w-32 text-right tabular-nums text-warning' }, formatMoney(row.original.pending_amount ?? '0', row.original.currency_code)) },
     { id: 'payment_state', header: stateLabel, meta: { label: stateLabel, filter: false }, cell: ({ row }: any) => {
       const status = row.original.payment_state
       return h(UBadge, {
         label: paymentStateLabel(row.original),
-        color: status === 'PAID' ? 'success' : status === 'PARTIAL' ? 'warning' : 'neutral',
+        color: status === 'PAID' || status === 'SETTLED_BY_ADJUSTMENT' ? 'success' : status === 'PARTIAL' ? 'warning' : 'neutral',
         variant: 'subtle',
       })
     } },
@@ -1108,7 +1127,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-col gap-4 border-t border-default p-3 sm:p-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap gap-2">
-                  <UButton v-for="group in executiveGroupOptions" :key="group.id" :label="group.label" :icon="group.icon" :color="executiveGroup === group.id ? 'primary' : 'neutral'" :variant="executiveGroup === group.id ? 'soft' : 'outline'" size="sm" :aria-pressed="executiveGroup === group.id" @click="executiveGroup = group.id" />
+                  <UButton v-for="group in executiveGroupOptions" :key="group.id" :label="group.label" :icon="group.icon" :color="executiveGroup === group.id ? 'primary' : 'neutral'" :variant="executiveGroup === group.id ? 'soft' : 'outline'" size="sm" :aria-pressed="executiveGroup === group.id" @click="() => { executiveGroup = group.id }" />
                 </div>
                 <span class="text-xs text-muted">Seleccioná un importe para abrir cuentas y documentos.</span>
               </div>
@@ -1230,9 +1249,10 @@ onBeforeUnmount(() => {
                   <template #expanded="{ row }">
                     <div class="border-t border-default bg-muted/20 px-3 py-3 sm:px-4">
                       <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><div><p class="text-sm font-semibold text-highlighted">Partidas de {{ row.original.document_label }} {{ row.original.document_reference }}</p><p class="text-xs text-muted">El detalle conserva las cuentas actuales del producto; los impuestos y ajustes sin imputación se muestran como diferencia.</p></div><UBadge color="neutral" variant="subtle">{{ expandedItems[row.original.id]?.items.length ?? 0 }} partidas</UBadge></div>
-                      <div v-if="expandedItems[row.original.id] && ['sales_confirmed', 'pending_orders', 'purchase_invoices', 'purchase_invoices_pending', 'opening_balance_receivable'].includes(activeDetail.metric)" class="mb-3 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-default px-3 py-2 text-xs tabular-nums">
+                      <div v-if="expandedItems[row.original.id] && ['sales_confirmed', 'pending_orders', 'purchase_invoices', 'purchase_invoices_adjusted', 'purchase_invoices_pending', 'opening_balance_receivable'].includes(activeDetail.metric)" class="mb-3 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-default px-3 py-2 text-xs tabular-nums">
                         <span>{{ activeDetail.metric === 'opening_balance_receivable' ? 'Saldo inicial' : invoiceMetrics.includes(activeDetail.metric) ? 'Total factura' : 'Total OV' }}: <strong>{{ formatMoney(expandedItems[row.original.id]?.document_total_amount ?? '0', row.original.currency_code) }}</strong></span>
                         <span>{{ invoiceMetrics.includes(activeDetail.metric) ? 'Pagado' : 'Cobrado' }}: <strong class="text-success">{{ formatMoney(expandedItems[row.original.id]?.paid_amount ?? '0', row.original.currency_code) }}</strong></span>
+                        <span v-if="invoiceMetrics.includes(activeDetail.metric)">Ajustado: <strong class="text-info">{{ formatMoney(expandedItems[row.original.id]?.adjusted_amount ?? '0', row.original.currency_code) }}</strong></span>
                         <span>Pendiente: <strong class="text-warning">{{ formatMoney(expandedItems[row.original.id]?.pending_amount ?? '0', row.original.currency_code) }}</strong></span>
                       </div>
                       <div v-if="expandedLoading[row.original.id]" class="space-y-2"><USkeleton class="h-8 w-full" /><USkeleton class="h-8 w-full" /></div>

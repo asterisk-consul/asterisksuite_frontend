@@ -27,6 +27,7 @@ export interface SalesLedgerProduct {
   unit_price: number
   line_amount: number
   commissionable_snapshot: boolean | null
+  commissionable_for_report: boolean | null
   commission_base_amount: number | null
   currency_code: string
 }

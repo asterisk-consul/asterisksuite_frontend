@@ -106,8 +106,24 @@ const canEditFinalizedExchangeRate = computed(() =>
   && Boolean(currentPayment.value?.documents?.some((row: any) => row.document?.currency_code?.toUpperCase() === 'USD'))
 )
 const isAdvance = computed(() => currentPayment.value?.payment_mode === 'ADVANCE')
-const canManageAdvance = computed(() => can('payments.update'))
+const isNormalPayment = computed(() => (currentPayment.value?.payment_mode ?? 'NORMAL') === 'NORMAL')
+const canManageAdvance = computed(() =>
+  ['OWNER', 'ADMIN'].includes(String(authStore.selectedCompany?.role))
+  || hasPermission('payments.update'),
+)
 const activeAppliedDocuments = computed(() => currentPayment.value?.documents?.filter((row: any) => !row.deleted_at) ?? [])
+const hasActiveWithholdings = computed(() => ((currentPayment.value as any)?.withholdings ?? []).some((row: any) => !row.deleted_at))
+const isUnassignedNormalPayment = computed(() => Boolean(
+  currentPayment.value
+  && isNormalPayment.value
+  && !currentPayment.value.source_document_id
+  && currentPayment.value.party_id
+  && ['PAYMENT', 'COLLECTION'].includes(currentPayment.value.type)
+  && ['CONFIRMED', 'PAID'].includes(currentPayment.value.status)
+  && activeAppliedDocuments.value.length === 0
+  && availableBalance.value > 0.01
+))
+const canAssociateUnassignedPayment = computed(() => isUnassignedNormalPayment.value && canManageAdvance.value && !hasActiveWithholdings.value)
 const removeApplicationModalOpen = ref(false)
 const applicationToRemove = ref<{ documentId: string; label: string } | null>(null)
 const removingApplicationId = ref<string | null>(null)
@@ -170,7 +186,7 @@ const paymentPageDescription = computed(() => {
 
 const availableBalance = computed(() => {
   if (!currentPayment.value) return 0
-  const applied = currentPayment.value.documents?.reduce(
+  const applied = currentPayment.value.documents?.filter((document: any) => !document.deleted_at).reduce(
     (sum: number, d: any) => sum + Number(d.amount_applied), 0
   ) ?? 0
   return Number(currentPayment.value.amount) - applied
@@ -188,6 +204,7 @@ watch([currentPayment, canManageAdvance], () => {
   if (!advanceRequestedFromDashboard.value || !currentPayment.value || !canManageAdvance.value) return
   advanceRequestedFromDashboard.value = false
   if (isAdvance.value && (isConfirmed.value || isPaid.value) && availableBalance.value > 0.01) advanceModalOpen.value = true
+  else if (isUnassignedNormalPayment.value) advanceModalOpen.value = true
 })
 
 onMounted(async () => {
@@ -584,11 +601,12 @@ const handleAction = async () => {
 const handleAdvanceSuccess = async () => {
   const updated = await fetchOne(paymentId)
   if (updated) {
-    currentPayment.value = updated as Payment
+    const activeDocuments = (updated.documents ?? []).filter((row: any) => !row.deleted_at)
+    currentPayment.value = { ...updated, documents: activeDocuments } as Payment
     if (paymentData.value) {
       paymentData.value = {
         ...paymentData.value,
-        documents: (updated.documents ?? []).map(document => ({
+        documents: activeDocuments.map(document => ({
           document_id: document.document_id,
           amount_applied: Number(document.amount_applied),
           document: document.document,
@@ -596,7 +614,13 @@ const handleAdvanceSuccess = async () => {
       }
     }
   }
-  toast.add({ title: 'Anticipo actualizado', color: 'success' })
+  toast.add({
+    title: isAdvance.value ? 'Anticipo actualizado' : 'Asociación actualizada',
+    description: isAdvance.value
+      ? undefined
+      : 'Los comprobantes quedaron vinculados al movimiento. Caja y banco no recibieron un segundo impacto.',
+    color: 'success',
+  })
 }
 
 const requestRemoveApplication = (application: NonNullable<Payment['documents']>[number]) => {
@@ -606,6 +630,14 @@ const requestRemoveApplication = (application: NonNullable<Payment['documents']>
     label: `${application.document.document_types?.description ?? 'Factura'} #${application.document.number}`,
   }
   removeApplicationModalOpen.value = true
+}
+
+const applicationDocumentRoute = (application: NonNullable<Payment['documents']>[number]) => {
+  const documentId = application.document_id
+  const category = application.document?.document_types?.category
+  if (currentPayment.value?.type === 'COLLECTION' && category === 'ORDER') return `/erp/orders/${documentId}`
+  if (currentPayment.value?.type === 'COLLECTION') return `/erp/sales/${documentId}`
+  return `/erp/purchases/purchases-documents/${documentId}`
 }
 
 const confirmRemoveApplication = async () => {
@@ -671,6 +703,15 @@ const confirmRemoveApplication = async () => {
             <UButton
               v-if="isAdvance && canManageAdvance && availableBalance > 0 && (isConfirmed || isPaid)"
               label="Aplicar anticipo"
+              icon="i-lucide-link"
+              size="sm"
+              color="info"
+              variant="outline"
+              @click="() => { advanceModalOpen = true }"
+            />
+            <UButton
+              v-if="canAssociateUnassignedPayment"
+              label="Asociar comprobantes"
               icon="i-lucide-link"
               size="sm"
               color="info"
@@ -754,7 +795,22 @@ const confirmRemoveApplication = async () => {
     </div>
 
     <template v-else-if="paymentData && currentPayment">
-      <div class="flex w-full min-w-0 flex-col gap-4">
+    <div class="flex w-full min-w-0 flex-col gap-4">
+        <UAlert
+          v-if="isUnassignedNormalPayment"
+          color="info"
+          variant="subtle"
+          icon="i-lucide-link"
+          :title="currentPayment.type === 'COLLECTION' ? 'Este cobro todavía no tiene documentos asociados' : 'Este pago todavía no tiene documentos asociados'"
+          :description="hasActiveWithholdings
+            ? 'Este movimiento tiene retenciones activas. Revisá su imputación antes de asociarlo para evitar diferencias entre el importe aplicado y el neto ingresado o pagado.'
+            : !canManageAdvance
+              ? 'El movimiento ya impactó los fondos. Para vincularlo a documentos necesitás el permiso payments.update.'
+              : currentPayment.type === 'COLLECTION'
+              ? 'Podés imputarlo a facturas, órdenes de venta o saldos iniciales pendientes del cliente, según el circuito comercial.'
+                + ' Esto solo completa la aplicación en cuenta corriente: no vuelve a cobrar ni mueve caja o banco.'
+              : 'Podés imputarlo a facturas o saldos iniciales pendientes del proveedor. La asociación no vuelve a mover caja, banco ni cuenta corriente.'"
+        />
         <UAlert
           v-if="isOpeningBalanceCredit"
           color="info"
@@ -774,20 +830,20 @@ const confirmRemoveApplication = async () => {
             />
           </template>
         </UAlert>
-        <section v-if="isOpeningBalanceCredit && activeAppliedDocuments.length" class="rounded-lg border border-default bg-elevated/30 p-4">
+        <section v-if="(isOpeningBalanceCredit || currentPayment.payment_mode === 'NORMAL') && activeAppliedDocuments.length" class="rounded-lg border border-default bg-elevated/30 p-4">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
-              <h2 class="font-semibold">Facturas aplicadas</h2>
-              <p class="text-sm text-muted">Podés retirar una aplicación; el crédito vuelve a quedar disponible.</p>
+              <h2 class="font-semibold">Documentos asociados</h2>
+              <p class="text-sm text-muted">Podés retirar una asociación; el documento recuperará el saldo correspondiente.</p>
             </div>
-            <UBadge :label="`${activeAppliedDocuments.length} factura${activeAppliedDocuments.length === 1 ? '' : 's'}`" color="info" variant="subtle" />
+            <UBadge :label="`${activeAppliedDocuments.length} documento${activeAppliedDocuments.length === 1 ? '' : 's'}`" color="info" variant="subtle" />
           </div>
           <div class="flex flex-col divide-y divide-default">
             <div v-for="application in activeAppliedDocuments" :key="application.id" class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
               <div class="min-w-0">
                 <NuxtLink
                   v-if="application.document"
-                  :to="`/erp/purchases/purchases-documents/${application.document.id}`"
+                  :to="applicationDocumentRoute(application)"
                   class="font-medium text-primary hover:underline"
                 >
                   {{ application.document.document_types?.description ?? 'Factura' }} #{{ application.document.number }}
@@ -797,8 +853,8 @@ const confirmRemoveApplication = async () => {
                 </p>
               </div>
               <UButton
-                v-if="canManageAdvance"
-                label="Quitar aplicación"
+                v-if="canManageAdvance && (isAdvance || !hasActiveWithholdings)"
+                label="Quitar asociación"
                 icon="i-lucide-unlink"
                 size="xs"
                 color="error"
@@ -928,24 +984,25 @@ const confirmRemoveApplication = async () => {
       </template>
     </UModal>
 
-    <UModal v-model:open="removeApplicationModalOpen" title="Retirar aplicación del crédito">
+    <UModal v-model:open="removeApplicationModalOpen" title="Retirar asociación del documento">
       <template #body>
         <p>
-          Se va a desasociar {{ applicationToRemove?.label }}. El crédito quedará disponible otra vez y la factura recuperará el saldo pendiente. No se crea ni se revierte ningún movimiento de caja o banco.
+          Se va a desasociar {{ applicationToRemove?.label }}. El importe quedará disponible otra vez y el documento recuperará el saldo pendiente. No se crea ni se revierte ningún movimiento de caja o banco.
         </p>
         <div class="flex justify-end gap-2 pt-4">
-          <UButton label="Conservar aplicación" variant="ghost" :disabled="Boolean(removingApplicationId)" @click="removeApplicationModalOpen = false" />
-          <UButton label="Retirar aplicación" color="error" icon="i-lucide-unlink" :loading="Boolean(removingApplicationId)" :disabled="!applicationToRemove || !canManageAdvance" @click="confirmRemoveApplication" />
+          <UButton label="Conservar asociación" variant="ghost" :disabled="Boolean(removingApplicationId)" @click="() => { removeApplicationModalOpen = false }" />
+          <UButton label="Retirar asociación" color="error" icon="i-lucide-unlink" :loading="Boolean(removingApplicationId)" :disabled="!applicationToRemove || !canManageAdvance" @click="confirmRemoveApplication" />
         </div>
       </template>
     </UModal>
 
     <!-- ADVANCE APPLICATION MODAL -->
     <PaymentApplyAdvanceModal
-      v-if="isAdvance && currentPayment"
+      v-if="(isAdvance || isUnassignedNormalPayment) && currentPayment"
       v-model:open="advanceModalOpen"
       :payment-id="paymentId"
       :payment-type="currentPayment.type"
+      :payment-mode="currentPayment.payment_mode"
       :available-balance="availableBalance"
       :currency-code="currentPayment.currency_code || 'ARS'"
       :exchange-rate="currentPayment.exchange_rate"

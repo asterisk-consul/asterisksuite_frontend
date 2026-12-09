@@ -1,5 +1,48 @@
 [
  {
+  "version": "0.192.0-alpha",
+  "date": "2026-12-09",
+  "stage": "alpha",
+  "notes": "Tesorería permite saldar remanentes de comprobantes por separado o vincularlos a un único ajuste de cuenta corriente. También permite imputar retenciones ya registradas, asociar pagos y cobros confirmados sin comprobantes y programar fechas previstas de cobro o pago. En empresas existentes, aplicá las migraciones tenant antes de desplegar.",
+  "changes": [
+   { "type": "feat", "scope": "current-accounts", "title": "Saldar remanentes de facturas, órdenes de venta y saldos iniciales con límites por empresa y moneda" },
+   { "type": "feat", "scope": "current-accounts", "title": "Vincular varios remanentes a un ajuste de cuenta corriente o cerrar solo el comprobante con un ajuste reversible en su detalle" },
+   { "type": "feat", "scope": "current-accounts", "title": "Imputar retenciones activas ya registradas a facturas o saldos iniciales sin repetir movimientos" },
+   { "type": "feat", "scope": "payments", "title": "Asociar comprobantes a pagos o cobros normales confirmados sin vínculos previos desde el movimiento o la cuenta corriente" },
+   { "type": "feat", "scope": "cash-flow", "title": "Programar o cambiar la fecha prevista en comprobantes según el circuito de ventas y avisar al llegar la fecha" },
+   { "type": "feat", "scope": "cash-flow", "title": "Abrir el detalle de ingresos y egresos que componen cada día de la proyección" },
+   { "type": "fix", "scope": "treasury-reports", "title": "Descontar los ajustes de los pendientes en comprobantes, flujo de caja y resultados financieros" },
+   { "type": "compat", "scope": "treasury", "title": "Incorporar las migraciones tenant de fechas previstas, límites por moneda y ajustes de comprobantes" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Saldar remanentes, asociar pagos y programar cobros y pagos"
+ },
+ {
+  "version": "0.191.2-alpha",
+  "date": "2026-12-09",
+  "stage": "alpha",
+  "notes": "Separar los movimientos sin vencimiento o sin tercero en Por revisar y renovar la presentación de los indicadores y la agenda del flujo de caja. La vista aclara de qué registro de origen toma cada vencimiento.",
+  "changes": [
+   { "type": "feat", "scope": "cash-flow", "title": "Agrupar comprobantes sin vencimiento y registros sin tercero en Por revisar" },
+   { "type": "style", "scope": "cash-flow", "title": "Compactar los indicadores y mejorar la lectura del calendario" },
+   { "type": "docs", "scope": "cash-flow", "title": "Explicar dónde se cargan los vencimientos y qué comprobantes no tienen fecha proyectada" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ordenar la agenda y los pendientes del flujo de caja"
+ },
+ {
+  "version": "0.191.1-alpha",
+  "date": "2026-12-09",
+  "stage": "alpha",
+  "notes": "El filtro Solo productos comisionables excluye los renglones no comisionables en documentos antiguos sin snapshot, usando la configuración actual del producto; los renglones con snapshot conservan su criterio histórico.",
+  "changes": [
+   { "type": "fix", "scope": "sales-ledger", "title": "Aplicar la marca actual del producto en ventas antiguas sin snapshot al filtrar comisiones" },
+   { "type": "docs", "scope": "sales-ledger", "title": "Aclarar qué marca usa el reporte para documentos antiguos y nuevos" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ajustar el filtro de productos comisionables en ventas históricas"
+ },
+ {
   "version": "0.191.0-alpha",
   "date": "2026-12-08",
   "stage": "alpha",

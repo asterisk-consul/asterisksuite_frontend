@@ -2,6 +2,7 @@ export type FinancialResultsMetric =
   | 'sales_confirmed'
   | 'purchase_invoices'
   | 'purchase_invoices_paid'
+  | 'purchase_invoices_adjusted'
   | 'purchase_invoice_payments'
   | 'purchase_invoices_pending'
   | 'payments'
@@ -24,6 +25,7 @@ export interface FinancialResultsMetrics {
   sales_order_paid: FinancialResultsMoneyMap
   purchase_invoices: FinancialResultsMoneyMap
   purchase_invoices_paid: FinancialResultsMoneyMap
+  purchase_invoices_adjusted: FinancialResultsMoneyMap
   purchase_invoice_payments: FinancialResultsMoneyMap
   purchase_invoices_pending: FinancialResultsMoneyMap
   payments: FinancialResultsMoneyMap
@@ -45,11 +47,13 @@ export interface FinancialResultsCounts {
   orders_unpaid: FinancialResultsCountMap
   purchase_invoices: FinancialResultsCountMap
   purchase_invoices_paid: FinancialResultsCountMap
+  purchase_invoices_adjusted: FinancialResultsCountMap
   purchase_invoice_payments: FinancialResultsCountMap
   purchase_invoices_pending: FinancialResultsCountMap
   purchase_invoices_paid_full: FinancialResultsCountMap
   purchase_invoices_paid_partial: FinancialResultsCountMap
   purchase_invoices_unpaid: FinancialResultsCountMap
+  purchase_invoices_settled_by_adjustment: FinancialResultsCountMap
   payments: FinancialResultsCountMap
   invoice_payment_outflows: FinancialResultsCountMap
   non_invoice_payments: FinancialResultsCountMap
@@ -115,8 +119,9 @@ export interface FinancialResultsDetailRow {
   amount: string
   document_total_amount: string
   paid_amount: string | null
+  adjusted_amount: string | null
   pending_amount: string | null
-  payment_state: 'UNPAID' | 'PARTIAL' | 'PAID' | null
+  payment_state: 'UNPAID' | 'PARTIAL' | 'PAID' | 'SETTLED_BY_ADJUSTMENT' | null
   item_count: number
   expandable: boolean
 }
@@ -143,6 +148,7 @@ export interface FinancialResultsDocumentItems {
   currency_code: string
   document_total_amount: string
   paid_amount: string
+  adjusted_amount: string
   pending_amount: string
   items: Array<{
     id: string

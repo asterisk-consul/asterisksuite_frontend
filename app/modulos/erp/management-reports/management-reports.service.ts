@@ -31,7 +31,7 @@ export const useManagementReportsService = () => ({
   getConsolidatedCompanies: () => $fetch<ConsolidatedReportCompanyOption[]>('/api/backend/reports/management/consolidated/companies'),
   getFinancialResults: (body: { company_ids: string[]; date_from: string; date_to: string; ov_statuses?: number[] }) =>
     $fetch<FinancialResultsSummary>('/api/backend/reports/management/financial-results', { method: 'POST', body }),
-  getFinancialResultsDetail: (body: { company_id: string; date_from: string; date_to: string; metric: FinancialResultsMetric; ov_statuses?: number[]; currency_code?: string; account_key?: string; search?: string; payment_state?: 'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID'; page?: number; page_size?: number }) =>
+  getFinancialResultsDetail: (body: { company_id: string; date_from: string; date_to: string; metric: FinancialResultsMetric; ov_statuses?: number[]; currency_code?: string; account_key?: string; search?: string; payment_state?: 'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'SETTLED_BY_ADJUSTMENT'; page?: number; page_size?: number }) =>
     $fetch<FinancialResultsDetail>('/api/backend/reports/management/financial-results/detail', { method: 'POST', body }),
   getFinancialResultsDocumentItems: (body: { company_id: string; date_from: string; date_to: string; metric: FinancialResultsMetric; document_id: string; ov_statuses?: number[] }) =>
     $fetch<FinancialResultsDocumentItems>('/api/backend/reports/management/financial-results/document-items', { method: 'POST', body }),

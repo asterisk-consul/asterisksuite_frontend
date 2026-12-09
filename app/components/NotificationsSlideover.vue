@@ -7,6 +7,9 @@ import { useCreditCardsService } from '~/modulos/erp/credit-cards/credit-cards.s
 import { useChecksService } from '~/modulos/erp/checks/service/checks.service'
 import { useFiscalAuthorizationsService } from '~/modulos/erp/fiscal/service/fiscal-authorizations.service'
 import { useNotificationsService } from '~/modulos/erp/notifications/notifications.service'
+import { useCashFlowService, type CashFlowCommitmentAlert } from '~/modulos/erp/cash-flow/cash-flow.service'
+import { useCashFlowAccess } from '~/modulos/erp/cash-flow/useCashFlowAccess'
+import { formatCheckDate } from '~/modulos/erp/checks/utils/check-dates'
 import type { CheckNotificationAlerts } from '~/modulos/erp/checks/types/checks.types'
 
 const { isNotificationsSlideoverOpen } = useDashboard()
@@ -17,6 +20,11 @@ const {
 const toast = useToast()
 const fiscalAuthorizationsService = useFiscalAuthorizationsService()
 const notificationsService = useNotificationsService()
+const cashFlowService = useCashFlowService()
+const { companyId: cashFlowCompanyId, canRead: canReadCashFlow } = useCashFlowAccess()
+const cashFlowAlertRevision = useState('cash-flow:alert-revision', () => 0)
+const commitmentAlerts = ref<CashFlowCommitmentAlert[]>([])
+let commitmentAlertRequest = 0
 const busyNotificationId = ref<string | null>(null)
 const bulkAction = ref<'read' | 'dismiss' | null>(null)
 const personalActionsBusy = computed(() => busyNotificationId.value !== null || bulkAction.value !== null)
@@ -82,12 +90,14 @@ const checkAlertCards = computed(() => {
   ]
   return cards.filter(card => card.count > 0 && !isAlertDismissed(card.key))
 })
-const totalItems = computed(() => notifications.value.length + fiscalAlerts.value.length + treasuryAlerts.value.length + stockAlerts.value.length + oldAccountAlerts.value.length + checkAlertCards.value.length + Number(showCardSettlementAlert.value) + Number(showCorporateCardAlert.value))
+const visibleCommitmentAlerts = computed(() => canReadCashFlow.value ? commitmentAlerts.value : [])
+const totalItems = computed(() => notifications.value.length + fiscalAlerts.value.length + treasuryAlerts.value.length + stockAlerts.value.length + oldAccountAlerts.value.length + visibleCommitmentAlerts.value.length + checkAlertCards.value.length + Number(showCardSettlementAlert.value) + Number(showCorporateCardAlert.value))
 
 const fiscalAlertKey = (alert: any) => `FISCAL_AUTHORIZATION:${alert.id}`
 const treasuryAlertKey = (alert: any) => `TREASURY_OBLIGATION:${alert.id}`
 const stockAlertKey = (alert: any) => `STOCK_REPLENISHMENT:${alert.id}`
 const accountAlertKey = (alert: any) => `OLD_ACCOUNT_BALANCE:${alert.id}`
+const commitmentAlertKey = (alert: CashFlowCommitmentAlert) => `CASH_FLOW:${alert.id}:${alert.date}`
 
 function notificationIcon(type: string) {
   if (type.startsWith('TASK_')) {
@@ -206,9 +216,26 @@ async function loadOperationalAlerts() {
   await Promise.all(requests)
 }
 
+async function loadCommitmentAlerts() {
+  const request = ++commitmentAlertRequest
+  const company = cashFlowCompanyId.value
+  if (!canReadCashFlow.value || !company) {
+    commitmentAlerts.value = []
+    return
+  }
+  try {
+    const rows = await cashFlowService.getCommitmentAlerts()
+    if (request === commitmentAlertRequest && company === cashFlowCompanyId.value && canReadCashFlow.value) {
+      commitmentAlerts.value = rows.filter(alert => !isAlertDismissed(commitmentAlertKey(alert)))
+    }
+  } catch {
+    if (request === commitmentAlertRequest) commitmentAlerts.value = []
+  }
+}
+
 async function refreshAlerts() {
   await refreshDismissals()
-  await Promise.all([refresh(), loadFiscalAlerts(), loadTreasuryAlerts(), loadCheckAlerts(), loadCardAlerts(), loadOperationalAlerts()])
+  await Promise.all([refresh(), loadFiscalAlerts(), loadTreasuryAlerts(), loadCheckAlerts(), loadCardAlerts(), loadOperationalAlerts(), loadCommitmentAlerts()])
   setCompanyAlertCount(companyAlertCountFromCurrentAlerts())
 }
 
@@ -220,6 +247,7 @@ async function dismissCompanyAlert(key: string) {
     treasuryAlerts.value = treasuryAlerts.value.filter(alert => treasuryAlertKey(alert) !== key)
     stockAlerts.value = stockAlerts.value.filter(alert => stockAlertKey(alert) !== key)
     oldAccountAlerts.value = oldAccountAlerts.value.filter(alert => accountAlertKey(alert) !== key)
+    commitmentAlerts.value = commitmentAlerts.value.filter(alert => commitmentAlertKey(alert) !== key)
     setCompanyAlertCount(companyAlertCountFromCurrentAlerts())
     return true
   } catch {
@@ -245,6 +273,7 @@ function companyAlertCountFromCurrentAlerts() {
     + treasuryAlerts.value.length
     + stockAlerts.value.length
     + oldAccountAlerts.value.length
+    + visibleCommitmentAlerts.value.length
     + checkAlertCards.value.length
     + Number(showCardSettlementAlert.value)
     + Number(showCorporateCardAlert.value)
@@ -401,18 +430,24 @@ watch(canReadChecks, (canRead, couldRead) => {
   }
 }, { immediate: false })
 
-function refreshCheckAlertsOnFocus() {
+function refreshTreasuryAlertsOnFocus() {
   if (document.visibilityState !== 'visible') return
-  void loadCheckAlerts().then(() => setCompanyAlertCount(companyAlertCountFromCurrentAlerts()))
+  void Promise.all([loadCheckAlerts(), loadCommitmentAlerts()]).then(() => setCompanyAlertCount(companyAlertCountFromCurrentAlerts()))
 }
+
+watch([cashFlowCompanyId, canReadCashFlow, cashFlowAlertRevision], async ([company], [previousCompany]) => {
+  if (company !== previousCompany) commitmentAlerts.value = []
+  await loadCommitmentAlerts()
+  setCompanyAlertCount(companyAlertCountFromCurrentAlerts())
+})
 
 onMounted(() => {
   void refreshAlerts()
-  document.addEventListener('visibilitychange', refreshCheckAlertsOnFocus)
+  document.addEventListener('visibilitychange', refreshTreasuryAlertsOnFocus)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', refreshCheckAlertsOnFocus)
+  document.removeEventListener('visibilitychange', refreshTreasuryAlertsOnFocus)
 })
 </script>
 
@@ -525,7 +560,18 @@ onBeforeUnmount(() => {
         Al abrir u ocultar un aviso, desaparece hasta mañana. Si sigue pendiente, vuelve a aparecer; al resolverlo, deja de mostrarse.
       </p>
 
-      <div v-if="notifications.length && (checkAlertCards.length || fiscalAlerts.length || treasuryAlerts.length || stockAlerts.length || oldAccountAlerts.length || showCardSettlementAlert || showCorporateCardAlert)" class="border-t border-default my-3" />
+      <div v-if="notifications.length && (checkAlertCards.length || fiscalAlerts.length || treasuryAlerts.length || stockAlerts.length || oldAccountAlerts.length || visibleCommitmentAlerts.length || showCardSettlementAlert || showCorporateCardAlert)" class="border-t border-default my-3" />
+      <section v-if="visibleCommitmentAlerts.length" class="mb-4 flex flex-col gap-2">
+        <p class="text-xs font-semibold text-muted">Compromisos de flujo de caja</p>
+        <div v-for="alert in visibleCommitmentAlerts" :key="commitmentAlertKey(alert)" class="flex items-start gap-3 rounded-lg border border-default p-3">
+          <UIcon name="i-lucide-calendar-clock" class="mt-0.5 size-5 shrink-0 text-warning" />
+          <NuxtLink :to="alert.href" class="min-w-0 flex-1 text-sm hover:text-primary" @click="isNotificationsSlideoverOpen = false">
+            <p class="font-medium">{{ alert.direction === 'IN' ? 'Cobrar' : 'Pagar' }} · {{ alert.party_name || alert.title }}</p>
+            <p class="mt-0.5 text-xs text-muted">{{ alert.party_name ? `${alert.title} · ` : '' }}{{ formatCheckDate(alert.date) }} · {{ formatAlertAmount(alert.amount, alert.currency_code) }}</p>
+          </NuxtLink>
+          <UButton icon="i-lucide-clock" aria-label="Ocultar hasta mañana" title="Ocultar hasta mañana" color="neutral" variant="ghost" size="xs" :loading="busyNotificationId === commitmentAlertKey(alert)" @click="() => { void dismissCompanyAlert(commitmentAlertKey(alert)) }" />
+        </div>
+      </section>
 
       <div v-if="checkAlertCards.length" class="space-y-1">
         <p class="px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted">Cheques</p>

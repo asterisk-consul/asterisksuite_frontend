@@ -1,17 +1,31 @@
 <script setup lang="ts">
 import type { CurrentAccount } from '~/modulos/erp/current-accounts/types/current-accounts.types'
 import { useCurrentAccounts } from '~/modulos/erp/current-accounts/composables/useCurrentAccounts'
+import { useCurrentAccountsService, type SmallBalanceCandidate } from '~/modulos/erp/current-accounts/service/current-accounts.service'
 
-const props = defineProps<{ open: boolean; account: CurrentAccount; balance: number }>()
+const props = defineProps<{ open: boolean; account: CurrentAccount; balance: number; canAssociate: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; saved: [] }>()
 const toast = useToast()
 const { addEntry } = useCurrentAccounts()
+const service = useCurrentAccountsService()
 const loading = ref(false)
 const targetBalance = ref(0)
 const reason = ref('')
 const date = ref(today())
+const showDocuments = ref(false)
+const loadingDocuments = ref(false)
+const documents = ref<SmallBalanceCandidate[]>([])
+const selectedIds = ref<string[]>([])
+const documentsError = ref('')
+let request = 0
 
 watch(() => props.open, (open) => {
+  request++
+  showDocuments.value = false
+  selectedIds.value = []
+  documents.value = []
+  loadingDocuments.value = false
+  documentsError.value = ''
   if (open) {
     targetBalance.value = Number(props.balance)
     reason.value = ''
@@ -19,13 +33,42 @@ watch(() => props.open, (open) => {
   }
 })
 
-const difference = computed(() => Number((targetBalance.value - Number(props.balance)).toFixed(2)))
-const formatCurrency = (value: number) => new Intl.NumberFormat('es-AR', {
-  style: 'currency', currency: 'ARS', maximumFractionDigits: 2,
+const hasTarget = computed(() => targetBalance.value != null
+  && String(targetBalance.value).trim() !== ''
+  && Number.isFinite(Number(targetBalance.value)))
+const difference = computed(() => hasTarget.value ? Number((Number(targetBalance.value) - Number(props.balance)).toFixed(2)) : 0)
+const baseCurrency = computed(() => props.account.currency_code ?? 'ARS')
+const formatCurrency = (value: number, currency = baseCurrency.value) => new Intl.NumberFormat('es-AR', {
+  style: 'currency', currency, maximumFractionDigits: 2,
 }).format(value)
+const selectedDocuments = computed(() => documents.value.filter(document => selectedIds.value.includes(document.id)))
+const selectedAmount = computed(() => Number(selectedDocuments.value.reduce((sum, document) => sum + (document.pending_base_amount ?? 0), 0).toFixed(2)))
+const overBudget = computed(() => selectedDocuments.value.length > 0 && selectedAmount.value > -difference.value)
+const documentOptions = computed(() => documents.value.map(document => ({
+  value: document.id,
+  label: `${document.document_type_code} #${document.number}${document.description ? ` · ${document.description}` : ''}`,
+  description: `Pendiente ${formatCurrency(document.pending_amount, document.currency_code)}${document.currency_code === baseCurrency.value
+    ? '' : document.pending_base_amount == null ? ' · Sin cotización registrada' : ` · ${formatCurrency(document.pending_base_amount)} en cuenta corriente`}`,
+  disabled: !document.pending_base_amount,
+})))
+
+async function loadDocuments() {
+  const current = ++request
+  showDocuments.value = true
+  loadingDocuments.value = true
+  documentsError.value = ''
+  try {
+    const result = await service.getSmallBalanceCandidates(props.account.party_id)
+    if (current === request) documents.value = result
+  } catch (error: any) {
+    if (current === request) documentsError.value = error?.data?.message ?? 'No se pudieron consultar los remanentes.'
+  } finally {
+    if (current === request) loadingDocuments.value = false
+  }
+}
 
 async function submit() {
-  if (loading.value) return
+  if (loading.value || !hasTarget.value || !date.value || overBudget.value || selectedDocuments.value.length > 20) return
   if (Math.abs(difference.value) < 0.01) {
     toast.add({ title: 'El saldo correcto es igual al saldo actual', color: 'warning' })
     return
@@ -36,10 +79,23 @@ async function submit() {
   }
   try {
     loading.value = true
-    await addEntry({
+    const result = selectedDocuments.value.length
+      ? await service.correctBalanceWithDocuments(props.account.party_id, {
+          expected_balance: Number(props.balance),
+          target_balance: Number(targetBalance.value),
+          date: date.value,
+          reason: reason.value.trim(),
+          documents: selectedDocuments.value.map(document => ({
+            document_id: document.id,
+            expected_amount: document.pending_amount,
+            expected_base_amount: document.pending_base_amount!,
+          })),
+        })
+      : null
+    if (!result) await addEntry({
       party_id: props.account.party_id,
       party_type: props.account.party_type,
-      currency_code: 'ARS',
+      currency_code: baseCurrency.value,
       type: 'ADJUSTMENT',
       amount: Math.abs(difference.value),
       balance_effect: difference.value > 0 ? 'INCREASE' : 'DECREASE',
@@ -47,7 +103,11 @@ async function submit() {
       reference_type: 'manual_balance_correction',
       date: date.value,
     })
-    toast.add({ title: 'Ajuste registrado', description: `Nuevo saldo: ${formatCurrency(targetBalance.value)}`, color: 'success' })
+    toast.add({
+      title: 'Ajuste registrado',
+      description: `Nuevo saldo ${formatCurrency(result?.balance ?? Number(targetBalance.value))}${result ? ` · Comprobantes cerrados ${result.document_count}` : ''}`,
+      color: 'success',
+    })
     emit('update:open', false)
     emit('saved')
   } catch (error: any) {
@@ -94,6 +154,29 @@ async function submit() {
         <UFormField label="Saldo correcto" description="Podés ingresar un importe positivo, cero o negativo." required>
           <UInput v-model.number="targetBalance" type="number" step="0.01" size="lg" class="w-full" />
         </UFormField>
+        <section v-if="canAssociate && (difference < 0 || showDocuments)" class="flex flex-col gap-3 rounded-lg border border-default p-3">
+          <UButton
+            v-if="!showDocuments"
+            label="Asociar remanentes de comprobantes"
+            icon="i-lucide-link"
+            variant="outline"
+            class="self-start"
+            @click="loadDocuments"
+          />
+          <template v-else>
+            <UFormField label="Comprobantes a saldar" description="Podés usar parte o todo el ajuste para cerrar remanentes.">
+              <USelectMenu v-model="selectedIds" multiple value-key="value" :items="documentOptions" :loading="loadingDocuments" :disabled="loading" placeholder="Seleccioná los comprobantes" class="w-full" />
+            </UFormField>
+            <p v-if="documentsError" class="text-sm text-error" role="alert">{{ documentsError }}</p>
+            <p v-else-if="!loadingDocuments && !documentOptions.length" class="text-sm text-muted">No hay remanentes dentro de los límites para este tercero.</p>
+            <p v-else-if="overBudget" class="text-sm text-error" role="alert">Los remanentes seleccionados superan la reducción de la cuenta.</p>
+            <p v-else-if="selectedDocuments.length > 20" class="text-sm text-error">Seleccioná hasta 20 comprobantes por ajuste.</p>
+            <p v-else-if="selectedDocuments.length" class="text-sm text-muted">
+              Aplicado a comprobantes {{ formatCurrency(selectedAmount) }} · Resto del ajuste {{ formatCurrency(-difference - selectedAmount) }}
+            </p>
+            <UButton v-if="documentsError" label="Reintentar" variant="ghost" size="xs" class="self-start" @click="loadDocuments" />
+          </template>
+        </section>
         <UFormField label="Fecha" required>
           <UInput v-model="date" type="date" size="lg" class="w-full" />
         </UFormField>
@@ -105,7 +188,7 @@ async function submit() {
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancelar" variant="ghost" :disabled="loading" @click="emit('update:open', false)" />
-        <UButton label="Registrar movimiento de ajuste" icon="i-lucide-check" :loading="loading" :disabled="loading" @click="submit" />
+        <UButton :label="selectedDocuments.length ? 'Registrar ajuste y saldar comprobantes' : 'Registrar movimiento de ajuste'" icon="i-lucide-check" :loading="loading" :disabled="loading || !hasTarget || !date || !reason.trim() || overBudget || selectedDocuments.length > 20" @click="submit" />
       </div>
     </template>
   </UModal>

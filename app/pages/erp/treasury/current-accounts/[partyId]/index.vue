@@ -15,12 +15,18 @@ import CurrentAccountEntryDetailsModal from '~/components/current-account/Curren
 import CurrentAccountExport from '~/components/current-account/CurrentAccountExport.vue'
 import AdjustBalanceModal from '~/components/current-account/AdjustBalanceModal.vue'
 import CurrentAccountWithholdingModal from '~/components/current-account/CurrentAccountWithholdingModal.vue'
+import ApplyExistingWithholdingsDialog from '~/components/current-account/ApplyExistingWithholdingsDialog.vue'
+import SmallBalanceReconciliationDialog from '~/components/current-account/SmallBalanceReconciliationDialog.vue'
 import { useCurrentAccountsService } from '~/modulos/erp/current-accounts/service/current-accounts.service'
+import { useRoles } from '~/modulos/access-control/composables/useRoles'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { isOwnerOrAdmin } = useCompanyRole()
+const { hasPermission } = useRoles()
+const canLinkBalanceAdjustment = computed(() => isOwnerOrAdmin.value
+  || ['treasury.current_accounts.create', 'payments.read', 'payments.update'].every(hasPermission))
 
 const { statement, entries: storeEntries, loading, fetchStatement, fetchEntries } = useCurrentAccounts()
 
@@ -39,6 +45,8 @@ useBreadcrumbEntityLabel(
 )
 const showAdjustBalance = ref(false)
 const showWithholdingModal = ref(false)
+const showApplyExistingWithholdings = ref(false)
+const showSmallBalanceDialog = ref(false)
 const showDeleteConfirmation = ref(false)
 const deletingOpeningBalance = ref(false)
 const pendingManualAdjustment = ref<any | null>(null)
@@ -260,12 +268,30 @@ const nuevoMovimientoItems = computed(() => {
 
 const accountActionItems = computed(() => [
   [
+    ...(account.value && ['CUSTOMER', 'SUPPLIER'].includes(account.value.party_type)
+      && (isOwnerOrAdmin.value || hasPermission('payments.update'))
+      ? [{
+          label: 'Cerrar diferencias de comprobantes',
+          description: 'Ajustá saldos iniciales, facturas y órdenes de venta',
+          icon: 'i-lucide-circle-dollar-sign',
+          onSelect: () => { showSmallBalanceDialog.value = true },
+        }]
+      : []),
     ...(account.value && ['CUSTOMER', 'SUPPLIER', 'SERVICE_PROVIDER', 'UTILITY', 'FINANCIAL', 'TAX_AUTHORITY'].includes(account.value.party_type)
       ? [{
           label: 'Registrar retención',
           description: 'Impacta la cuenta corriente y el registro fiscal, sin crear un pago',
           icon: 'i-lucide-hand-coins',
           onSelect: () => { showWithholdingModal.value = true },
+        }]
+      : []),
+    ...(account.value && ['CUSTOMER', 'SUPPLIER'].includes(account.value.party_type)
+      && (isOwnerOrAdmin.value || hasPermission('treasury.current_accounts.create'))
+      ? [{
+          label: 'Imputar retenciones existentes',
+          description: 'Aplicá retenciones ya registradas a facturas o saldos iniciales pendientes',
+          icon: 'i-lucide-list-checks',
+          onSelect: () => { showApplyExistingWithholdings.value = true },
         }]
       : []),
     {
@@ -356,7 +382,7 @@ const accountActionItems = computed(() => [
       />
     </section>
 
-    <AdvanceAvailabilityNotice v-if="account" :party-id="String(route.params.partyId)" :type="account.party_type === 'CUSTOMER' ? 'COLLECTION' : 'PAYMENT'" @resolved="reloadAccount" />
+    <AdvanceAvailabilityNotice v-if="account" :party-id="String(route.params.partyId)" :type="account.party_type === 'CUSTOMER' ? 'COLLECTION' : 'PAYMENT'" include-unassigned-payments @resolved="reloadAccount" />
 
     <UTabs
       v-model="activeAccountTab"
@@ -410,6 +436,7 @@ const accountActionItems = computed(() => [
       v-model:open="showAdjustBalance"
       :account="account"
       :balance="balance"
+      :can-associate="['CUSTOMER', 'SUPPLIER'].includes(account.party_type) && canLinkBalanceAdjustment"
       @saved="reloadAccount"
     />
 
@@ -418,6 +445,24 @@ const accountActionItems = computed(() => [
       v-model:open="showWithholdingModal"
       :account="account"
       :balance="balance"
+      @saved="reloadAccount"
+    />
+
+    <ApplyExistingWithholdingsDialog
+      v-if="account && ['CUSTOMER', 'SUPPLIER'].includes(account.party_type)"
+      v-model:open="showApplyExistingWithholdings"
+      :party-id="partyId"
+      :party-name="account.party?.name"
+      :party-type="account.party_type"
+      @saved="reloadAccount"
+    />
+
+    <SmallBalanceReconciliationDialog
+      v-if="account && ['CUSTOMER', 'SUPPLIER'].includes(account.party_type)"
+      v-model:open="showSmallBalanceDialog"
+      :party-id="partyId"
+      :party-name="account.party?.name"
+      :can-configure="isOwnerOrAdmin"
       @saved="reloadAccount"
     />
 
@@ -469,7 +514,7 @@ const accountActionItems = computed(() => [
           <p class="mt-1 text-sm text-muted">
             {{ pendingManualAdjustment?.description || 'Ajuste manual' }} · {{ pendingManualAdjustment?.date ? new Date(pendingManualAdjustment.date).toLocaleDateString('es-AR') : '' }}
           </p>
-          <p class="mt-2 text-sm">Solo se eliminan ajustes manuales. Facturas y pagos deben anularse desde sus módulos.</p>
+          <p class="mt-2 text-sm">Si el ajuste está vinculado a un comprobante, se restituirá el pendiente correspondiente.</p>
         </div>
       </template>
       <template #footer>

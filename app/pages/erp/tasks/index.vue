@@ -237,6 +237,7 @@ const calendarView = ref<'MONTH' | 'WEEK'>('MONTH')
 const calendarSearch = ref('')
 const calendarMemberId = ref('ALL')
 const boardListSearch = ref('')
+const mobileListSort = ref<'BOARD' | 'DUE' | 'PRIORITY' | 'UPDATED'>('BOARD')
 const boardListShowSubtasks = ref(true)
 const timelineScale = ref<'WEEK' | 'MONTH' | 'QUARTER'>('MONTH')
 const timelineSearch = ref('')
@@ -359,6 +360,16 @@ const visibleBoardListRows = computed(() => {
     if (!query) return true
     return `${row.key} ${row.title} ${row.list} ${row.priority} ${row.assignee} ${row.due} ${row.time} ${row.remaining} ${row.client} ${row.categoryName} ${row.labelsText}`.toLocaleLowerCase('es').includes(query)
   })
+})
+const mobileBoardListRows = computed(() => {
+  const rows = [...visibleBoardListRows.value]
+  const priorityOrder: Record<TaskRecord['priority'], number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 }
+  if (mobileListSort.value === 'DUE') {
+    return rows.sort((a, b) => (a.task.due_at ? new Date(a.task.due_at).getTime() : Number.POSITIVE_INFINITY) - (b.task.due_at ? new Date(b.task.due_at).getTime() : Number.POSITIVE_INFINITY))
+  }
+  if (mobileListSort.value === 'PRIORITY') return rows.sort((a, b) => priorityOrder[a.task.priority] - priorityOrder[b.task.priority])
+  if (mobileListSort.value === 'UPDATED') return rows.sort((a, b) => new Date(b.task.updated_at ?? 0).getTime() - new Date(a.task.updated_at ?? 0).getTime())
+  return rows
 })
 const hasBoardSummaryFilters = computed(() => activeBoardFilterCount.value > 0)
 const boardSummary = computed(() => {
@@ -501,6 +512,15 @@ const calendarWeeks = computed(() => {
       return { ...bar, lane }
     })
     return { cells: weekCells, bars: barsWithLanes }
+  })
+})
+const calendarAgendaRows = computed<BoardTaskRow[]>(() => {
+  const rows = new Map<string, BoardTaskRow>()
+  for (const week of calendarWeeks.value) for (const row of week.bars) rows.set(row.id, row)
+  return [...rows.values()].sort((a, b) => {
+    const aDate = a.task.start_at ?? a.task.due_at
+    const bDate = b.task.start_at ?? b.task.due_at
+    return (aDate ? new Date(aDate).getTime() : Number.POSITIVE_INFINITY) - (bDate ? new Date(bDate).getTime() : Number.POSITIVE_INFINITY)
   })
 })
 const timelineVisibleRows = computed(() => boardTaskRows.value.filter(row => {
@@ -2617,7 +2637,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-full overflow-x-clip px-4 pb-10 sm:px-6'">
+  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-full overflow-x-clip px-2 pb-8 sm:px-6 sm:pb-10'">
     <div class="flex flex-col" :class="boardWorkspaceExpanded ? 'min-h-[calc(100dvh-6rem)] gap-3' : 'gap-5'">
     <AppPageHeader :title="boardTitle" :hide-sidebar-toggle="boardWorkspaceExpanded" description="Organizá el trabajo de la empresa y vinculá tareas con clientes cuando haga falta.">
       <template #links>
@@ -2629,7 +2649,8 @@ onBeforeUnmount(() => {
           variant="outline"
           to="/erp/tasks"
         />
-        <UButton label="Compartidas" icon="i-lucide-share-2" color="neutral" variant="outline" to="/erp/tasks/shared" />
+        <UButton label="Compartidas" icon="i-lucide-share-2" color="neutral" variant="outline" class="hidden sm:inline-flex" to="/erp/tasks/shared" />
+        <UButton icon="i-lucide-share-2" color="neutral" variant="outline" class="sm:hidden" aria-label="Tareas compartidas" title="Tareas compartidas" to="/erp/tasks/shared" />
         <UButton
           :icon="boardWorkspaceExpanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
           color="neutral"
@@ -2639,7 +2660,8 @@ onBeforeUnmount(() => {
           :aria-pressed="boardWorkspaceExpanded"
           @click="toggleWorkspaceExpanded"
         />
-        <UButton v-if="hasTaskPermission('tasks.create')" label="Nuevo tablero" icon="i-lucide-plus" variant="outline" @click="openBoardModal" />
+        <UButton v-if="hasTaskPermission('tasks.create')" label="Nuevo tablero" icon="i-lucide-plus" variant="outline" class="hidden sm:inline-flex" @click="openBoardModal" />
+        <UButton v-if="hasTaskPermission('tasks.create')" icon="i-lucide-plus" variant="outline" class="sm:hidden" aria-label="Nuevo tablero" title="Nuevo tablero" @click="openBoardModal" />
         <UPopover v-if="hasTaskPermission('tasks.update') || (!loading && isOwnerOrAdmin)" v-model:open="taskSettingsMenuOpen" :content="{ align: 'end', sideOffset: 8 }">
           <UButton icon="i-lucide-settings-2" color="neutral" variant="outline" aria-label="Configuración de tareas" title="Configuración de tareas" />
           <template #content>
@@ -2705,7 +2727,10 @@ onBeforeUnmount(() => {
             <span v-if="boardPeopleExtraCount" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-elevated text-xs font-semibold text-muted" :title="`${boardPeopleExtraCount} personas más`">+{{ boardPeopleExtraCount }}</span>
           </div>
           <UPopover v-model:open="filterOpen" :content="{ side: 'bottom', align: 'end', sideOffset: 8, collisionPadding: 12, avoidCollisions: true }">
-            <UButton :label="activeBoardFilterCount ? `Filtrar · ${activeBoardFilterCount}` : 'Filtrar'" icon="i-lucide-list-filter" :color="activeBoardFilterCount ? 'primary' : 'neutral'" variant="outline" />
+            <UButton icon="i-lucide-list-filter" :color="activeBoardFilterCount ? 'primary' : 'neutral'" variant="outline" :aria-label="activeBoardFilterCount ? `Filtrar, ${activeBoardFilterCount} filtros activos` : 'Filtrar tablero'" :title="activeBoardFilterCount ? `Filtrar · ${activeBoardFilterCount}` : 'Filtrar'">
+              <span class="hidden sm:inline">{{ activeBoardFilterCount ? `Filtrar · ${activeBoardFilterCount}` : 'Filtrar' }}</span>
+              <UBadge v-if="activeBoardFilterCount" class="sm:hidden" color="primary" variant="subtle" size="xs">{{ activeBoardFilterCount }}</UBadge>
+            </UButton>
             <template #content>
               <div class="flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto overscroll-contain p-4" :style="{ maxHeight: 'var(--reka-popper-available-height, calc(100dvh - 2rem))' }">
                 <div class="flex items-center justify-between"><h3 class="font-semibold">Filtrar tablero</h3><UButton label="Limpiar" color="neutral" variant="ghost" size="xs" :disabled="!activeBoardFilterCount" @click="resetBoardFilters" /></div>
@@ -2745,7 +2770,8 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </UPopover>
-          <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" :disabled="!board" @click="board?.columns[0] && openNewTask(board.columns[0])" />
+          <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" class="hidden sm:inline-flex" :disabled="!board" @click="board?.columns[0] && openNewTask(board.columns[0])" />
+          <UButton v-if="hasTaskPermission('tasks.create')" icon="i-lucide-plus" class="sm:hidden" aria-label="Nueva tarea" title="Nueva tarea" :disabled="!board" @click="board?.columns[0] && openNewTask(board.columns[0])" />
         </div>
       </div>
 
@@ -2755,13 +2781,14 @@ onBeforeUnmount(() => {
       <UAlert v-if="activeBoardFilterCount" color="info" variant="subtle" icon="i-lucide-list-filter" title="Filtros activos" description="El arrastre de tareas se pausa mientras ves resultados filtrados. Limpiá los filtros para volver a moverlas entre listas." />
       <UAlert v-if="moving" color="neutral" variant="subtle" icon="i-lucide-loader-circle" title="Guardando el nuevo estado…" />
 
-      <div v-if="board" class="pb-2" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
-        <div class="grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
+      <div v-if="board" class="task-board-scroll pb-2" :data-scroll-mode="boardViewSettings.scrollMode" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
+        <div class="task-board-grid grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
           <section
             v-for="column in visibleBoardColumns"
             :key="column.id"
             :data-task-column="column.id"
-            class="flex flex-col rounded-xl border border-default bg-elevated/25 transition-[background-color,border-color,box-shadow] duration-200"
+            :data-collapsed="isColumnCollapsed(column)"
+            class="task-board-column flex flex-col rounded-xl border border-default bg-elevated/25 transition-[background-color,border-color,box-shadow] duration-200"
             :class="[
               { 'border-primary bg-primary/5 ring-2 ring-primary/20': dragOverColumnId === column.id },
               isColumnCollapsed(column)
@@ -2837,7 +2864,7 @@ onBeforeUnmount(() => {
             <p v-if="column.limited" class="px-3 pb-3 text-xs text-muted">Se muestran las primeras 100 tareas de esta columna.</p>
             </template>
           </section>
-        <section v-if="hasTaskPermission('tasks.create')" class="flex min-h-20 flex-col rounded-xl border border-dashed border-default bg-elevated/20 p-2" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full min-h-0' : 'self-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-[340px] min-w-[340px]' : 'w-full min-w-[275px]']">
+        <section v-if="hasTaskPermission('tasks.create')" class="task-board-new-column flex min-h-20 flex-col rounded-xl border border-dashed border-default bg-elevated/20 p-2" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full min-h-0' : 'self-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-[340px] min-w-[340px]' : 'w-full min-w-[275px]']">
           <form v-if="showNewColumnForm" class="space-y-2" @submit.prevent="addColumn">
             <UInput v-model="newColumnName" autofocus maxlength="80" placeholder="Introduce el nombre de la lista…" class="w-full" />
             <div class="flex items-center gap-2"><UButton type="submit" label="Añadir lista" size="sm" :loading="creatingColumn" :disabled="!newColumnName.trim()"/><UButton type="button" icon="i-lucide-x" color="neutral" variant="ghost" size="sm" aria-label="Cancelar" @click="cancelNewColumn"/></div>
@@ -2870,11 +2897,11 @@ onBeforeUnmount(() => {
             </template>
           </UPopover>
         </div>
-        <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-4">
           <UPageCard v-for="metric in boardSummaryMetrics" :key="metric.label" variant="subtle" class="bg-elevated/30"><div class="flex items-center gap-3"><span class="flex size-11 items-center justify-center rounded-xl bg-muted/50"><UIcon :name="metric.icon" class="size-5 text-primary"/></span><div><p class="text-2xl font-semibold">{{ metric.value }}</p><p class="text-sm font-medium">{{ metric.label }}</p><p class="text-xs text-muted">{{ metric.detail }}</p></div></div></UPageCard>
         </div>
         <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <UPageCard variant="subtle" class="min-w-0 sm:col-span-2 xl:col-span-4"><div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-5 text-primary"/></span><div class="min-w-0"><p class="text-2xl font-semibold">{{ boardTimeSummaryLoading ? '…' : formatWorkedTime(boardTimeSummary?.total_minutes ?? 0) }}</p><p class="text-sm font-medium">Tiempo registrado</p><p class="text-xs text-muted">En los últimos 7 días, según los filtros activos.</p></div></div><div class="flex flex-col items-start gap-1 sm:items-end"><UButton v-if="(boardTimeSummary?.without_time_count ?? 0) > 0" :label="`Ver ${boardTimeSummary?.without_time_count} tareas sin registro`" icon="i-lucide-list-todo" color="neutral" variant="outline" size="sm" :disabled="boardTimeSummaryLoading" @click="noTimeTasksModalOpen = true"/><p v-else-if="boardTimeSummaryLoading" class="text-sm text-muted">Buscando tareas sin registro…</p><p v-else class="text-sm text-muted">No hay tareas recientes sin registro de tiempo.</p><p v-if="boardTimeSummary?.without_time_count" class="text-xs text-muted">Sin carga de tiempo durante el mismo período.</p></div></div></UPageCard>
+        <UPageCard variant="subtle" class="col-span-2 min-w-0 sm:col-span-2 xl:col-span-4"><div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-5 text-primary"/></span><div class="min-w-0"><p class="text-2xl font-semibold">{{ boardTimeSummaryLoading ? '…' : formatWorkedTime(boardTimeSummary?.total_minutes ?? 0) }}</p><p class="text-sm font-medium">Tiempo registrado</p><p class="text-xs text-muted">En los últimos 7 días, según los filtros activos.</p></div></div><div class="flex flex-col items-start gap-1 sm:items-end"><UButton v-if="(boardTimeSummary?.without_time_count ?? 0) > 0" :label="`Ver ${boardTimeSummary?.without_time_count} tareas sin registro`" icon="i-lucide-list-todo" color="neutral" variant="outline" size="sm" :disabled="boardTimeSummaryLoading" @click="noTimeTasksModalOpen = true"/><p v-else-if="boardTimeSummaryLoading" class="text-sm text-muted">Buscando tareas sin registro…</p><p v-else class="text-sm text-muted">No hay tareas recientes sin registro de tiempo.</p><p v-if="boardTimeSummary?.without_time_count" class="text-xs text-muted">Sin carga de tiempo durante el mismo período.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Resumen de estado</h3><p class="text-sm text-muted">Distribución de las tareas por lista.</p><div class="mt-5 flex min-h-64 flex-wrap items-center justify-center gap-8 lg:justify-around"><div class="relative size-56 shrink-0 rounded-full p-8" :style="boardStatusChartStyle"><div class="flex size-full flex-col items-center justify-center rounded-full bg-default text-center"><span class="text-4xl font-semibold">{{ boardSummary.total }}</span><span class="max-w-28 text-sm font-medium text-muted">Tareas en el tablero</span></div></div><div class="flex min-w-40 flex-col gap-3"> <div v-for="(status, index) in boardStatusSummary" :key="status.id" class="flex items-center gap-2 text-sm"><span class="size-3 shrink-0 rounded-sm" :style="{ backgroundColor: boardStatusColors[index % boardStatusColors.length] }"/><span class="min-w-0 flex-1 truncate">{{ status.name }}</span><span class="text-muted">{{ status.count }}</span></div><p v-if="!boardStatusSummary.length" class="text-sm text-muted">Este tablero todavía no tiene listas.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><div class="flex items-start justify-between gap-3"><div><h3 class="font-semibold">Actividad reciente</h3><p class="text-sm text-muted">Avisos de tareas de este tablero que te involucran.</p></div><UIcon name="i-lucide-activity" class="size-5 shrink-0 text-muted"/></div><div v-if="summaryActivityLoading" class="mt-4 flex flex-col gap-3"><USkeleton v-for="item in 3" :key="item" class="h-14 w-full"/></div><div v-else-if="recentBoardActivities.length" class="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto pr-1"><button v-for="activity in recentBoardActivities" :key="activity.id" type="button" class="flex min-w-0 items-start gap-3 rounded-lg p-2 text-left transition hover:bg-elevated/60" @click="activity.target_path && router.push(activity.target_path)"><span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{{ (activity.actor?.name ?? 'Sistema').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</span><span class="min-w-0 flex-1"><span class="block text-sm"><strong>{{ activity.actor?.name ?? 'Sistema' }}</strong> {{ activity.title.toLocaleLowerCase('es') }}</span><span class="block truncate text-sm text-primary">{{ activity.message }}</span><span class="mt-1 block text-xs text-muted">{{ formatCommentDate(activity.created_at) }}</span></span><UIcon name="i-lucide-arrow-up-right" class="mt-1 size-4 shrink-0 text-muted"/></button></div><div v-else class="flex min-h-56 flex-col items-center justify-center text-center"><UIcon name="i-lucide-message-square-text" class="size-9 text-muted"/><p class="mt-3 font-medium">Aún no hay actividad reciente</p><p class="mt-1 text-sm text-muted">Los avisos relacionados con tareas del tablero aparecerán acá.</p></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Desglose de prioridad</h3><p class="text-sm text-muted">Distribución de la prioridad de las tareas visibles.</p><div class="mt-5 flex h-56 items-end justify-around gap-3 border-b border-default px-2 pb-2"><div v-for="item in boardPrioritySummary" :key="item.value" class="flex h-full min-w-12 flex-1 flex-col items-center justify-end gap-2"><span class="text-sm text-muted">{{ item.count }}</span><span class="flex w-full max-w-16 items-end justify-center rounded-t bg-muted/50" :style="{ height: '72%' }"><span class="w-full rounded-t bg-primary/60" :style="{ height: `${item.percent}%` }"/></span><div class="flex items-center gap-1 text-xs text-muted"><UIcon :name="item.icon" class="size-3.5" :class="item.value === 'URGENT' ? 'text-error' : item.value === 'HIGH' ? 'text-warning' : item.value === 'LOW' ? 'text-info' : 'text-muted'"/><span>{{ item.label }}</span></div></div></div></UPageCard>
@@ -2884,23 +2911,67 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <section v-else-if="activeBoardTab === 'LIST'" class="min-w-0 overflow-x-auto">
-        <div class="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <UInput v-model="boardListSearch" icon="i-lucide-search" placeholder="Buscar actividad…" class="w-full max-w-sm" aria-label="Buscar en todas las tareas de la lista" clearable />
-          <div class="flex items-center gap-2">
-            <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" :disabled="!board?.columns.length" @click="board?.columns[0] && openNewTask(board.columns[0])" />
+        <div class="mb-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <UInput v-model="boardListSearch" icon="i-lucide-search" placeholder="Buscar actividad…" class="w-full sm:max-w-sm" aria-label="Buscar en todas las tareas de la lista" clearable />
+          <div class="flex min-w-0 items-center gap-2">
+            <UPopover v-model:open="filterOpen" :content="{ side: 'bottom', align: 'end', sideOffset: 8, collisionPadding: 12, avoidCollisions: true }">
+              <UButton icon="i-lucide-list-filter" :color="activeBoardFilterCount ? 'primary' : 'neutral'" variant="outline" class="md:hidden" :aria-label="activeBoardFilterCount ? `Filtrar, ${activeBoardFilterCount} filtros activos` : 'Filtrar tareas'" title="Filtrar tareas">
+                <UBadge v-if="activeBoardFilterCount" color="primary" variant="subtle" size="xs">{{ activeBoardFilterCount }}</UBadge>
+              </UButton>
+              <template #content>
+                <div class="flex w-[min(24rem,calc(100vw-1rem))] flex-col gap-3 overflow-y-auto overscroll-contain p-4" :style="{ maxHeight: 'var(--reka-popper-available-height, calc(100dvh - 2rem))' }">
+                  <div class="flex items-center justify-between"><h3 class="font-semibold">Filtrar tareas</h3><UButton label="Limpiar" color="neutral" variant="ghost" size="xs" :disabled="!activeBoardFilterCount" @click="resetBoardFilters" /></div>
+                  <UFormField label="Miembros"><USelectMenu v-model="taskFilters.member_ids" :items="boardFilterMemberOptions" value-key="value" multiple searchable placeholder="Todos los miembros" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Cliente"><USelectMenu v-model="taskFilters.party_ids" :items="clientFilterOptions" value-key="value" multiple searchable v-model:search-term="partyFilterSearch" :loading="partySearchLoading" placeholder="Todos los clientes" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Etiquetas"><USelectMenu v-model="taskFilters.label_ids" :items="labelOptions" value-key="value" multiple searchable placeholder="Todas las etiquetas" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Categorías"><USelectMenu v-model="taskFilters.category_ids" :items="categoryFilterOptions" value-key="value" multiple searchable placeholder="Todas las categorías" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Estado"><USelectMenu v-model="taskFilters.completion" :items="[{ label: 'Todos los estados', value: 'ALL' }, { label: 'Pendientes', value: 'OPEN' }, { label: 'Completadas', value: 'COMPLETED' } ]" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Prioridad"><USelectMenu v-model="taskFilters.priority" :items="[{ label: 'Todas', value: 'ALL' }, { label: 'Baja', value: 'LOW' }, { label: 'Normal', value: 'NORMAL' }, { label: 'Alta', value: 'HIGH' }, { label: 'Urgente', value: 'URGENT' }]" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                  <UFormField label="Vencimiento"><USelectMenu v-model="taskFilters.due_status" :items="[{ label: 'Cualquier fecha', value: 'ALL' }, { label: 'Sin vencimiento', value: 'NO_DUE' }, { label: 'Vencidas', value: 'OVERDUE' }, { label: 'Vencen hoy', value: 'TODAY' }, { label: 'Vencen mañana', value: 'TOMORROW' }]" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" /></UFormField>
+                </div>
+              </template>
+            </UPopover>
+            <USelectMenu v-model="mobileListSort" :items="[{ label: 'Orden del tablero', value: 'BOARD' }, { label: 'Vencimiento', value: 'DUE' }, { label: 'Prioridad', value: 'PRIORITY' }, { label: 'Última actualización', value: 'UPDATED' }]" value-key="value" class="min-w-0 flex-1 md:hidden" :ui="selectMenuUi" aria-label="Ordenar tareas" />
+            <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" class="hidden sm:inline-flex" :disabled="!board?.columns.length" @click="board?.columns[0] && openNewTask(board.columns[0])" />
+            <UButton v-if="hasTaskPermission('tasks.create')" icon="i-lucide-plus" class="sm:hidden" aria-label="Nueva tarea" title="Nueva tarea" :disabled="!board?.columns.length" @click="board?.columns[0] && openNewTask(board.columns[0])" />
             <UDropdownMenu :items="boardListMenuItems" :content="{ align: 'end' }">
               <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" aria-label="Más opciones de la lista" title="Más opciones" />
             </UDropdownMenu>
           </div>
         </div>
-        <AsteriskTable :storage-key="`tasks-board-${boardId}-list`" :data="visibleBoardListRows" :columns="boardTaskColumns" :filter-fields="[]" :sort-fields="boardTaskSortFields" :get-row-id="(row: BoardTaskRow) => row.id" :on-row-click="openBoardTask" :table-min-width="1100" />
+        <p class="mb-2 text-xs text-muted md:hidden">{{ mobileBoardListRows.length }} tareas</p>
+        <div class="flex flex-col gap-2 md:hidden">
+          <button v-for="row in mobileBoardListRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:border-primary/40 hover:bg-elevated/50" @click="openBoardTask(row)">
+            <div class="flex min-w-0 items-start justify-between gap-2">
+              <div class="flex min-w-0 items-start gap-2"><span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="min-w-0 font-medium leading-snug" :class="row.task.completed_at ? 'text-muted line-through' : ''">{{ row.title }}</span></div>
+              <UBadge :color="row.task.completed_at || board?.columns.find(column => column.id === row.columnId)?.is_closed ? 'success' : 'neutral'" variant="subtle" size="xs" class="max-w-24 shrink-0 truncate">{{ row.list }}</UBadge>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge>
+              <UBadge v-if="row.task.category" color="neutral" variant="subtle" size="xs" class="max-w-36 truncate" :style="labelChipStyle(row.task.category.color)">{{ row.task.category.name }}</UBadge>
+              <span v-for="label in row.task.labels?.slice(0, 2)" :key="label.id" class="inline-flex max-w-28 truncate rounded px-1.5 py-0.5 text-[10px] font-medium" :style="labelChipStyle(label.color)">{{ label.name ?? labelColorName(label.color) }}</span>
+              <span v-if="(row.task.labels?.length ?? 0) > 2" class="text-[10px] text-muted">+{{ (row.task.labels?.length ?? 0) - 2 }}</span>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              <span v-if="row.task.party || selectedBoardParty" class="inline-flex min-w-0 items-center gap-1"><UIcon name="i-lucide-building-2" class="size-3.5 shrink-0"/><span class="max-w-40 truncate">{{ row.client }}</span></span>
+              <span class="inline-flex min-w-0 items-center gap-1"><UAvatar v-if="row.task.assigned_to" :src="row.assigneeAvatar ?? undefined" :alt="row.assignee" loading="lazy" size="3xs"/><UIcon v-else name="i-lucide-user-round" class="size-3.5"/><span class="max-w-36 truncate">{{ row.assignee }}</span></span>
+              <span v-if="row.task.due_at" class="inline-flex items-center gap-1" :class="isOverdue(row.task) ? 'text-error' : ''"><UIcon name="i-lucide-calendar-clock" class="size-3.5"/>{{ row.due }}</span>
+              <span class="inline-flex items-center gap-1"><UIcon name="i-lucide-clock-3" class="size-3.5"/>{{ row.time }}</span>
+              <span v-if="row.remaining" class="inline-flex items-center gap-1 text-warning"><UIcon name="i-lucide-hourglass" class="size-3.5"/>{{ row.remaining }}</span>
+            </div>
+          </button>
+          <p v-if="!mobileBoardListRows.length" class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">No hay tareas que coincidan con la búsqueda y los filtros.</p>
+        </div>
+        <div class="hidden md:block">
+          <AsteriskTable :storage-key="`tasks-board-${boardId}-list`" :data="visibleBoardListRows" :columns="boardTaskColumns" :filter-fields="[]" :sort-fields="boardTaskSortFields" :get-row-id="(row: BoardTaskRow) => row.id" :on-row-click="openBoardTask" :table-min-width="1100" />
+        </div>
       </section>
       <section v-else-if="activeBoardTab === 'TIMELINE'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
           <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2"><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="timelineShowCompleted" size="sm" aria-label="Mostrar tareas finalizadas"/><span>Finalizadas</span></div><div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div></div>
         </div>
-        <div class="max-h-[65vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default">
+        <div class="hidden max-h-[65vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default md:block">
           <div class="min-w-[1250px]">
             <div class="sticky top-0 z-30 grid grid-cols-[minmax(18rem,2fr)_9rem_12rem_minmax(42rem,4fr)] border-b border-default bg-elevated text-xs font-semibold text-muted">
               <div class="px-3 py-3">Actividad</div><div class="border-l border-default px-3 py-3">Estado</div><div class="border-l border-default px-3 py-3">Persona asignada</div>
@@ -2919,13 +2990,28 @@ onBeforeUnmount(() => {
             <p v-if="!timelineVisibleRows.length" class="p-8 text-center text-sm text-muted">No hay tareas que coincidan con esta búsqueda.</p>
           </div>
         </div>
+        <div class="flex flex-col gap-2 md:hidden">
+          <button v-for="row in timelineVisibleRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openBoardTask(row)">
+            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="font-medium">{{ row.title }}</span></span><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div>
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
+              <UBadge :color="isScheduleTaskCompleted(row) ? 'success' : 'neutral'" variant="subtle" size="xs">{{ row.list }}</UBadge>
+              <UBadge v-if="row.task.category" color="neutral" variant="subtle" size="xs" class="max-w-36 truncate" :style="labelChipStyle(row.task.category.color)">{{ row.task.category.name }}</UBadge>
+              <span class="inline-flex items-center gap-1"><UIcon name="i-lucide-user-round" class="size-3.5"/>{{ row.assignee }}</span>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              <span class="inline-flex items-center gap-1"><UIcon name="i-lucide-calendar-days" class="size-3.5"/>{{ row.task.start_at ? formatDueDate(row.task.start_at) : 'Sin inicio' }}</span>
+              <span class="inline-flex items-center gap-1"><UIcon name="i-lucide-calendar-clock" class="size-3.5"/>{{ row.task.due_at ? formatDueDate(row.task.due_at) : 'Sin vencimiento' }}</span>
+            </div>
+          </button>
+          <p v-if="!timelineVisibleRows.length" class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">No hay tareas que coincidan con esta búsqueda.</p>
+        </div>
       </section>
       <section v-else-if="activeBoardTab === 'CALENDAR'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
           <div class="flex items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setCalendarToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftCalendarMonth(-1)"/><span class="min-w-28 px-2 text-center text-sm font-medium capitalize">{{ calendarHeading }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftCalendarMonth(1)"/><USelectMenu :model-value="calendarView" :items="[{ label: 'Mes', value: 'MONTH' }, { label: 'Semana', value: 'WEEK' }]" value-key="value" class="w-28" :ui="selectMenuUi" aria-label="Período del calendario" @update:model-value="calendarChangeView"/></div>
         </div>
-        <div class="max-h-[70vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default">
+        <div class="hidden max-h-[70vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default md:block">
           <div class="min-w-[900px]">
             <div class="grid grid-cols-7 border-b border-default bg-elevated/60 text-center text-xs font-semibold text-muted"><span v-for="day in ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']" :key="day" class="border-r border-default px-2 py-3 last:border-r-0">{{ day }}</span></div>
             <div v-for="(week, weekIndex) in calendarWeeks" :key="weekIndex" class="border-b border-default last:border-b-0">
@@ -2937,6 +3023,18 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!calendarWeeks.some(week => week.bars.length)" class="p-8 text-center text-sm text-muted">No hay tareas con fechas que coincidan con estos filtros.</p>
           </div>
+        </div>
+        <div class="flex flex-col gap-2 md:hidden">
+          <button v-for="row in calendarAgendaRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openBoardTask(row)">
+            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="font-medium">{{ row.title }}</span></span><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div>
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
+              <UBadge :color="isScheduleTaskCompleted(row) ? 'success' : 'neutral'" variant="subtle" size="xs">{{ row.list }}</UBadge>
+              <UBadge v-if="row.task.category" color="neutral" variant="subtle" size="xs" class="max-w-36 truncate" :style="labelChipStyle(row.task.category.color)">{{ row.task.category.name }}</UBadge>
+              <span class="inline-flex items-center gap-1"><UIcon name="i-lucide-user-round" class="size-3.5"/>{{ row.assignee }}</span>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"><span class="inline-flex items-center gap-1"><UIcon name="i-lucide-calendar-days" class="size-3.5"/>{{ row.task.start_at ? formatDueDate(row.task.start_at) : 'Sin inicio' }}</span><span class="inline-flex items-center gap-1"><UIcon name="i-lucide-calendar-clock" class="size-3.5"/>{{ row.task.due_at ? formatDueDate(row.task.due_at) : 'Sin vencimiento' }}</span></div>
+          </button>
+          <p v-if="!calendarAgendaRows.length" class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">No hay tareas con fechas que coincidan con estos filtros.</p>
         </div>
       </section>
       <section v-else-if="activeBoardTab === 'DOCUMENTS' || activeBoardTab === 'ATTACHMENTS'" class="flex flex-col gap-3">
@@ -3101,7 +3199,7 @@ onBeforeUnmount(() => {
     <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="saving" @click="closeBoardModal"/><UButton :label="editingBoardId ? 'Guardar cambios' : 'Crear tablero'" :icon="editingBoardId ? 'i-lucide-check' : 'i-lucide-plus'" :loading="saving" :disabled="boardForm.name.trim().length < 2 || (!!editingBoardId && (boardColumnsDraft.length < 2 || boardColumnsDraft.some(column => !column.name.trim())))" @click="saveBoard"/></div></template>
   </UModal>
 
-  <UModal v-model:open="showTaskModal" :title="selectedTask ? 'Detalle de la tarea' : 'Nueva tarea'" description="Organizá responsables, fechas, etiquetas y comentarios." :ui="{ content: 'sm:max-w-6xl' }">
+  <UModal v-model:open="showTaskModal" :title="selectedTask ? 'Detalle de la tarea' : 'Nueva tarea'" description="Organizá responsables, fechas, etiquetas y comentarios." :ui="{ content: 'w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-6xl max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none' }">
     <template #header>
       <div class="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
         <div class="min-w-0 flex-1">
@@ -3118,7 +3216,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #body>
-      <div class="grid max-h-[78vh] gap-6 overflow-y-auto pr-1 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.72fr)]">
+      <div class="grid max-h-[calc(100dvh-11rem)] gap-4 overflow-y-auto overscroll-contain pr-1 sm:max-h-[78vh] sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.72fr)]">
         <div class="flex min-w-0 flex-col gap-5">
           <div class="flex min-w-0 flex-wrap items-end gap-3">
             <button v-if="selectedTask" type="button" class="mb-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,color,transform] duration-200 ease-out hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60" :class="selectedTask.completed_at ? 'border-success bg-success text-white' : 'border-muted text-transparent hover:border-success hover:bg-success/15'" :aria-label="selectedTask.completed_at ? 'Reabrir tarea' : 'Marcar tarea como completada'" :aria-pressed="!!selectedTask.completed_at" :title="selectedTask.completed_at ? 'Reabrir tarea' : 'Marcar tarea como completada'" :disabled="!hasTaskPermission('tasks.update') || completionTaskId === selectedTask.id" @click="toggleTaskCompletion(selectedTask)"><UIcon v-if="completionTaskId === selectedTask.id" name="i-lucide-loader-circle" class="size-4 animate-spin text-muted"/><UIcon v-else-if="selectedTask.completed_at" name="i-lucide-check" class="size-4"/></button>
@@ -3716,6 +3814,55 @@ onBeforeUnmount(() => {
 
   :deep(.task-completion:not(.task-completion-done) svg) {
     opacity: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  .task-board-scroll {
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  .task-board-scroll[data-scroll-mode='COLUMNS'] {
+    height: min(62dvh, 36rem) !important;
+    min-height: 20rem;
+    max-height: 36rem;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
+
+  .task-board-scroll[data-scroll-mode='BOARD'] {
+    height: auto !important;
+    max-height: none;
+    overflow-x: auto !important;
+    overflow-y: clip !important;
+  }
+
+  .task-board-grid {
+    width: max-content !important;
+    min-width: max-content !important;
+    grid-template-columns: none !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: max-content !important;
+  }
+
+  .task-board-column:not([data-collapsed='true']),
+  .task-board-new-column {
+    width: min(88vw, 340px) !important;
+    min-width: min(88vw, 340px) !important;
+    max-width: 88vw;
+    scroll-snap-align: start;
+  }
+
+  .task-board-column[data-collapsed='true'] {
+    width: 3rem !important;
+    min-width: 3rem !important;
+    scroll-snap-align: start;
+  }
+
+  :deep(.task-card:hover) {
+    transform: none;
   }
 }
 

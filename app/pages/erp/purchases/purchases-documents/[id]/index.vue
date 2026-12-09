@@ -13,6 +13,7 @@ import { useDocumentsPurchasesStore } from '~/modulos/erp/purchases/stores/purch
 import { useCompaniesStore } from '~/modulos/companies/store/company.store'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import DocumentBalanceAdjustments from '~/components/current-account/DocumentBalanceAdjustments.vue'
 import { useDocumentActions } from '~/modulos/erp/documents/composables/useDocumentActions'
 import DocumentActionButton from '~/modulos/erp/documents/shared/DocumentActionButton.vue'
 import { useDocumentDetailShortcuts } from '~/modulos/erp/documents/composables/useDocumentDetailShortcuts'
@@ -21,6 +22,7 @@ import { usePrint } from '~/composables/usePrint'
 import { usePaymentsService } from '~/modulos/erp/payments/service/payments.service'
 import AdvanceDocumentPicker from '~/modulos/erp/payments/components/AdvanceDocumentPicker.vue'
 import AdvanceAvailabilityNotice from '~/modulos/erp/payments/components/AdvanceAvailabilityNotice.vue'
+import DocumentCashFlowCommitment from '~/modulos/erp/cash-flow/DocumentCashFlowCommitment.vue'
 import { useAdvanceAssistanceService, type AdvanceSelection } from '~/modulos/erp/payments/service/advance-assistance.service'
 
 const documentsPurchasesStore = useDocumentsPurchasesStore()
@@ -167,6 +169,11 @@ const { shortcutKeys } = useDocumentDetailShortcuts(primaryActions, [
           <template #headline>
             <div class="flex gap-2 items-center flex-wrap">
               <DocumentPaymentStatusBadge v-if="factura" :document="factura" />
+              <DocumentCashFlowCommitment
+                v-if="factura && Number(factura.status) < 3 && Number(factura.total) > 0 && (category === 'INVOICE' || category === 'OPENING_BALANCE')"
+                :document-id="factura.id"
+                direction="OUT"
+              />
               <UButton
                 v-if="canApplyOpeningBalanceCredit"
                 label="Aplicar saldo a favor"
@@ -229,6 +236,11 @@ const { shortcutKeys } = useDocumentDetailShortcuts(primaryActions, [
               :show-when-empty="category === 'OPENING_BALANCE'"
             />
           </div>
+          <DocumentBalanceAdjustments
+            v-if="factura && Number(factura.adjusted_amount) > 0"
+            :document-id="factura.id"
+            @changed="documentsPurchasesStore.fetchOne(route.params.id as string)"
+          />
           <UiAttachmentManager
             v-if="factura"
             class="mt-4"

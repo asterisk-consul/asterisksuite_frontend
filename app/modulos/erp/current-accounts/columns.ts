@@ -46,12 +46,16 @@ function resolveReferenceLink(entry: CurrentAccountEntry, partyType?: string): {
     const id = entry.payment_id ?? entry.reference_id
     if (id) return { to: `/erp/treasury/payments/${id}`, label: 'Pago' }
   }
-  if (entry.reference_type === 'document' || entry.reference_type === 'document_reversal') {
+  if (entry.reference_type === 'document' || entry.reference_type === 'document_reversal' || entry.reference_type === 'document_balance_adjustment') {
     if (!entry.reference_id) return null
+    const category = entry.document_chain?.find(node => node.id === entry.reference_id)?.category
+    const label = entry.reference_type === 'document_balance_adjustment'
+      ? 'Ajuste de comprobante'
+      : entry.type === 'OPENING_BALANCE' ? 'Saldo inicial' : category === 'ORDER' ? 'Orden de venta' : 'Factura'
     if (partyType === 'CUSTOMER') {
-      return { to: `/erp/sales/${entry.reference_id}`, label: entry.type === 'OPENING_BALANCE' ? 'Saldo inicial' : 'Factura' }
+      return { to: category === 'ORDER' ? `/erp/orders/${entry.reference_id}` : `/erp/sales/${entry.reference_id}`, label }
     }
-    return { to: `/erp/purchases/purchases-documents/${entry.reference_id}`, label: entry.type === 'OPENING_BALANCE' ? 'Saldo inicial' : 'Factura' }
+    return { to: `/erp/purchases/purchases-documents/${entry.reference_id}`, label }
   }
   if (entry.reference_type === 'order_invoice_replacement' && entry.reference_id) {
     return { to: `/erp/sales/${entry.reference_id}`, label: 'Factura' }
@@ -130,6 +134,9 @@ export const currentAccountEntryColumns = (actions: {
 
             if (row.type === 'ADJUSTMENT' && row.description?.startsWith('Anulación Vale #')) {
               label = 'Anulación de vale'
+            }
+            if (row.reference_type === 'document_balance_adjustment') {
+              label = 'Ajuste de diferencia'
             }
 
             return {
@@ -253,14 +260,14 @@ export const currentAccountEntryColumns = (actions: {
           id: 'actions',
           header: '',
           cell: ({ row }: any) => row.original.type === 'ADJUSTMENT'
-            && row.original.reference_type === 'manual_balance_correction'
+            && ['manual_balance_correction', 'document_balance_adjustment'].includes(row.original.reference_type ?? '')
             && !row.original.payment_id
             ? h(UButton, {
                 icon: 'i-lucide-trash-2',
                 color: 'error',
                 variant: 'ghost',
                 size: 'xs',
-                'aria-label': 'Eliminar ajuste manual',
+                'aria-label': 'Eliminar ajuste',
                 onClick: () => actions.onDeleteManualAdjustment?.(row.original)
               })
             : null

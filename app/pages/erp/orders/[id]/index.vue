@@ -9,11 +9,13 @@ import { usePrint } from '~/composables/usePrint'
 import DocumentHeader from '~/modulos/erp/documents/shared/DocumentHeader.vue'
 import DocumentItemsTable from '~/modulos/erp/documents/shared/DocumentItemsTable.vue'
 import DocumentTotals from '~/modulos/erp/documents/shared/DocumentTotals.vue'
+import DocumentBalanceAdjustments from '~/components/current-account/DocumentBalanceAdjustments.vue'
 import DocumentChain from '~/modulos/erp/documents/shared/DocumentChain.vue'
 import DocumentPrintSelector from '~/components/documents/DocumentPrintSelector.vue'
 import OrdenVentaView from '~/modulos/erp/documents/orden-venta/OrdenVentaView.vue'
 import EntregasParciales from '~/modulos/erp/documents/orden-venta/EntregasParciales.vue'
 import DocumentHelpPopover from '~/components/shared/DocumentHelpPopover.vue'
+import DocumentCashFlowCommitment from '~/modulos/erp/cash-flow/DocumentCashFlowCommitment.vue'
 import { getOrderFlowPresentation } from '~/modulos/erp/documents/orden-venta/order-flow-status'
 
 const route = useRoute()
@@ -90,6 +92,11 @@ async function handlePartialInvoice() {
           <div class="flex gap-2 items-center flex-wrap">
             <UBadge v-if="invoiceState === 'invoiced'" label="Facturada" color="success" variant="subtle" />
             <UBadge v-else-if="invoiceState === 'partial'" label="Factura parcial" color="warning" variant="subtle" />
+            <DocumentCashFlowCommitment
+              v-if="!loading && doc && category === 'ORDER' && amountsVisible && [0, 1, 2, 5].includes(Number(doc.status))"
+              :document-id="doc.id"
+              direction="IN"
+            />
             <UButton v-for="action in primaryActions" :key="action.label" v-bind="action" size="sm" />
             <ShortcutDropdownMenu v-if="secondaryActions.length > 0" :items="secondaryActions" />
             <DocumentHelpPopover :category="category || 'ORDER'" :actions="[...primaryActions, ...secondaryActions.flat()]" />
@@ -115,6 +122,11 @@ async function handlePartialInvoice() {
         </div>
         <DocumentItemsTable v-if="doc" :items="doc.document_items ?? []" :currency="doc.currency_code ?? 'ARS'" :show-amounts="amountsVisible" show-tracking />
         <DocumentTotals v-if="doc && amountsVisible" :document="doc" />
+        <DocumentBalanceAdjustments
+          v-if="doc && amountsVisible && Number(doc.adjusted_amount) > 0"
+          :document-id="doc.id"
+          @changed="store.fetchOne(route.params.id as string)"
+        />
         <UAlert
           v-if="doc && !amountsVisible"
           color="neutral"

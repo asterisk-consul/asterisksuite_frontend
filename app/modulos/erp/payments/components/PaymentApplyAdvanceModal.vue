@@ -7,6 +7,7 @@ const props = defineProps<{
   open: boolean
   paymentId: string
   paymentType: 'PAYMENT' | 'COLLECTION'
+  paymentMode?: 'ADVANCE' | 'NORMAL'
   availableBalance: number
   currencyCode: string
   exchangeRate?: number | string | null
@@ -42,6 +43,10 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argent
 const reservationValid = computed(() => !reserveForFuture.value || Boolean(reservationNote.value.trim() && reservationReviewDate.value > today()))
 
 const isCollection = computed(() => props.paymentType === 'COLLECTION')
+const isNormalPayment = computed(() => props.paymentMode === 'NORMAL')
+const paymentLabel = computed(() => isCollection.value ? 'cobro' : 'pago')
+const availableLabel = computed(() => isNormalPayment.value ? `Disponible del ${paymentLabel.value}` : 'Disponible del anticipo')
+const actionLabel = computed(() => isNormalPayment.value ? 'asociar pago' : 'aplicar anticipo')
 
 // Ventas ya devuelve el documento elegible según la base configurada en el
 // circuito (OV o factura). Ambos circuitos también permiten saldos iniciales.
@@ -63,8 +68,8 @@ const emptyDocumentsMessage = computed(() => isCollection.value
   : `No hay facturas ni saldos iniciales de compra confirmados con saldo pendiente${props.partyName ? ` para ${props.partyName}` : ''}. Solo se pueden asociar documentos del mismo proveedor.`)
 const flowLabel = computed(() => isCollection.value ? 'Cobro anticipado · Ventas' : 'Pago anticipado · Compras')
 const flowDescription = computed(() => isCollection.value
-  ? `Elegí uno o varios documentos pendientes${props.partyName ? ` de ${props.partyName}` : ''} y distribuí el anticipo. El circuito define si el saldo comercial corresponde a la OV o a la factura.`
-  : `Elegí una o varias facturas o saldos iniciales pendientes${props.partyName ? ` de ${props.partyName}` : ''} y distribuí el anticipo.`)
+  ? `Elegí uno o varios documentos pendientes${props.partyName ? ` de ${props.partyName}` : ''} y distribuí el ${isNormalPayment.value ? 'cobro' : 'anticipo'}. El circuito define si el saldo comercial corresponde a la OV o a la factura.`
+  : `Elegí una o varias facturas o saldos iniciales pendientes${props.partyName ? ` de ${props.partyName}` : ''} y distribuí el ${isNormalPayment.value ? 'pago' : 'anticipo'}.`)
 const documentKindLabel = (document: PendingDocument) => {
   if (document.document_type_category === 'ORDER') return 'Orden de venta'
   if (document.document_type_category === 'INVOICE') return isCollection.value ? 'Factura de venta' : 'Factura de compra'
@@ -97,7 +102,7 @@ const currencyConversionError = (document: PendingDocument) => {
     return `No hay una conversión configurada entre ${currency} y ${paymentCurrency.value}.`
   }
   if (!applicableExchangeRate(document)) {
-    return 'Falta una cotización válida en el anticipo o en el documento. No se aplicará el saldo usando una relación 1 a 1.'
+    return `Falta una cotización válida en el ${isNormalPayment.value ? paymentLabel.value : 'anticipo'} o en el documento. No se aplicará el saldo usando una relación 1 a 1.`
   }
   return null
 }
@@ -241,7 +246,7 @@ const handleSubmit = async (skip = false) => {
     allocations.value = {}
   } catch (e: any) {
     toast.add({
-      title: props.confirming ? 'No se pudo confirmar el anticipo' : 'Error al aplicar anticipo',
+      title: props.confirming ? 'No se pudo confirmar el anticipo' : isNormalPayment.value ? 'No se pudo asociar el movimiento' : 'Error al aplicar anticipo',
       description: e?.data?.message || e?.message,
       color: 'error',
       icon: 'i-lucide-alert-circle'
@@ -269,8 +274,8 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-AR', {
 <template>
   <UModal
     :open="open"
-    :title="confirming ? 'Confirmar y asociar anticipo' : isCollection ? 'Aplicar cobro anticipado' : 'Aplicar pago anticipado'"
-    description="Distribuí el saldo disponible entre uno o varios documentos pendientes del mismo tercero."
+    :title="confirming ? 'Confirmar y asociar anticipo' : isNormalPayment ? (isCollection ? 'Asociar cobro' : 'Asociar pago') : (isCollection ? 'Aplicar cobro anticipado' : 'Aplicar pago anticipado')"
+    :description="isNormalPayment ? 'Imputá el movimiento ya registrado a documentos pendientes del mismo tercero. No se vuelve a mover caja, banco ni cuenta corriente.' : 'Distribuí el saldo disponible entre uno o varios documentos pendientes del mismo tercero.'"
     :ui="{ content: 'sm:max-w-2xl' }"
     @update:open="emit('update:open', $event)"
   >
@@ -301,7 +306,7 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-AR', {
         <div class="grid gap-3 sm:grid-cols-3">
           <div class="flex items-center justify-between gap-3 rounded-xl border border-default bg-default p-4">
             <div>
-              <p class="text-xs text-muted">Disponible del anticipo</p>
+              <p class="text-xs text-muted">{{ availableLabel }}</p>
               <p class="mt-1 text-lg font-semibold tabular-nums">{{ formatCurrency(availableBalance) }}</p>
             </div>
             <UBadge :label="currencyCode || 'ARS'" color="neutral" variant="subtle" />
@@ -446,7 +451,7 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-AR', {
               />
             </div>
             <p v-if="row.conversionHint" class="text-xs text-muted">{{ row.conversionHint }}</p>
-            <p v-else class="text-xs text-muted">El importe se carga en {{ paymentCurrency }} y queda limitado por el saldo de la factura y el disponible del anticipo.</p>
+            <p v-else class="text-xs text-muted">El importe se carga en {{ paymentCurrency }} y queda limitado por el saldo del documento y el disponible del {{ isNormalPayment ? paymentLabel : 'anticipo' }}.</p>
           </div>
         </div>
       </div>
