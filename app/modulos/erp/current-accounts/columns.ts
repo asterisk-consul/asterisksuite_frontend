@@ -53,7 +53,7 @@ function resolveReferenceLink(entry: CurrentAccountEntry, partyType?: string): {
       ? 'Ajuste de comprobante'
       : entry.type === 'OPENING_BALANCE' ? 'Saldo inicial' : category === 'ORDER' ? 'Orden de venta' : 'Factura'
     if (partyType === 'CUSTOMER') {
-      return { to: category === 'ORDER' ? `/erp/orders/${entry.reference_id}` : `/erp/sales/${entry.reference_id}`, label }
+      return { to: `/erp/sales/${entry.reference_id}`, label }
     }
     return { to: `/erp/purchases/purchases-documents/${entry.reference_id}`, label }
   }

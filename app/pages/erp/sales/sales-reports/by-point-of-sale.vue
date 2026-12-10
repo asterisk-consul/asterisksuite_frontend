@@ -63,7 +63,6 @@ function formatDate(value: string) {
 
 function documentPath(document: PointOfSaleDocument) {
   const id = encodeURIComponent(document.id)
-  if (document.category === 'ORDER') return `/erp/orders/${id}`
   if (document.category === 'QUOTE') return `/erp/budgets/${id}`
   if (document.category === 'REMITO') return `/erp/remitos/${id}`
   return `/erp/sales/${id}`

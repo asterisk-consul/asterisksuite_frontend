@@ -24,6 +24,7 @@ export interface Partner {
     email?: string | null
     tax_id?: string | null
     vat_condition?: string | null
+    roles?: { role: 'CUSTOMER'; active: boolean }[]
     exemption_rate?: number | null
     party_locations?: { location_id: string; label?: string | null; location?: { id: string; address?: string; city?: string; province?: string } }[]
     party_contacts?: { first_name: string; last_name: string; role?: string | null; phone?: string | null; email?: string | null }[]
@@ -52,6 +53,7 @@ export interface CreatePartnerInput {
   default_commission_rate?: number
   commission_base?: 'INVOICED' | 'PAID'
   is_active?: boolean
+  customer_enabled?: boolean
   // ─── Business party fields ──
   business_name?: string
   email?: string

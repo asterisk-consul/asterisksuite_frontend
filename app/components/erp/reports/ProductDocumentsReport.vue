@@ -304,7 +304,6 @@ function productPath(product: ProductRow) {
 function documentPath(line: ProductReportLine) {
   const id = encodeURIComponent(line.documentId)
   if (props.direction === 'sales') {
-    if (line.documentCategory === 'ORDER') return `/erp/orders/${id}`
     if (line.documentCategory === 'QUOTE') return `/erp/budgets/${id}`
     if (line.documentCategory === 'REMITO') return `/erp/remitos/${id}`
     return `/erp/sales/${id}`

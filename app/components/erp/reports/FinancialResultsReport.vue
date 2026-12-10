@@ -603,7 +603,6 @@ function metricRoute(row: FinancialResultsDetailRow) {
   if (['PAYMENT', 'EXPENSE', 'COLLECTION'].includes(row.document_category)) return `/erp/treasury/payments/${encodeURIComponent(row.document_id)}`
   if (row.document_category === 'HR_VALE') return '/erp/rrhh/vales'
   if (row.document_category === 'TREASURY_OBLIGATION') return '/erp/treasury/taxes-services?view=reports'
-  if (row.document_category === 'ORDER') return `/erp/orders/${encodeURIComponent(row.document_id)}`
   if (row.document_category === 'INVOICE' && invoiceMetrics.includes(activeDetail.value?.metric ?? '')) {
     return `/erp/purchases/purchases-documents/${encodeURIComponent(row.document_id)}`
   }

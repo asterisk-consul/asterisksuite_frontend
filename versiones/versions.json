@@ -1,5 +1,34 @@
 [
  {
+  "version": "0.193.1-alpha",
+  "date": "2026-12-10",
+  "stage": "alpha",
+  "notes": "Corregir el registro del ingreso de préstamos, la confirmación de pagos reutilizados y la consulta de cotizaciones para el resumen en dólares de Acreedores.",
+  "changes": [
+   { "type": "fix", "scope": "creditors", "title": "Evitar el bloqueo al registrar el ingreso de un préstamo con su pago vinculado" },
+   { "type": "fix", "scope": "creditors", "title": "Confirmar pagos reutilizados desde borradores con el identificador correcto" },
+   { "type": "fix", "scope": "creditors", "title": "Corregir la consulta de cotizaciones del resumen en dólares" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Corregir ingresos de préstamos y resumen en dólares"
+ },
+ {
+  "version": "0.193.0-alpha",
+  "date": "2026-12-10",
+  "stage": "alpha",
+  "notes": "Permitir corregir la cotización de pagos y anticipos confirmados en ARS o USD, mostrando su equivalente disponible y actualizando las aplicaciones según el circuito comercial. Habilitar socios como clientes internos en su misma ficha y unificar el detalle de las órdenes de venta para que los accesos desde cuenta corriente y reportes muestren la misma información.",
+  "changes": [
+   { "type": "feat", "scope": "payments", "title": "Editar la cotización de pagos y anticipos confirmados en ARS o USD con actualización de sus aplicaciones" },
+   { "type": "feat", "scope": "payments", "title": "Mostrar el equivalente y el saldo disponible en USD para pagos y anticipos en pesos" },
+   { "type": "fix", "scope": "sales", "title": "Recalcular aplicaciones de órdenes de venta respetando el circuito comercial al corregir una cotización" },
+   { "type": "feat", "scope": "business-parties", "title": "Habilitar socios como clientes internos desde la misma ficha y conservar su condición de IVA" },
+   { "type": "refactor", "scope": "sales", "title": "Unificar el detalle de órdenes de venta en la vista de ventas para mantener consistente la información" },
+   { "type": "docs", "scope": "erp", "title": "Documentar cotizaciones, aplicaciones de anticipos, socios como clientes internos y el detalle de órdenes de venta" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ajustar cotizaciones y unificar el detalle de ventas"
+ },
+ {
   "version": "0.192.0-alpha",
   "date": "2026-12-09",
   "stage": "alpha",

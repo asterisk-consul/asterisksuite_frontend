@@ -85,7 +85,7 @@ const summaryRows = computed<CompanyCurrencyRow[]>(() => (summary.value?.compani
 const activeCompanyRow = computed(() => summaryRows.value.find(row => row.id === activeCompanyKey.value) ?? null)
 
 function openSalesOrder(companyId: string, documentId: string) {
-  openCompanyPathInNewTab(companyId, `/erp/orders/${encodeURIComponent(documentId)}`)
+  openCompanyPathInNewTab(companyId, `/erp/sales/${encodeURIComponent(documentId)}`)
 }
 
 function openCompanyProduct(companyId: string, productId: string) {

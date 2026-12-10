@@ -438,7 +438,7 @@ export function useDocumentActions(config: DocumentActionsConfig) {
       const newDoc = await store.accept(id.value)
       toast.add({ title: 'OV creada', color: 'success' })
       acceptModalOpen.value = false
-      router.push(`/erp/orders/${newDoc.id}`)
+      router.push(`/erp/sales/${newDoc.id}`)
     } catch (e: any) {
       toast.add({ title: 'Error', description: e?.data?.message, color: 'error' })
     } finally { processing.value = false }

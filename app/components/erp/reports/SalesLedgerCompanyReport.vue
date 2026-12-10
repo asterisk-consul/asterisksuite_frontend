@@ -162,9 +162,7 @@ function formatDate(value: string) {
 }
 
 function documentPath(row: SalesLedgerRow) {
-  return row.category === 'ORDER'
-    ? `/erp/orders/${encodeURIComponent(row.document_id)}`
-    : `/erp/sales/${encodeURIComponent(row.document_id)}`
+  return `/erp/sales/${encodeURIComponent(row.document_id)}`
 }
 
 function openPaymentDetail(row: SalesLedgerRow, paymentId: string) {

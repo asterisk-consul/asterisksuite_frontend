@@ -121,7 +121,12 @@ function scrollToMovements() {
   void nextTick(() => document.getElementById('creditor-movements')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
 function requestMovementAction(kind: MovementAction['kind'], link: any) {
-  movementAction.value = { kind, payment_id: link.payment_id, number: Number(link.payment.number), purpose: link.purpose, reused: Boolean(link.reused_existing_draft) }
+  const paymentId = link.payment_id ?? link.payment?.id ?? link.id
+  if (!paymentId) {
+    toast.add({ title: 'No se pudo identificar el movimiento', description: 'Actualizá el préstamo e intentá de nuevo.', color: 'error' })
+    return
+  }
+  movementAction.value = { kind, payment_id: paymentId, number: Number(link.payment?.number ?? link.number), purpose: link.purpose, reused: Boolean(link.reused_existing_draft) }
 }
 async function applyMovementAction() {
   const action = movementAction.value

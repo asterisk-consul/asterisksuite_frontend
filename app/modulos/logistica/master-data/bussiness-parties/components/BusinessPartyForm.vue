@@ -68,10 +68,10 @@ const form = reactive<BusinessPartyForm & { createUser?: boolean; user_name?: st
   user_whatsapp_phone: ''
 })
 const submitting = ref(false)
-const activeTab = ref(0)
+const activeTab = ref('taxes')
 const vatConditionError = ref('')
 const requiresVatCondition = computed(() =>
-  form.type === 'CUSTOMER' || form.type === 'SUPPLIER' || (form.type === 'EMPLOYEE' && form.customer_enabled)
+  form.type === 'CUSTOMER' || form.type === 'SUPPLIER' || ((form.type === 'EMPLOYEE' || form.type === 'PARTNER') && form.customer_enabled)
 )
 watch(() => props.loading, (loading) => {
   if (!loading) submitting.value = false
@@ -311,7 +311,7 @@ const submit = () => {
   }
   if (requiresVatCondition.value && !form.vat_condition) {
     vatConditionError.value = 'Seleccioná la condición real del cliente o proveedor.'
-    activeTab.value = 0
+    activeTab.value = 'taxes'
     toast.add({
       title: 'Falta la condición frente al IVA',
       description: 'Elegí Responsable Inscripto, Monotributista, Consumidor Final o Exento en la pestaña Impuestos.',
@@ -374,13 +374,16 @@ const allExtraTabs = computed(() => [
 ])
 
 const tabs = computed(() => {
-  const hideTaxes = form.type === 'PARTNER' || (form.type === 'EMPLOYEE' && !form.customer_enabled)
+  const hideTaxes = (form.type === 'PARTNER' || form.type === 'EMPLOYEE') && !form.customer_enabled
   const filtered = hideTaxes ? baseTabs.filter(t => t.slot !== 'taxes') : baseTabs
   const createUserTab = (form.type === 'EMPLOYEE' || form.type === 'PARTNER')
     ? [{ label: 'Usuario de Acceso', slot: 'createUser' }]
     : []
-  return [...filtered, ...allExtraTabs.value, ...createUserTab]
+  return [...filtered, ...allExtraTabs.value, ...createUserTab].map(tab => ({ ...tab, value: tab.slot }))
 })
+watch(tabs, items => {
+  if (!items.some(item => item.value === activeTab.value)) activeTab.value = items[0]?.value ?? ''
+}, { immediate: true })
 
 const displayTitle = computed(() => {
   if (props.headerTitle) return props.headerTitle
@@ -703,6 +706,14 @@ const displayTitle = computed(() => {
             <h3 class="font-semibold">Socio o inversionista</h3>
           </template>
           <div class="space-y-4">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="font-medium">Habilitar como cliente interno</p>
+                <p class="mt-1 text-sm text-muted">Permite usar la misma ficha en ventas y cobros. Completá su condición frente al IVA.</p>
+              </div>
+              <USwitch v-model="form.customer_enabled" aria-label="Habilitar socio como cliente interno" />
+            </div>
+            <USeparator />
             <UFormField label="Perfil" name="partner_kind">
               <USelectMenu
                 v-model="form.partner_kind"

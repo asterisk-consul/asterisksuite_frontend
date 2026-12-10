@@ -22,6 +22,7 @@ export function mapFormToPartnerDto(form: BusinessPartyForm): CreatePartnerInput
     default_commission_rate: form.is_salesperson ? Number(form.default_commission_rate ?? 0) : undefined,
     commission_base: form.is_salesperson ? form.commission_base ?? 'INVOICED' : undefined,
     is_active: form.active ?? true,
+    customer_enabled: form.customer_enabled ?? false,
     // ─── Business party fields ──
     business_name: form.name || [firstName, lastName].filter(Boolean).join(' '),
     email: form.email || undefined,
@@ -56,7 +57,7 @@ export function mapFormToPartnerDto(form: BusinessPartyForm): CreatePartnerInput
 export function mapPartnerToForm(partner: Partner): BusinessPartyForm {
   const party = partner.party
   return {
-    id: partner.id,
+    id: party?.id ?? partner.party_id ?? undefined,
     type: 'PARTNER',
     name: party?.name || `${partner.first_name} ${partner.last_name}`,
     first_name: partner.first_name || '',
@@ -69,6 +70,7 @@ export function mapPartnerToForm(partner: Partner): BusinessPartyForm {
     vat_condition: party?.vat_condition || '',
     exemption_rate: Number(party?.exemption_rate ?? 0),
     active: partner.is_active,
+    customer_enabled: party?.roles?.some(role => role.role === 'CUSTOMER' && role.active) ?? false,
     // ─── Partner fields ──
     share_percentage: partner.share_percentage || '',
     capital_contributed: partner.capital_contributed || '',

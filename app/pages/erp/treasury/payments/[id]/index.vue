@@ -101,9 +101,10 @@ const canEditFinalizedFinancialDetails = computed(() =>
 const canEditFinalizedExchangeRate = computed(() =>
   (isConfirmed.value || isPaid.value)
   && (['OWNER', 'ADMIN'].includes(String(authStore.selectedCompany?.role)) || hasPermission('payments.update'))
-  && currentPayment.value?.payment_mode !== 'ADVANCE'
   && ['ARS', 'USD'].includes(currentPayment.value?.currency_code?.toUpperCase() ?? '')
-  && Boolean(currentPayment.value?.documents?.some((row: any) => row.document?.currency_code?.toUpperCase() === 'USD'))
+  && (currentPayment.value?.payment_mode === 'ADVANCE'
+    ? !currentPayment.value.source_document_id
+    : Boolean(currentPayment.value?.documents?.some((row: any) => !row.deleted_at && row.document?.currency_code?.toUpperCase() === 'USD')))
 )
 const isAdvance = computed(() => currentPayment.value?.payment_mode === 'ADVANCE')
 const isNormalPayment = computed(() => (currentPayment.value?.payment_mode ?? 'NORMAL') === 'NORMAL')
@@ -349,7 +350,7 @@ const handleSubmit = async (formData: PaymentFormData) => {
       payment_mode: formData.payment_mode as any,
       amount: formData.amount,
       currency_code: formData.currency_code,
-      exchange_rate: formData.exchange_rate ?? undefined,
+      exchange_rate: formData.payment_mode === 'ADVANCE' ? formData.exchange_rate : formData.exchange_rate ?? undefined,
       rate_type: formData.rate_type ?? undefined,
       converted_amount: formData.converted_amount ?? undefined,
       description: formData.description || undefined,
@@ -429,7 +430,7 @@ const handleFinalizedDetailsSave = async (payload: { rate_only?: boolean; accoun
     toast.add({
       title: payload.rate_only ? 'Cotización corregida' : 'Cambios financieros guardados',
       description: payload.rate_only
-        ? 'Se recalcularon el importe aplicado en USD, el saldo del comprobante y la valuación del pago en la cuenta corriente.'
+        ? 'Se guardó la cotización y se actualizaron los importes convertidos que corresponden.'
         : payload.exchange_rate != null
           ? 'La cotización actualizó los importes convertidos y, cuando corresponde, el saldo del comprobante. Las retenciones se recalcularon si fueron modificadas.'
         : 'Si modificaste retenciones, se recalcularon el movimiento y los saldos; el importe bruto aplicado a las facturas se conserva.',
@@ -634,8 +635,6 @@ const requestRemoveApplication = (application: NonNullable<Payment['documents']>
 
 const applicationDocumentRoute = (application: NonNullable<Payment['documents']>[number]) => {
   const documentId = application.document_id
-  const category = application.document?.document_types?.category
-  if (currentPayment.value?.type === 'COLLECTION' && category === 'ORDER') return `/erp/orders/${documentId}`
   if (currentPayment.value?.type === 'COLLECTION') return `/erp/sales/${documentId}`
   return `/erp/purchases/purchases-documents/${documentId}`
 }
@@ -905,6 +904,7 @@ const confirmRemoveApplication = async () => {
             :initial-withholdings="initialWithholdings"
             :allow-finalized-financial-edit="canEditFinalizedFinancialDetails"
             :allow-finalized-rate-edit="canEditFinalizedExchangeRate"
+            :advance-available-balance="isAdvance ? availableBalance : undefined"
             :saving-financial-details="isSaving"
             :local-draft-enabled="false"
             :save-only-when-dirty="true"

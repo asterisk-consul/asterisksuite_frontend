@@ -105,6 +105,7 @@ const props = defineProps<{
   readonly?: boolean
   allowFinalizedFinancialEdit?: boolean
   allowFinalizedRateEdit?: boolean
+  advanceAvailableBalance?: number
   savingFinancialDetails?: boolean
   localDraftEnabled?: boolean
   submitLabel?: string
@@ -1534,28 +1535,43 @@ const isForeignCurrency = computed(() => {
 const requiresUsdConversion = computed(() =>
   form.currency_code?.toUpperCase() === 'ARS' && Boolean(usdDocumentForPayment.value)
 )
+const canQuoteArsAdvance = computed(() =>
+  form.payment_mode === 'ADVANCE' && form.currency_code?.toUpperCase() === 'ARS' && !isForeignCurrency.value
+)
+const hasValidExchangeRate = computed(() => Number.isFinite(Number(form.exchange_rate)) && Number(form.exchange_rate) > 0)
 const usdRateIsMissing = computed(() => requiresUsdConversion.value && (!form.exchange_rate || Number(form.exchange_rate) <= 0))
 const usdRatePromptDescription = computed(() => usdRateIsMissing.value
-  ? 'La factura está en USD y el pago en ARS. Ingresá la cotización ARS por USD para completar la conversión.'
+  ? 'El comprobante está en USD y el pago en ARS. Ingresá la cotización ARS por USD para completar la conversión.'
   : `Cotización efectiva para ${formatDateLabel(form.date)}: ${formatCurrency(Number(form.exchange_rate), 'ARS')} por USD. Podés corregirla si corresponde.`)
 const canEditFinalizedRate = computed(() =>
   props.allowFinalizedRateEdit
-  && Boolean(usdDocumentForPayment.value)
+  && (form.payment_mode === 'ADVANCE' || Boolean(usdDocumentForPayment.value))
   && ['ARS', 'USD'].includes(form.currency_code?.toUpperCase() ?? '')
 )
 const requiresExchangeRate = computed(() => isForeignCurrency.value || requiresUsdConversion.value)
-const exchangeRateLabel = computed(() => requiresUsdConversion.value ? 'Cotización ARS por USD' : 'Tipo de cambio')
+const showFinalizedExchangeRate = computed(() =>
+  requiresExchangeRate.value || canEditFinalizedRate.value || (canQuoteArsAdvance.value && hasValidExchangeRate.value)
+)
+const invalidDraftExchangeRate = computed(() =>
+  (requiresExchangeRate.value || (canQuoteArsAdvance.value && form.exchange_rate != null)) && !hasValidExchangeRate.value
+)
+const exchangeRateLabel = computed(() => requiresUsdConversion.value || canQuoteArsAdvance.value ? 'Cotización ARS por USD' : 'Tipo de cambio')
 const exchangeRateHint = computed(() => requiresUsdConversion.value
-  ? `Se usa la cotización efectiva de la fecha del pago (${formatDateLabel(form.date)}). La cotización histórica de la factura no cambia.`
-  : `Se usa la cotización efectiva de la fecha del movimiento (${formatDateLabel(form.date)}) para expresarlo en moneda base.`)
+  ? `La conversión usa la cotización del pago del ${formatDateLabel(form.date)}.`
+  : canQuoteArsAdvance.value
+    ? 'Se usa al aplicar el anticipo a comprobantes en USD.'
+    : `Se usa la cotización efectiva de la fecha del movimiento (${formatDateLabel(form.date)}) para expresarlo en moneda base.`)
 const conversionPreview = computed(() => {
-  if (!form.exchange_rate || form.exchange_rate <= 0) return null
-  if (requiresUsdConversion.value) {
-    const amount = props.readonly ? finalizedGrossApplied.value : (totalApplied.value || Number(form.amount || 0))
-    return { amount: Number((amount / form.exchange_rate).toFixed(2)), currency: 'USD' }
+  if (!hasValidExchangeRate.value || !form.exchange_rate) return null
+  if (requiresUsdConversion.value || canQuoteArsAdvance.value) {
+    const appliedAmount = (props.readonly ? finalizedGrossApplied.value : totalApplied.value) || Number(form.amount || 0)
+    const available = props.readonly && props.advanceAvailableBalance != null
+      ? Number((Math.max(0, props.advanceAvailableBalance) / form.exchange_rate).toFixed(2))
+      : null
+    return { amount: Number((appliedAmount / form.exchange_rate).toFixed(2)), currency: 'USD', available }
   }
   const converted = convertAmount(props.readonly ? Number(form.amount || 0) : Number(form.amount || 0))
-  return converted == null ? null : { amount: converted, currency: baseCurrency.value?.code ?? 'ARS' }
+  return converted == null ? null : { amount: converted, currency: baseCurrency.value?.code ?? 'ARS', available: null }
 })
 const manualRateOverride = ref(Boolean(props.saveOnlyWhenDirty && Number(props.modelValue?.exchange_rate) > 0))
 const lastDocumentAllocationRate = ref<number | null>(Number(props.modelValue?.exchange_rate) > 0 ? Number(props.modelValue?.exchange_rate) : null)
@@ -1715,6 +1731,8 @@ let paymentRateRequest = 0
 const resolveCurrentPaymentRate = async (previousRate?: number | null, reprice = true) => {
   if ((props.readonly && !props.allowFinalizedRateEdit) || !form.date) return
   const request = ++paymentRateRequest
+  // Un anticipo en pesos solo toma una cotización propia si se carga explícitamente.
+  if (canQuoteArsAdvance.value && !requiresUsdConversion.value) return
   const usdApplication = requiresUsdConversion.value
   const from = usdApplication ? 'USD' : form.currency_code
   const to = usdApplication ? 'ARS' : (baseCurrency.value?.code ?? 'ARS')
@@ -1753,6 +1771,9 @@ watch(
     manualRateOverride.value = false
     await nextTick()
     if (!newCode) return
+    if (previousCode && previousCode.toUpperCase() !== newCode.toUpperCase() && canQuoteArsAdvance.value) {
+      form.exchange_rate = null
+    }
     await resolveCurrentPaymentRate(previousRate, false)
     if (previousCode && previousCode.toUpperCase() !== newCode.toUpperCase() && selectedDocs.value.size > 0) {
       repriceSelectedDocumentsForCurrencyChange(previousCode, newCode, previousRate)
@@ -1770,7 +1791,7 @@ watch(usdDocumentForPayment, async () => {
       focusMissingUsdRateAfterSelection.value = false
       if (usdRateIsMissing.value) await focusExchangeRateField()
     }
-  } else if (!isForeignCurrency.value) {
+  } else if (!isForeignCurrency.value && !canQuoteArsAdvance.value) {
     form.exchange_rate = null
     form.converted_amount = null
     manualRateOverride.value = false
@@ -2069,7 +2090,7 @@ function handlePaymentFormShortcut(event: KeyboardEvent) {
 
 const handleSubmit = async (): Promise<boolean> => {
   instrumentValidationAttempted.value = true
-  if (requiresExchangeRate.value && (!form.exchange_rate || Number(form.exchange_rate) <= 0)) {
+  if (invalidDraftExchangeRate.value) {
     await focusExchangeRateField()
     toast.add({
       title: 'Falta ingresar la cotización',
@@ -2205,9 +2226,9 @@ const formatCurrency = (amount: number, currency: string | null | undefined = 'A
 }
 
 const submitFinalizedDetails = async () => {
-  if (requiresExchangeRate.value && (!form.exchange_rate || Number(form.exchange_rate) <= 0)) {
+  if ((requiresExchangeRate.value || canEditFinalizedRate.value) && !hasValidExchangeRate.value) {
     await focusExchangeRateField()
-    toast.add({ title: 'Falta ingresar la cotización', description: 'Este pago aplicado a un comprobante en USD necesita una cotización válida para su fecha.', color: 'warning' })
+    toast.add({ title: 'Falta ingresar la cotización', description: 'Ingresá una cotización mayor a cero para la fecha del movimiento.', color: 'warning' })
     return
   }
   if (canEditFinalizedRate.value && !props.allowFinalizedFinancialEdit) {
@@ -2407,18 +2428,18 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
     </UCard>
 
-    <UCard v-if="allowFinalizedFinancialEdit || allowFinalizedRateEdit || withholdings.length || form.account_id || form.type === 'EXPENSE' || requiresExchangeRate">
+    <UCard v-if="allowFinalizedFinancialEdit || showFinalizedExchangeRate || withholdings.length || form.account_id || form.type === 'EXPENSE'">
       <template #header>
         <div class="flex items-center justify-between gap-3">
           <div>
             <p class="font-medium">{{ canEditFinalizedRate && !allowFinalizedFinancialEdit ? 'Cotización del pago' : 'Datos financieros' }}</p>
-            <p class="text-xs text-muted">La cotización valúa el pago en moneda base y, si la factura está en USD, recalcula su saldo pendiente.</p>
+            <p class="text-xs text-muted">La cotización actualiza la valuación del movimiento y las aplicaciones entre monedas.</p>
           </div>
           <UBadge v-if="!allowFinalizedFinancialEdit && !canEditFinalizedRate" label="Solo lectura" variant="subtle" />
         </div>
       </template>
       <div class="space-y-4">
-        <div v-if="requiresExchangeRate" ref="exchangeRateSectionRef">
+        <div v-if="showFinalizedExchangeRate" ref="exchangeRateSectionRef" class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
           <UFormField :label="exchangeRateLabel" name="exchange_rate" :description="exchangeRateHint" :error="usdRateIsMissing ? 'Ingresá una cotización mayor a cero para completar la conversión.' : undefined" required>
             <UInput
               v-if="allowFinalizedFinancialEdit || canEditFinalizedRate"
@@ -2433,6 +2454,26 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
               {{ form.exchange_rate ? `${formatCurrency(Number(form.exchange_rate), 'ARS')} por USD` : 'Sin cotización' }}
             </p>
           </UFormField>
+          <dl
+            v-if="(requiresUsdConversion || canQuoteArsAdvance) && conversionPreview"
+            class="flex flex-wrap gap-x-5 gap-y-3 rounded-lg border border-default bg-elevated/40 px-4 py-2.5"
+            aria-live="polite"
+          >
+            <div v-if="conversionPreview.available == null || finalizedGrossApplied > 0">
+              <dt class="text-xs font-medium text-muted">
+                {{ conversionPreview.available == null ? 'Importe bruto equivalente en USD' : 'Importe aplicado equivalente en USD' }}
+              </dt>
+              <dd class="text-lg font-semibold tabular-nums">
+                {{ formatCurrency(conversionPreview.amount, 'USD') }}
+              </dd>
+            </div>
+            <div v-if="conversionPreview.available != null">
+              <dt class="text-xs font-medium text-muted">Saldo disponible en USD</dt>
+              <dd class="text-lg font-semibold tabular-nums">
+                {{ formatCurrency(conversionPreview.available, 'USD') }}
+              </dd>
+            </div>
+          </dl>
         </div>
         <UFormField v-if="form.type === 'EXPENSE' && !form.party_id && allowFinalizedFinancialEdit" label="Proveedor o entidad" name="party_id" hint="Necesario para registrar retenciones y reflejarlas en su cuenta corriente.">
           <USelectMenu
@@ -2504,7 +2545,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         <UAlert v-if="canEditFinalizedRetentions" color="info" variant="subtle" title="Se actualizará el pago" description="El importe neto y el saldo de caja o banco se recalcularán sobre el movimiento original; el importe aplicado al comprobante se conserva." />
         <UAlert v-else-if="allowFinalizedFinancialEdit && initialWithholdings?.some((item: any) => item.is_locked)" color="warning" variant="subtle" title="Retenciones protegidas" description="Hay retenciones con certificado o remesa asociada. Podés cambiar la cuenta contable, pero primero debés resolver esa trazabilidad para editar las retenciones." />
         <div v-if="allowFinalizedFinancialEdit || canEditFinalizedRate" class="flex justify-end">
-          <UButton label="Guardar cambios financieros" icon="i-lucide-save" :loading="savingFinancialDetails" :disabled="savingFinancialDetails" @click="submitFinalizedDetails" />
+          <UButton :label="canEditFinalizedRate && !allowFinalizedFinancialEdit ? 'Guardar cotización' : 'Guardar cambios financieros'" icon="i-lucide-save" :loading="savingFinancialDetails" :disabled="savingFinancialDetails" @click="submitFinalizedDetails" />
         </div>
       </div>
     </UCard>
@@ -2624,8 +2665,8 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
 
       <!-- Cotización del movimiento o del pago en ARS aplicado a comprobantes USD -->
-      <div v-if="requiresExchangeRate" ref="exchangeRateSectionRef" class="grid grid-cols-1 gap-4 rounded-lg border border-default bg-default/50 p-3 sm:grid-cols-3">
-        <UFormField label="Tipo de cambio" name="rate_type">
+      <div v-if="requiresExchangeRate || canQuoteArsAdvance" ref="exchangeRateSectionRef" class="grid grid-cols-1 gap-4 rounded-lg border border-default bg-default/50 p-3 sm:grid-cols-3">
+        <UFormField v-if="requiresExchangeRate" label="Tipo de cambio" name="rate_type">
           <USelect
             v-model="form.rate_type"
             :items="[
@@ -2638,7 +2679,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             class="w-full"
           />
         </UFormField>
-        <UFormField :label="exchangeRateLabel" name="exchange_rate" :description="exchangeRateHint" :error="requiresExchangeRate && (!form.exchange_rate || Number(form.exchange_rate) <= 0) ? 'Ingresá una cotización mayor a cero para continuar.' : undefined" required>
+        <UFormField :label="exchangeRateLabel" name="exchange_rate" :description="exchangeRateHint" :error="invalidDraftExchangeRate ? 'Ingresá una cotización mayor a cero para continuar.' : undefined" :required="requiresExchangeRate">
           <UInput
             :model-value="exchangeRateInput"
             type="number"
@@ -2687,7 +2728,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         :color="usdRateIsMissing ? 'warning' : 'info'"
         variant="subtle"
         :icon="usdRateIsMissing ? 'i-lucide-circle-alert' : 'i-lucide-refresh-cw'"
-        :title="usdRateIsMissing ? 'Falta la cotización de este pago' : 'Pago en pesos aplicado a una factura en USD'"
+        :title="usdRateIsMissing ? 'Falta la cotización de este pago' : 'Pago en pesos aplicado a un comprobante en USD'"
         :description="usdRatePromptDescription"
       >
         <template #actions>
