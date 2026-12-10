@@ -64,6 +64,9 @@ export const mapFormToBusinessPartyDto = (form: BusinessPartyForm): CreateBusine
     share_percentage: isPartner
       ? isInvestor ? null : form.share_percentage ? String(form.share_percentage) : null
       : undefined,
+    share_percentage_effective_from: isPartner
+      ? isInvestor ? null : form.share_percentage_effective_from || undefined
+      : undefined,
     capital_contributed: isPartner
       ? isInvestor ? null : form.capital_contributed ? String(form.capital_contributed) : null
       : undefined,
@@ -78,7 +81,8 @@ export const mapFormToBusinessPartyDto = (form: BusinessPartyForm): CreateBusine
     commission_base: isPerson && (isEmployee || form.is_salesperson)
       ? form.commission_base || undefined
       : undefined,
-    customer_enabled: form.customer_enabled ?? false
+    customer_enabled: form.customer_enabled ?? false,
+    creditor_enabled: form.creditor_enabled
   }
 }
 
@@ -91,6 +95,7 @@ export const mapBusinessPartyToForm = (party: BusinessParty): BusinessPartyForm 
   return {
     id: party.id,
     active: party.active ?? true,
+    roles: party.roles ?? [],
     type: party.type as 'CUSTOMER' | 'SUPPLIER' | 'EMPLOYEE' | 'PARTNER',
     name: party.name ?? '',
     first_name: isPerson ? (party.type === 'PARTNER' ? partner?.first_name : employee?.first_name) || nameParts[0] || '' : '',
@@ -137,11 +142,16 @@ export const mapBusinessPartyToForm = (party: BusinessParty): BusinessPartyForm 
     currency_code: employee?.currency_code ?? 'ARS',
     partner_kind: partner?.partner_kind ?? 'PARTNER',
     share_percentage: partner?.share_percentage == null ? '' : String(partner.share_percentage),
+    share_percentage_effective_from: partner?.share_percentage_effective_from?.slice(0, 10) ?? '',
     capital_contributed: partner?.capital_contributed == null ? '' : String(partner.capital_contributed),
     is_salesperson: (party.type === 'PARTNER' ? partner?.is_salesperson : employee?.is_salesperson) ?? false,
     default_commission_rate: Number((party.type === 'PARTNER' ? partner?.default_commission_rate : employee?.default_commission_rate) ?? 0),
     commission_base: (party.type === 'PARTNER' ? partner?.commission_base : employee?.commission_base) ?? 'INVOICED',
     customer_enabled: party.type === 'CUSTOMER'
-      || Boolean(party.roles?.some(role => role.role === 'CUSTOMER' && role.active))
+      || Boolean(party.roles?.some(role => role.role === 'CUSTOMER' && role.active)),
+    creditor_enabled: party.type === 'CREDITOR'
+      || party.roles?.some(role => role.role === 'CREDITOR' && role.active)
+      ? true
+      : undefined
   }
 }

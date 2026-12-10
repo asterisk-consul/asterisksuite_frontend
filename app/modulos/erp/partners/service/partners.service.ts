@@ -5,6 +5,8 @@ const baseUrl = '/api/backend/partners'
 export const usePartnersService = () => {
   const findAll = () => $fetch<Partner[]>(baseUrl)
 
+  const findCurrentUser = () => $fetch<Partner | null>(`${baseUrl}/me`)
+
   const findOne = (id: string) => $fetch<Partner>(`${baseUrl}/${id}`)
 
   const create = (payload: CreatePartnerInput) =>
@@ -35,5 +37,5 @@ export const usePartnersService = () => {
       method: 'PATCH'
     })
 
-  return { findAll, findOne, create, update, remove, linkUser, unlinkUser }
+  return { findAll, findCurrentUser, findOne, create, update, remove, linkUser, unlinkUser }
 }

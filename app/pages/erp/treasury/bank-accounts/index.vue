@@ -3,6 +3,7 @@ definePageMeta({ middleware: ['auth'] })
 
 import type { ButtonProps } from '@nuxt/ui'
 import { useBankAccounts } from '~/modulos/erp/bank-accounts/composables/useBankAccounts'
+import { useBankRefreshOnFocus } from '~/modulos/erp/bank-accounts/composables/useBankRefreshOnFocus'
 import type {
   BankAccount,
   CreateBankAccountInput,
@@ -88,6 +89,8 @@ const selectedAccountingAccount = computed({
 onMounted(async () => {
   await Promise.all([init(), initCurrencies(), accountsService.findAll().then((accounts) => { chartAccounts.value = accounts }).catch(() => { chartAccounts.value = [] })])
 })
+
+useBankRefreshOnFocus(init)
 
 const formatCurrency = (amount: number | string | null | undefined, currency = 'ARS') => {
   const num = Number(amount) || 0

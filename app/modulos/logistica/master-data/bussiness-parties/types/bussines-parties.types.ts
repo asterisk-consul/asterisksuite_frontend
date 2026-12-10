@@ -74,6 +74,8 @@ export interface BusinessParty {
   created_at?: string
   roles?: Array<{ id: string; role: BusinessPartyType; active: boolean }>
   customer_enabled?: boolean
+  employees?: Array<{ is_salesperson: boolean }>
+  partners?: Array<{ is_salesperson: boolean; partner_kind?: 'PARTNER' | 'INVESTOR' }>
 
   party_locations?: PartyLocation[]
   party_contacts?: PartyContact[]
@@ -100,6 +102,7 @@ export interface BusinessParty {
     last_name: string
     partner_kind?: 'PARTNER' | 'INVESTOR' | null
     share_percentage?: string | number | null
+    share_percentage_effective_from?: string | null
     capital_contributed?: string | number | null
     is_salesperson?: boolean
     default_commission_rate?: string | number | null
@@ -128,6 +131,7 @@ export type CreateBusinessPartyInput = {
   last_name?: string
   partner_kind?: 'PARTNER' | 'INVESTOR'
   share_percentage?: string | null
+  share_percentage_effective_from?: string | null
   capital_contributed?: string | null
 
   // ─── Employee labor fields (persisted on linked employee when type=EMPLOYEE) ──
@@ -140,6 +144,7 @@ export type CreateBusinessPartyInput = {
   default_commission_rate?: number | null
   commission_base?: string
   customer_enabled?: boolean
+  creditor_enabled?: boolean
 
   locations?: {
     location_id: string
@@ -174,6 +179,7 @@ export type UpdateBusinessPartyInput = Partial<CreateBusinessPartyInput>
 export interface BusinessPartyForm {
   id?: string
   type: BusinessPartyType
+  roles?: Array<{ role: BusinessPartyType; active: boolean }>
   name: string
   create_user?: {
     name: string
@@ -225,9 +231,11 @@ export interface BusinessPartyForm {
   is_salesperson?: boolean
   commission_base?: 'INVOICED' | 'PAID'
   customer_enabled?: boolean
+  creditor_enabled?: boolean
 
   // ─── Partner fields (optional, shown when type=PARTNER) ──
   partner_kind?: 'PARTNER' | 'INVESTOR'
   share_percentage?: string
+  share_percentage_effective_from?: string
   capital_contributed?: string
 }

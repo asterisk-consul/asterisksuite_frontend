@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.194.0-alpha",
+  "date": "2026-12-10",
+  "stage": "alpha",
+  "notes": "Configurar desde qué fecha se calcula la participación societaria y completar las OVs activas alcanzadas. En nuevas OVs se propone el empleado vendedor vinculado al usuario actual o, si no corresponde, el socio habilitado como vendedor.",
+  "changes": [
+   { "type": "feat", "scope": "partners", "title": "Definir la fecha de vigencia de la participación y actualizar las asignaciones de OVs activas desde esa fecha" },
+   { "type": "feat", "scope": "sales", "title": "Proponer como vendedor al empleado o socio vendedor vinculado al usuario actual" },
+   { "type": "docs", "scope": "business-parties", "title": "Documentar la vigencia de participación y la asignación automática del vendedor" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Definir vigencia de participación y proponer vendedor automáticamente"
+ },
+ {
   "version": "0.193.1-alpha",
   "date": "2026-12-10",
   "stage": "alpha",

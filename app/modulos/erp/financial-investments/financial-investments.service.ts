@@ -1,3 +1,5 @@
+import type { BankAccount } from '~/modulos/erp/bank-accounts/types/bank-accounts.types'
+
 export type InvestmentType = 'FIXED_TERM' | 'INVESTMENT_FUND' | 'OTHER'
 export type InvestmentStatus = 'ACTIVE' | 'MATURED_PENDING_SETTLEMENT' | 'REDEMPTION_REQUESTED' | 'REDEEMED' | 'RENEWED' | 'CANCELLED'
 
@@ -32,8 +34,8 @@ export interface FinancialInvestment {
   projected_return?: number | null
   realized_return: number
   days_remaining?: number | null
-  source_bank_account?: any
-  destination_bank_account?: any
+  source_bank_account?: BankAccount | null
+  destination_bank_account?: BankAccount | null
   valuations?: any[]
   transactions?: any[]
 }

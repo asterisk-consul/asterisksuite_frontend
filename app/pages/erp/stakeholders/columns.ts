@@ -18,6 +18,15 @@ const typeConfig: Record<string, { label: string; color: BadgeColor }> = {
   SERVICE_PROVIDER: { label: 'Prov. servicios', color: 'secondary' }
 }
 
+function partyRoleBadges(row: Row) {
+  const activeRoles = (row.roles ?? []).filter((role: any) => role.active).map((role: any) => role.role)
+  const roleCodes = [...new Set([row.type, ...activeRoles])]
+  const badges = roleCodes.map((code) => typeConfig[code] ?? { label: code, color: 'neutral' as BadgeColor })
+  const isSalesperson = [...(row.partners ?? []), ...(row.employees ?? [])].some((person: any) => person.is_salesperson)
+  if (isSalesperson) badges.push({ label: 'Vendedor', color: 'warning' as BadgeColor })
+  return badges
+}
+
 const ivaConfig: Record<string, { label: string; color: BadgeColor }> = {
   RESPONSABLE_INSCRIPTO: { label: 'RI', color: 'info' },
   MONOTRIBUTO: { label: 'Mono', color: 'warning' },
@@ -54,15 +63,14 @@ export const stakeholdersColumns = (actions: {
         key: 'type',
         label: 'Tipo',
         sortable: true,
-        badge: {
-          resolve: (row) => typeConfig[row.type] ?? { label: row.type, color: 'neutral' }
-        },
+        multiBadge: { resolve: partyRoleBadges },
         meta: {
           filter: {
             type: 'select',
             operators: ['equals'],
             options: [
               { label: 'Cliente', value: 'CUSTOMER' },
+              { label: 'Acreedor', value: 'CREDITOR' },
               ...(actions.includeSuppliers ? [{ label: 'Proveedor', value: 'SUPPLIER' }] : []),
               { label: 'Empleado', value: 'EMPLOYEE' },
               { label: 'Socio', value: 'PARTNER' },

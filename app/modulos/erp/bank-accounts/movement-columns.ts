@@ -182,7 +182,7 @@ export const bankMovementColumns = (actions: {
       {
         id: 'balance_before',
         accessorFn: row => Number(row.balance_before),
-        label: 'Saldo ant.',
+        label: 'Saldo previo',
         meta: {
           filter: {
             type: 'number',
@@ -202,9 +202,12 @@ export const bankMovementColumns = (actions: {
       {
         id: 'balance_after',
         accessorFn: row => Number(row.balance_after),
-        label: 'Saldo',
+        label: 'Saldo después',
         sortable: true,
         meta: {
+          // El saldo posterior hace visible el efecto real de cada movimiento;
+          // debe seguir visible aunque la tabla tenga preferencias guardadas.
+          disableColumnVisibility: true,
           filter: {
             type: 'number',
             operators: ['equals', 'gt', 'lt']

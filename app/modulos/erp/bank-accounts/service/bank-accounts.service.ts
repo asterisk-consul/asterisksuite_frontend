@@ -20,12 +20,13 @@ const urlBase = '/api/backend/bank-accounts'
 export const useBankAccountsService = () => {
   const findAll = () => {
     return $fetch<BankAccount[]>(urlBase, {
-      method: 'GET'
+      method: 'GET',
+      cache: 'no-store'
     })
   }
 
   const findOne = (id: string) => {
-    return $fetch<BankAccount>(`${urlBase}/${id}`)
+    return $fetch<BankAccount>(`${urlBase}/${id}`, { cache: 'no-store' })
   }
 
   const create = (data: CreateBankAccountInput) => {
@@ -50,7 +51,7 @@ export const useBankAccountsService = () => {
   }
 
   const getMovements = (id: string) => {
-    return $fetch<BankAccountMovement[]>(`${urlBase}/${id}/movements`)
+    return $fetch<BankAccountMovement[]>(`${urlBase}/${id}/movements`, { cache: 'no-store' })
   }
 
   const getMovementDetails = (id: string, movementId: string) =>

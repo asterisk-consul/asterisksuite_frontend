@@ -2637,7 +2637,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-full overflow-x-clip px-2 pb-8 sm:px-6 sm:pb-10'">
+  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh w-full min-w-0 max-w-none overflow-y-auto bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-full min-w-0 max-w-full px-2 pb-8 sm:px-6 sm:pb-10'">
     <div class="flex flex-col" :class="boardWorkspaceExpanded ? 'min-h-[calc(100dvh-6rem)] gap-3' : 'gap-5'">
     <AppPageHeader :title="boardTitle" :hide-sidebar-toggle="boardWorkspaceExpanded" description="Organizá el trabajo de la empresa y vinculá tareas con clientes cuando haga falta.">
       <template #links>
@@ -2781,6 +2781,7 @@ onBeforeUnmount(() => {
       <UAlert v-if="activeBoardFilterCount" color="info" variant="subtle" icon="i-lucide-list-filter" title="Filtros activos" description="El arrastre de tareas se pausa mientras ves resultados filtrados. Limpiá los filtros para volver a moverlas entre listas." />
       <UAlert v-if="moving" color="neutral" variant="subtle" icon="i-lucide-loader-circle" title="Guardando el nuevo estado…" />
 
+      <p v-if="visibleBoardColumns.length > 1" class="inline-flex items-center gap-1.5 text-xs text-muted sm:hidden"><UIcon name="i-lucide-arrow-left-right" class="size-3.5"/>Deslizá para ver las demás listas.</p>
       <div v-if="board" class="task-board-scroll pb-2" :data-scroll-mode="boardViewSettings.scrollMode" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
         <div class="task-board-grid grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
           <section
@@ -2816,7 +2817,7 @@ onBeforeUnmount(() => {
                 </UDropdownMenu>
               </div>
             </header>
-            <VueDraggable v-model="column.tasks" group="company-tasks" item-key="id" handle=".task-card-drag-handle" :disabled="activeBoardFilterCount > 0 || !hasTaskPermission('tasks.update') || moving" :animation="240" :fallback-tolerance="4" :touch-start-threshold="5" :force-fallback="true" :fallback-on-body="true" :swap-threshold="0.65" filter=".task-completion" :prevent-on-filter="false" class="flex min-h-12 flex-col gap-2 p-2" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : ''" ghost-class="task-card-ghost" chosen-class="task-card-chosen" drag-class="task-card-drag" fallback-class="task-card-fallback" @move="onDragMove" @end="onDragEnd">
+            <VueDraggable v-model="column.tasks" group="company-tasks" item-key="id" handle=".task-card-drag-handle" :disabled="activeBoardFilterCount > 0 || !hasTaskPermission('tasks.update') || moving" :animation="240" :fallback-tolerance="4" :touch-start-threshold="5" :force-fallback="true" :fallback-on-body="true" :swap-threshold="0.65" filter=".task-completion" :prevent-on-filter="false" class="flex min-h-12 flex-col gap-2 p-2" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain overscroll-x-auto' : ''" ghost-class="task-card-ghost" chosen-class="task-card-chosen" drag-class="task-card-drag" fallback-class="task-card-fallback" @move="onDragMove" @end="onDragEnd">
               <article v-for="task in column.tasks" v-show="!shouldHideCompletedTask(task)" :key="task.id" :data-task-id="task.id" class="task-card group relative w-full rounded-lg border border-default bg-default p-3 text-left shadow-sm" role="button" tabindex="0" @click="openEditTask(task, column.id)" @keydown.enter.self.prevent="openEditTask(task, column.id)" @keydown.space.self.prevent="openEditTask(task, column.id)">
                 <div class="task-completion-slot absolute left-3 top-3 z-10 flex size-5 items-center justify-center">
                     <button v-if="hasTaskPermission('tasks.update')" type="button" class="task-completion flex size-5 shrink-0 scale-75 items-center justify-center rounded-full border border-muted text-transparent opacity-0 transition-[opacity,transform,color,background-color,border-color] duration-200 ease-out hover:border-success hover:bg-success hover:text-white group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100 focus-visible:scale-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :class="task.completed_at ? 'task-completion-done scale-100 border-success bg-success text-white opacity-100' : ''" :aria-label="task.completed_at ? `Reabrir ${task.title}` : `Marcar ${task.title} como completada`" :title="task.completed_at ? 'Reabrir tarea' : 'Marcar tarea como completada'" :aria-pressed="!!task.completed_at" :disabled="completionTaskId === task.id" @click.stop="toggleTaskCompletion(task)">
@@ -2897,11 +2898,11 @@ onBeforeUnmount(() => {
             </template>
           </UPopover>
         </div>
-        <div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-4">
-          <UPageCard v-for="metric in boardSummaryMetrics" :key="metric.label" variant="subtle" class="bg-elevated/30"><div class="flex items-center gap-3"><span class="flex size-11 items-center justify-center rounded-xl bg-muted/50"><UIcon :name="metric.icon" class="size-5 text-primary"/></span><div><p class="text-2xl font-semibold">{{ metric.value }}</p><p class="text-sm font-medium">{{ metric.label }}</p><p class="text-xs text-muted">{{ metric.detail }}</p></div></div></UPageCard>
+        <div class="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:gap-3 xl:grid-cols-4">
+          <UPageCard v-for="metric in boardSummaryMetrics" :key="metric.label" variant="subtle" class="min-w-0 bg-elevated/30"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted/50"><UIcon :name="metric.icon" class="size-5 text-primary"/></span><div class="min-w-0"><p class="break-words text-2xl font-semibold">{{ metric.value }}</p><p class="break-words text-sm font-medium">{{ metric.label }}</p><p class="break-words text-xs text-muted">{{ metric.detail }}</p></div></div></UPageCard>
         </div>
         <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <UPageCard variant="subtle" class="col-span-2 min-w-0 sm:col-span-2 xl:col-span-4"><div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-5 text-primary"/></span><div class="min-w-0"><p class="text-2xl font-semibold">{{ boardTimeSummaryLoading ? '…' : formatWorkedTime(boardTimeSummary?.total_minutes ?? 0) }}</p><p class="text-sm font-medium">Tiempo registrado</p><p class="text-xs text-muted">En los últimos 7 días, según los filtros activos.</p></div></div><div class="flex flex-col items-start gap-1 sm:items-end"><UButton v-if="(boardTimeSummary?.without_time_count ?? 0) > 0" :label="`Ver ${boardTimeSummary?.without_time_count} tareas sin registro`" icon="i-lucide-list-todo" color="neutral" variant="outline" size="sm" :disabled="boardTimeSummaryLoading" @click="noTimeTasksModalOpen = true"/><p v-else-if="boardTimeSummaryLoading" class="text-sm text-muted">Buscando tareas sin registro…</p><p v-else class="text-sm text-muted">No hay tareas recientes sin registro de tiempo.</p><p v-if="boardTimeSummary?.without_time_count" class="text-xs text-muted">Sin carga de tiempo durante el mismo período.</p></div></div></UPageCard>
+        <UPageCard variant="subtle" class="col-span-full min-w-0"><div class="flex flex-wrap items-center justify-between gap-4"><div class="flex min-w-0 items-center gap-3"><span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><UIcon name="i-lucide-clock-3" class="size-5 text-primary"/></span><div class="min-w-0"><p class="text-2xl font-semibold">{{ boardTimeSummaryLoading ? '…' : formatWorkedTime(boardTimeSummary?.total_minutes ?? 0) }}</p><p class="text-sm font-medium">Tiempo registrado</p><p class="text-xs text-muted">En los últimos 7 días, según los filtros activos.</p></div></div><div class="flex flex-col items-start gap-1 sm:items-end"><UButton v-if="(boardTimeSummary?.without_time_count ?? 0) > 0" :label="`Ver ${boardTimeSummary?.without_time_count} tareas sin registro`" icon="i-lucide-list-todo" color="neutral" variant="outline" size="sm" :disabled="boardTimeSummaryLoading" @click="noTimeTasksModalOpen = true"/><p v-else-if="boardTimeSummaryLoading" class="text-sm text-muted">Buscando tareas sin registro…</p><p v-else class="text-sm text-muted">No hay tareas recientes sin registro de tiempo.</p><p v-if="boardTimeSummary?.without_time_count" class="text-xs text-muted">Sin carga de tiempo durante el mismo período.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Resumen de estado</h3><p class="text-sm text-muted">Distribución de las tareas por lista.</p><div class="mt-5 flex min-h-64 flex-wrap items-center justify-center gap-8 lg:justify-around"><div class="relative size-56 shrink-0 rounded-full p-8" :style="boardStatusChartStyle"><div class="flex size-full flex-col items-center justify-center rounded-full bg-default text-center"><span class="text-4xl font-semibold">{{ boardSummary.total }}</span><span class="max-w-28 text-sm font-medium text-muted">Tareas en el tablero</span></div></div><div class="flex min-w-40 flex-col gap-3"> <div v-for="(status, index) in boardStatusSummary" :key="status.id" class="flex items-center gap-2 text-sm"><span class="size-3 shrink-0 rounded-sm" :style="{ backgroundColor: boardStatusColors[index % boardStatusColors.length] }"/><span class="min-w-0 flex-1 truncate">{{ status.name }}</span><span class="text-muted">{{ status.count }}</span></div><p v-if="!boardStatusSummary.length" class="text-sm text-muted">Este tablero todavía no tiene listas.</p></div></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><div class="flex items-start justify-between gap-3"><div><h3 class="font-semibold">Actividad reciente</h3><p class="text-sm text-muted">Avisos de tareas de este tablero que te involucran.</p></div><UIcon name="i-lucide-activity" class="size-5 shrink-0 text-muted"/></div><div v-if="summaryActivityLoading" class="mt-4 flex flex-col gap-3"><USkeleton v-for="item in 3" :key="item" class="h-14 w-full"/></div><div v-else-if="recentBoardActivities.length" class="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto pr-1"><button v-for="activity in recentBoardActivities" :key="activity.id" type="button" class="flex min-w-0 items-start gap-3 rounded-lg p-2 text-left transition hover:bg-elevated/60" @click="activity.target_path && router.push(activity.target_path)"><span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{{ (activity.actor?.name ?? 'Sistema').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toLocaleUpperCase() }}</span><span class="min-w-0 flex-1"><span class="block text-sm"><strong>{{ activity.actor?.name ?? 'Sistema' }}</strong> {{ activity.title.toLocaleLowerCase('es') }}</span><span class="block truncate text-sm text-primary">{{ activity.message }}</span><span class="mt-1 block text-xs text-muted">{{ formatCommentDate(activity.created_at) }}</span></span><UIcon name="i-lucide-arrow-up-right" class="mt-1 size-4 shrink-0 text-muted"/></button></div><div v-else class="flex min-h-56 flex-col items-center justify-center text-center"><UIcon name="i-lucide-message-square-text" class="size-9 text-muted"/><p class="mt-3 font-medium">Aún no hay actividad reciente</p><p class="mt-1 text-sm text-muted">Los avisos relacionados con tareas del tablero aparecerán acá.</p></div></UPageCard>
         <UPageCard variant="subtle" class="min-w-0 min-h-[22rem] sm:col-span-2"><h3 class="font-semibold">Desglose de prioridad</h3><p class="text-sm text-muted">Distribución de la prioridad de las tareas visibles.</p><div class="mt-5 flex h-56 items-end justify-around gap-3 border-b border-default px-2 pb-2"><div v-for="item in boardPrioritySummary" :key="item.value" class="flex h-full min-w-12 flex-1 flex-col items-center justify-end gap-2"><span class="text-sm text-muted">{{ item.count }}</span><span class="flex w-full max-w-16 items-end justify-center rounded-t bg-muted/50" :style="{ height: '72%' }"><span class="w-full rounded-t bg-primary/60" :style="{ height: `${item.percent}%` }"/></span><div class="flex items-center gap-1 text-xs text-muted"><UIcon :name="item.icon" class="size-3.5" :class="item.value === 'URGENT' ? 'text-error' : item.value === 'HIGH' ? 'text-warning' : item.value === 'LOW' ? 'text-info' : 'text-muted'"/><span>{{ item.label }}</span></div></div></div></UPageCard>
@@ -3799,6 +3800,10 @@ onBeforeUnmount(() => {
 }
 
 @media (hover: none) {
+  :deep(.task-card-drag-handle) {
+    opacity: 1;
+  }
+
   :deep(.task-card-heading-interactive) {
     padding-left: 2rem;
   }
@@ -3820,8 +3825,12 @@ onBeforeUnmount(() => {
 @media (max-width: 639px) {
   .task-board-scroll {
     scroll-snap-type: x proximity;
-    overscroll-behavior-x: contain;
+    overscroll-behavior-x: auto;
     scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    width: 100%;
+    min-width: 0;
   }
 
   .task-board-scroll[data-scroll-mode='COLUMNS'] {
@@ -3830,6 +3839,7 @@ onBeforeUnmount(() => {
     max-height: 36rem;
     overflow-x: auto !important;
     overflow-y: hidden !important;
+    touch-action: pan-x pan-y;
   }
 
   .task-board-scroll[data-scroll-mode='BOARD'] {
@@ -3837,6 +3847,7 @@ onBeforeUnmount(() => {
     max-height: none;
     overflow-x: auto !important;
     overflow-y: clip !important;
+    touch-action: pan-x pan-y;
   }
 
   .task-board-grid {

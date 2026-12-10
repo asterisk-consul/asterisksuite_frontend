@@ -8,6 +8,7 @@ import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vu
 import type { BankAccountMovement, BankAccountMovementDetails } from '~/modulos/erp/bank-accounts/types/bank-accounts.types'
 
 import { useBankAccounts } from '~/modulos/erp/bank-accounts/composables/useBankAccounts'
+import { useBankRefreshOnFocus } from '~/modulos/erp/bank-accounts/composables/useBankRefreshOnFocus'
 import { bankMovementColumns, getMovementSignedAmount, getMovementTypeBadge } from '~/modulos/erp/bank-accounts/movement-columns'
 import RegisterBankMovementModal from '~/modulos/erp/bank-accounts/components/RegisterBankMovementModal.vue'
 import BankChargeRulesPanel from '~/modulos/erp/bank-accounts/components/BankChargeRulesPanel.vue'
@@ -59,6 +60,14 @@ function onSortFieldSelect(columnId: string) {
 onMounted(async () => {
   await Promise.all([fetchOne(accountId), init()])
   await fetchMovements(accountId)
+})
+
+useBankRefreshOnFocus(async () => {
+  const previousAccount = account.value
+  const updatedAccount = await fetchOne(accountId)
+  if (previousAccount?.id !== accountId || previousAccount.updated_at !== updatedAccount.updated_at) {
+    await fetchMovements(accountId)
+  }
 })
 
 const formatCurrency = (amount: number | string | null | undefined, code?: string) => {

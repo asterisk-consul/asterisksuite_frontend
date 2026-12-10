@@ -1,4 +1,4 @@
-import type { BusinessPartyForm } from '~/modulos/logistica/master-data/bussiness-parties/types/bussines-parties.types'
+import type { BusinessPartyForm, BusinessPartyType } from '~/modulos/logistica/master-data/bussiness-parties/types/bussines-parties.types'
 import type { CreateEmployeeInput, Employee } from '~/modulos/erp/employees/types/employees.types'
 
 /**
@@ -31,6 +31,8 @@ export function mapFormToEmployeeDto(form: BusinessPartyForm): CreateEmployeeInp
     tax_id: form.tax_id || undefined,
     vat_condition: form.vat_condition || undefined,
     exemption_rate: form.exemption_rate || undefined,
+    customer_enabled: form.customer_enabled ?? false,
+    creditor_enabled: form.creditor_enabled,
     locations: form.locations
       ?.filter((l) => l.location_id)
       .map((l) => ({ location_id: l.location_id, label: l.label })) || [],
@@ -70,6 +72,9 @@ export function mapEmployeeToForm(employee: Employee): BusinessPartyForm {
     tax_id: employee.document_number || party?.tax_id || '',
     vat_condition: party?.vat_condition || '',
     exemption_rate: Number(party?.exemption_rate ?? 0),
+    roles: party?.roles?.map(role => ({ ...role, role: role.role as BusinessPartyType })) ?? [],
+    customer_enabled: party?.roles?.some(role => role.role === 'CUSTOMER' && role.active) ?? false,
+    creditor_enabled: party?.roles?.some(role => role.role === 'CREDITOR' && role.active) ? true : undefined,
     active: employee.is_active,
     // ─── Employee fields ──
     position: employee.position || '',

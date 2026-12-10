@@ -32,6 +32,7 @@ export interface Employee {
     tax_id?: string | null
     vat_condition?: string | null
     exemption_rate?: number | null
+    roles?: Array<{ id: string; role: string; active: boolean }>
     party_locations?: { location_id: string; label?: string | null; location?: { id: string; address?: string; city?: string; province?: string } }[]
     party_contacts?: { first_name: string; last_name: string; role?: string | null; phone?: string | null; email?: string | null }[]
     party_bank_accounts?: { cbu: string; alias?: string | null; bank_name?: string | null; account_type?: string | null; currency?: string | null; description?: string | null; holder_name?: string | null; is_default?: boolean }[]
@@ -67,6 +68,8 @@ export interface CreateEmployeeInput {
   tax_id?: string
   vat_condition?: string
   exemption_rate?: number
+  customer_enabled?: boolean
+  creditor_enabled?: boolean
   locations?: { location_id: string; label?: string }[]
   contacts?: { first_name: string; last_name: string; role?: string; phone?: string; email?: string }[]
   bank_accounts?: { cbu: string; alias?: string; bank_name?: string; account_type?: string; currency?: string; description?: string; holder_name?: string; is_default?: boolean }[]

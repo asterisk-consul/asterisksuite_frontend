@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { DocumentsSalesService, type SalespersonOption } from '~/modulos/erp/sales/services/sales.service'
 import { useEmployeesService } from '~/modulos/erp/employees/service/employees.service'
+import { usePartnersService } from '~/modulos/erp/partners/service/partners.service'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
 import { useLocationsService } from '~/modulos/logistica/master-data/locations/locations.service'
 import { partyContactsService } from '~/modulos/logistica/master-data/contacts/service/contacts.service'
@@ -26,6 +27,7 @@ const noSellerId = '__NO_SELLER__'
 const maxDeliveryPhones = 10
 const phoneMaxLength = 30
 const employeesService = useEmployeesService()
+const partnersService = usePartnersService()
 const businessPartiesService = useBusinessPartiesService()
 const locationsService = useLocationsService()
 const { hasPermission, fetchMyPermissionsIfNeeded, myPermissions } = useRoles()
@@ -586,6 +588,16 @@ onMounted(async () => {
     if (currentEmployee?.is_salesperson && salespeople.value.some(seller => seller.seller_type === 'EMPLOYEE' && seller.id === currentEmployee.id)) {
       form.seller_id = currentEmployee.id
       form.seller_type = 'EMPLOYEE'
+      return
+    }
+  } catch {
+    // Si no hay un empleado vendedor vinculado, se prueba el socio vinculado.
+  }
+  try {
+    const currentPartner = await partnersService.findCurrentUser()
+    if (currentPartner?.is_salesperson && salespeople.value.some(seller => seller.seller_type === 'PARTNER' && seller.id === currentPartner.id)) {
+      form.seller_id = currentPartner.id
+      form.seller_type = 'PARTNER'
     }
   } catch {
     // La asignación automática es una ayuda; el vendedor se puede elegir manualmente.

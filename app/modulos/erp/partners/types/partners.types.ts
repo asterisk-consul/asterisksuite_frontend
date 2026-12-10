@@ -10,6 +10,7 @@ export interface Partner {
   document_type?: string | null
   document_number?: string | null
   share_percentage?: string | null
+  share_percentage_effective_from?: string | null
   capital_contributed?: string | null
   is_salesperson: boolean
   default_commission_rate?: number | null
@@ -24,7 +25,7 @@ export interface Partner {
     email?: string | null
     tax_id?: string | null
     vat_condition?: string | null
-    roles?: { role: 'CUSTOMER'; active: boolean }[]
+    roles?: { role: 'CUSTOMER' | 'CREDITOR'; active: boolean }[]
     exemption_rate?: number | null
     party_locations?: { location_id: string; label?: string | null; location?: { id: string; address?: string; city?: string; province?: string } }[]
     party_contacts?: { first_name: string; last_name: string; role?: string | null; phone?: string | null; email?: string | null }[]
@@ -48,12 +49,14 @@ export interface CreatePartnerInput {
   document_type?: string
   document_number?: string
   share_percentage?: string
+  share_percentage_effective_from?: string | null
   capital_contributed?: string
   is_salesperson?: boolean
   default_commission_rate?: number
   commission_base?: 'INVOICED' | 'PAID'
   is_active?: boolean
   customer_enabled?: boolean
+  creditor_enabled?: boolean
   // ─── Business party fields ──
   business_name?: string
   email?: string

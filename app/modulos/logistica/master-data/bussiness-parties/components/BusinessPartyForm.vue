@@ -12,6 +12,14 @@ import LocationModal from '~/modulos/logistica/master-data/locations/components/
 import EmployeeLaborData from '~/modulos/erp/employees/components/EmployeeLaborData.vue'
 import PartyFiscalProfileTab from '~/modulos/erp/fiscal/components/PartyFiscalProfileTab.vue'
 import { useSupplierAccess } from '~/modulos/access-control/composables/useSupplierAccess'
+import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { useAuthStore } from '~/modulos/auth/auth.store'
+import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-modules.store'
+
+const localDateInputValue = () => {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
 
 export interface ExtraTab {
   label: string
@@ -33,6 +41,12 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+const auth = useAuthStore()
+const platformModules = usePlatformModulesStore()
+const { hasPermission } = useRoles()
+watch(() => auth.selectedCompany?.id, (companyId) => {
+  if (import.meta.client && companyId) void platformModules.fetchEffective(companyId).catch(() => {})
+}, { immediate: true })
 const form = reactive<BusinessPartyForm & { createUser?: boolean; user_name?: string; user_email?: string; user_password?: string; user_whatsapp_phone?: string }>({
   id: undefined,
   type: 'CUSTOMER',
@@ -59,7 +73,9 @@ const form = reactive<BusinessPartyForm & { createUser?: boolean; user_name?: st
   commission_base: 'INVOICED',
   partner_kind: 'PARTNER',
   customer_enabled: false,
+  creditor_enabled: undefined,
   share_percentage: '',
+  share_percentage_effective_from: localDateInputValue(),
   capital_contributed: '',
   createUser: false,
   user_name: '',
@@ -67,6 +83,22 @@ const form = reactive<BusinessPartyForm & { createUser?: boolean; user_name?: st
   user_password: '',
   user_whatsapp_phone: ''
 })
+const creditorsModuleEnabled = computed(() => Boolean(
+  auth.selectedCompany?.id
+  && platformModules.loadedCompanyId === auth.selectedCompany.id
+  && !platformModules.error
+  && platformModules.moduleState('CREDITORS') === 'ENABLED'
+))
+const canManageCreditorRole = computed(() => creditorsModuleEnabled.value && (
+  auth.selectedCompany?.role === 'OWNER'
+  || (hasPermission('creditors.create') && hasPermission((
+    props.allowedTypes?.length === 1 && props.allowedTypes[0] === 'PARTNER'
+      ? form.id ? 'partners.update' : 'partners.create'
+      : props.allowedTypes?.length === 1 && props.allowedTypes[0] === 'EMPLOYEE'
+        ? form.id ? 'employees.update' : 'employees.create'
+        : form.id ? 'business_parties.update' : 'business_parties.create'
+  )))
+))
 const submitting = ref(false)
 const activeTab = ref('taxes')
 const vatConditionError = ref('')
@@ -78,6 +110,9 @@ watch(() => props.loading, (loading) => {
 })
 watch(() => form.vat_condition, (condition) => {
   if (condition) vatConditionError.value = ''
+})
+watch(() => form.customer_enabled, (enabled, previous) => {
+  if (enabled && !previous) activeTab.value = 'taxes'
 })
 
 // Expose form state to slot content via slot props
@@ -184,6 +219,30 @@ const typeLabels: Record<BusinessPartyType, string> = {
   FINANCIAL: 'Entidad financiera',
   SERVICE_PROVIDER: 'Proveedor de servicios'
 }
+
+const activeRoleBadges = computed(() => {
+  const roleCodes = new Set<BusinessPartyType>([
+    form.type,
+    ...(form.roles ?? []).filter(role => role.active).map(role => role.role)
+  ])
+  if (form.customer_enabled) roleCodes.add('CUSTOMER')
+  if (form.creditor_enabled) roleCodes.add('CREDITOR')
+
+  const colors: Record<BusinessPartyType, string> = {
+    CREDITOR: 'info',
+    CUSTOMER: 'success',
+    SUPPLIER: 'info',
+    EMPLOYEE: 'warning',
+    PARTNER: 'primary',
+    TAX_AUTHORITY: 'error',
+    UTILITY: 'neutral',
+    FINANCIAL: 'secondary',
+    SERVICE_PROVIDER: 'secondary'
+  }
+  const badges = [...roleCodes].map(code => ({ label: typeLabels[code], color: colors[code] }))
+  if (isPerson.value && form.is_salesperson) badges.push({ label: 'Vendedor', color: 'warning' })
+  return badges
+})
 
 watch(availableTypeOptions, (options) => {
   const allowed = options.map(option => option.value)
@@ -321,6 +380,16 @@ const submit = () => {
     return
   }
   if (!validateDocument()) return
+  if (form.type === 'PARTNER' && !isInvestor.value && Number(form.share_percentage) > 0 && !form.share_percentage_effective_from) {
+    activeTab.value = 'partnerData'
+    toast.add({
+      title: 'Indicá desde cuándo aplica la participación',
+      description: 'Las órdenes de venta desde esa fecha se tendrán en cuenta para liquidarla.',
+      color: 'warning',
+      icon: 'i-lucide-calendar-clock'
+    })
+    return
+  }
 
   // Build submit data with create_user if enabled
   const submitData: any = { ...form }
@@ -340,6 +409,7 @@ const submit = () => {
   delete submitData.user_email
   delete submitData.user_password
   delete submitData.user_whatsapp_phone
+  if (!canManageCreditorRole.value) delete submitData.creditor_enabled
 
   submitting.value = true
   emit('submit', submitData)
@@ -426,15 +496,26 @@ const displayTitle = computed(() => {
       <div class="space-y-4">
         <div class="grid grid-cols-2 gap-4">
           <UFormField label="Tipo" name="type">
-            <USelectMenu
-              v-if="availableTypeOptions.length > 1"
-              v-model="form.type"
-              :items="availableTypeOptions"
-              value-key="value"
-              class="w-full"
-            />
-            <div v-else class="flex min-h-9 items-center">
-              <UBadge color="primary" variant="subtle">{{ typeLabels[form.type] }}</UBadge>
+            <div class="space-y-2">
+              <USelectMenu
+                v-if="availableTypeOptions.length > 1"
+                v-model="form.type"
+                :items="availableTypeOptions"
+                value-key="value"
+                class="w-full"
+              />
+              <div v-else class="flex min-h-9 items-center">
+                <div class="flex flex-wrap gap-1.5" aria-label="Roles activos de la parte interesada">
+                  <UBadge v-for="badge in activeRoleBadges" :key="badge.label" :color="badge.color as any" variant="subtle">
+                    {{ badge.label }}
+                  </UBadge>
+                </div>
+              </div>
+              <div v-if="availableTypeOptions.length > 1" class="flex flex-wrap gap-1.5" aria-label="Roles activos de la parte interesada">
+                <UBadge v-for="badge in activeRoleBadges" :key="badge.label" :color="badge.color as any" variant="subtle">
+                  {{ badge.label }}
+                </UBadge>
+              </div>
             </div>
           </UFormField>
 
@@ -488,6 +569,15 @@ const displayTitle = computed(() => {
           <UFormField label="Activo" name="active">
             <USwitch v-model="form.active" />
           </UFormField>
+        </div>
+        <div v-if="canManageCreditorRole && form.type !== 'CREDITOR' && form.type !== 'PARTNER'" class="rounded-lg border border-default p-4">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <p class="font-medium">Habilitar como acreedor</p>
+              <p class="mt-1 text-sm text-muted">Permite usar esta misma ficha en Acreedores y préstamos, sin duplicar sus datos.</p>
+            </div>
+            <USwitch v-model="form.creditor_enabled" aria-label="Habilitar como acreedor" />
+          </div>
         </div>
       </div>
     </UCard>
@@ -694,6 +784,16 @@ const displayTitle = computed(() => {
               </div>
               <USwitch v-model="form.customer_enabled" aria-label="Habilitar como cliente interno" />
             </div>
+            <template v-if="canManageCreditorRole">
+              <USeparator class="my-4" />
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <p class="font-medium">Habilitar como acreedor</p>
+                  <p class="mt-1 text-sm text-muted">Permite usar esta misma ficha en Acreedores y préstamos, sin duplicar sus datos.</p>
+                </div>
+                <USwitch v-model="form.creditor_enabled" aria-label="Habilitar como acreedor" />
+              </div>
+            </template>
           </UCard>
           <EmployeeLaborData :form="form" />
         </div>
@@ -714,6 +814,14 @@ const displayTitle = computed(() => {
               <USwitch v-model="form.customer_enabled" aria-label="Habilitar socio como cliente interno" />
             </div>
             <USeparator />
+            <div v-if="canManageCreditorRole" class="flex items-start justify-between gap-4">
+              <div>
+                <p class="font-medium">Habilitar como acreedor</p>
+                <p class="mt-1 text-sm text-muted">Permite usar esta misma ficha en Acreedores y préstamos, sin duplicar sus datos.</p>
+              </div>
+              <USwitch v-model="form.creditor_enabled" aria-label="Habilitar socio como acreedor" />
+            </div>
+            <USeparator v-if="canManageCreditorRole" />
             <UFormField label="Perfil" name="partner_kind">
               <USelectMenu
                 v-model="form.partner_kind"
@@ -741,6 +849,15 @@ const displayTitle = computed(() => {
                 <UInput v-model="form.capital_contributed" placeholder="0.00" type="number" class="w-full" />
               </UFormField>
             </div>
+            <UFormField
+              v-if="!isInvestor"
+              label="Participación vigente desde"
+              name="share_percentage_effective_from"
+              :required="Number(form.share_percentage) > 0"
+              hint="Las OVs desde esta fecha se incluirán en la participación. Las ya liquidadas conservan su historial."
+            >
+              <UInput v-model="form.share_percentage_effective_from" type="date" class="w-full sm:max-w-xs" />
+            </UFormField>
             <USeparator />
             <div v-if="!isInvestor" class="flex items-start justify-between gap-4">
               <div>
