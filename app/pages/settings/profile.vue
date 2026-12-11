@@ -10,6 +10,7 @@ const MAX_AVATAR_BYTES = 1024 * 1024
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const auth = useAuthStore()
 const toast = useToast()
+const { preferences, interfaceFontSizeOptions, setFontSize, setSidebarMode } = useInterfacePreferences()
 
 const input = ref<HTMLInputElement>()
 const pendingFile = shallowRef<File | null>(null)
@@ -137,8 +138,8 @@ onBeforeUnmount(clearPreview)
 </script>
 
 <template>
-  <div class="flex w-full max-w-4xl flex-col gap-4">
-    <UPageCard title="Mi perfil" variant="naked" />
+  <div class="flex w-full min-w-0 flex-col gap-4">
+    <AppPageHeader title="Mi perfil" />
 
     <UForm v-if="auth.user" :schema="schema" :state="profile" :validate="validate" @submit="save">
       <UPageCard variant="outline">
@@ -209,5 +210,60 @@ onBeforeUnmount(clearPreview)
         </div>
       </UPageCard>
     </UForm>
+
+    <UPageCard title="Preferencias de interfaz" description="Personalizá cómo se ve Asterisk Suite. Se guarda automáticamente para tu usuario en este dispositivo." variant="outline">
+      <div class="flex flex-col gap-5">
+        <section aria-labelledby="interface-font-size-title" class="space-y-3">
+          <div>
+            <h2 id="interface-font-size-title" class="text-sm font-semibold text-highlighted">Tamaño de texto e interfaz</h2>
+            <p class="mt-1 text-xs text-muted">Los botones, etiquetas y otros controles acompañan el tamaño elegido.</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Tamaño de texto e interfaz">
+            <button
+              v-for="option in interfaceFontSizeOptions"
+              :key="option.value"
+              type="button"
+              class="flex min-h-16 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="preferences.fontSize === option.value ? 'border-primary bg-primary/10' : 'border-default bg-elevated/20'"
+              :aria-pressed="preferences.fontSize === option.value"
+              @click="setFontSize(option.value)"
+            >
+              <span class="flex w-full items-center justify-between gap-2"><span class="font-semibold">{{ option.title }}</span><UBadge :label="option.value" color="neutral" variant="subtle" size="xs" /></span>
+              <span class="mt-1 text-xs text-muted">{{ option.description }}</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 rounded-lg border border-default bg-elevated/20 px-3 py-2.5">
+            <span class="mr-1 text-xs text-muted">Vista previa</span>
+            <UButton label="Botón" size="sm" color="neutral" variant="outline" />
+            <UBadge label="Etiqueta" color="success" variant="subtle" />
+            <span class="text-sm">Texto de ejemplo</span>
+          </div>
+        </section>
+
+        <section aria-labelledby="sidebar-mode-title" class="space-y-3 border-t border-default pt-4">
+          <div>
+            <h2 id="sidebar-mode-title" class="text-sm font-semibold text-highlighted">Menú lateral</h2>
+            <p class="mt-1 text-xs text-muted">Elegí si queda fijo al costado o aparece sobre la página cuando lo abrís.</p>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2" role="group" aria-label="Modo del menú lateral">
+            <button
+              v-for="option in [
+                { value: 'fixed', title: 'Fijo', description: 'Permanece al costado y se puede contraer.', icon: 'i-lucide-panel-left' },
+                { value: 'overlay', title: 'Superpuesto', description: 'La página usa todo el ancho; el menú aparece al abrirlo.', icon: 'i-lucide-panels-top-left' },
+              ]"
+              :key="option.value"
+              type="button"
+              class="flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="preferences.sidebarMode === option.value ? 'border-primary bg-primary/10' : 'border-default bg-elevated/20'"
+              :aria-pressed="preferences.sidebarMode === option.value"
+              @click="setSidebarMode(option.value as 'fixed' | 'overlay')"
+            >
+              <UIcon :name="option.icon" class="mt-0.5 size-4 shrink-0 text-primary" />
+              <span><span class="block text-sm font-medium">{{ option.title }}</span><span class="mt-0.5 block text-xs text-muted">{{ option.description }}</span></span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </UPageCard>
   </div>
 </template>

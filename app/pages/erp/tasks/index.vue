@@ -5,7 +5,8 @@ import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
 import type { SortField } from '~/components/Tablas/TableToolbar.vue'
 import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
-import { formatTaskDuration, parseTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
+import { formatTaskDuration, formatTaskTimer, parseTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
+import { taskDescriptionPreview as descriptionPreview, taskRelationLabel } from '~/modulos/erp/tasks/task-display.utils'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useAuthStore } from '~/modulos/auth/auth.store'
@@ -15,6 +16,10 @@ import { useTaskTimerStore } from '~/modulos/erp/tasks/task-timer.store'
 import { usePhotosService } from '~/modulos/logistica/media/photos/photos.service'
 import TaskDescriptionEditor from '~/components/erp/tasks/TaskDescriptionEditor.vue'
 import TaskHistoryPanel from '~/components/erp/tasks/TaskHistoryPanel.vue'
+import TaskTimerBoardPanel from '~/components/erp/tasks/TaskTimerBoardPanel.vue'
+import TaskDailyOverview from '~/components/erp/tasks/TaskDailyOverview.vue'
+import TaskNavigationDock from '~/components/erp/tasks/TaskNavigationDock.vue'
+import TaskWorkspaceHeader from '~/components/erp/tasks/TaskWorkspaceHeader.vue'
 
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Tareas | AsteriskSuite' })
@@ -36,7 +41,13 @@ const notificationFeed = useNotifications()
 const boards = ref<TaskBoard[]>([])
 const allBoardsSearch = ref('')
 const allBoardsPartyId = ref('ALL')
-const taskSidebarBoardLinks = useState<{ companyId: string | null; items: Array<{ id: string; name: string }> }>('task-sidebar-board-links', () => ({ companyId: null, items: [] }))
+const homeBoardIndex = ref(0)
+type HomeBoardDisplayMode = 'CAROUSEL' | 'GRID' | 'LIST'
+const homeBoardDisplayMode = ref<HomeBoardDisplayMode>('CAROUSEL')
+const taskBoardSearchLinks = useState<{ companyId: string | null; items: Array<{ id: string; name: string }> }>(
+  'task-board-search-links',
+  () => ({ companyId: null, items: [] })
+)
 const members = ref<TaskMember[]>([])
 const labels = ref<TaskLabel[]>([])
 const categories = ref<TaskCategory[]>([])
@@ -54,8 +65,8 @@ const totalRemainingMinutes = ref(0)
 const directRemainingMinutes = ref(0)
 const subtaskRemainingMinutes = ref(0)
 const workLogsLimited = ref(false)
-const selectedTaskTimer = computed(() => !!selectedTask.value && taskTimer.timer?.task_id === selectedTask.value.id)
-const anotherTaskTimerRunning = computed(() => !!taskTimer.timer && !selectedTaskTimer.value)
+const selectedTaskTimer = computed(() => selectedTask.value && taskTimer.byTask.get(selectedTask.value.id))
+const selectedTaskTimerBusy = computed(() => Boolean(selectedTask.value && taskTimer.isBusy(selectedTask.value.id)))
 const workLogMinutes = ref('30m')
 const workLogRemaining = ref('')
 const workLogDescription = ref('')
@@ -125,6 +136,11 @@ const attachmentPreviewLoading = ref(false)
 const attachmentPreviewError = ref('')
 const attachmentPreviewRequestId = ref(0)
 const board = ref<(TaskBoard & { columns: TaskColumn[] }) | null>(null)
+const boardTimerPanelOpen = ref(false)
+const boardTimerPickerOptions = computed(() => (board.value?.columns ?? []).flatMap(column => column.tasks
+  .filter(task => !task.completed_at && !column.is_closed && !taskTimer.byTask.has(task.id))
+  .map(task => ({ id: task.id, label: `${taskKey(task, board.value?.task_key_prefix ?? '')} · ${task.title}` }))))
+const boardTimerPickerLimited = computed(() => (board.value?.columns ?? []).some(column => (column.total_tasks ?? column.tasks.length) > column.tasks.length))
 const boardId = ref('')
 const boardTimeSummary = ref<TaskBoardTimeSummary | null>(null)
 const boardTimeSummaryLoading = ref(false)
@@ -134,10 +150,36 @@ const filterOpen = ref(false)
 const taskFilters = reactive({ search: '', member_ids: [] as string[], label_ids: [] as string[], category_ids: [] as string[], party_ids: [] as string[], completion: 'ALL', priority: 'ALL', due_status: 'ALL' })
 const collapsedClosedColumnIds = ref<string[]>([])
 const hideCompletedColumns = ref(true)
+const boardColumnVisibilityOverrides = ref<Record<string, boolean>>({})
 const boardViewSettingsOpen = ref(false)
 const boardViewSettings = reactive({ columnWidth: 'FIXED' as 'FIXED' | 'FLEXIBLE', scrollMode: 'BOARD' as 'BOARD' | 'COLUMNS', hideCompletedAfter: 'NEVER' as 'NEVER' | 'IMMEDIATELY' | 'DAY' | 'WEEK' | 'MONTH' })
 const boardViewClock = ref(Date.now())
-let boardViewClockTimer: ReturnType<typeof setInterval> | null = null
+function argentinaDateKey(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
+  return `${parts.find(part => part.type === 'year')?.value}-${parts.find(part => part.type === 'month')?.value}-${parts.find(part => part.type === 'day')?.value}`
+}
+const dashboardTodayDate = computed(() => argentinaDateKey(new Date(boardViewClock.value)))
+const dashboardSelectedDate = ref(dashboardTodayDate.value)
+const dashboardMyTasks = ref<TaskRecord[]>([])
+const dashboardMyTasksLoading = ref(false)
+const dashboardMyTasksLimited = ref(false)
+let dashboardTasksRequestId = 0
+const dashboardPriorityRank: Record<TaskRecord['priority'], number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 }
+const prioritizedDashboardTasks = computed(() => [...dashboardMyTasks.value].sort((a, b) => {
+  const priorityDifference = dashboardPriorityRank[a.priority] - dashboardPriorityRank[b.priority]
+  if (priorityDifference) return priorityDifference
+  const dueA = a.due_at ? Date.parse(a.due_at) : Number.POSITIVE_INFINITY
+  const dueB = b.due_at ? Date.parse(b.due_at) : Number.POSITIVE_INFINITY
+  if (dueA !== dueB) return dueA - dueB
+  return (b.updated_at ?? '').localeCompare(a.updated_at ?? '')
+}))
+let boardViewClockTimer: ReturnType<typeof setTimeout> | undefined
+
+function syncBoardViewClock() {
+  const now = Date.now()
+  boardViewClock.value = now
+  boardViewClockTimer = setTimeout(syncBoardViewClock, 60_000 - now % 60_000)
+}
 const showCategoriesModal = ref(false)
 const categoryCreatorReturnToPicker = ref(false)
 const newCategoryName = ref('')
@@ -284,6 +326,12 @@ const taskMemberRoleOptions = [
 ]
 const selectedBoardParty = computed(() => board.value?.party ?? null)
 const isAllBoardsView = computed(() => !boardId.value)
+const dashboardView = computed<'home' | 'my' | 'projects'>(() => {
+  if (!isAllBoardsView.value) return 'projects'
+  const requestedView = route.query.view
+  return requestedView === 'my' || requestedView === 'projects' ? requestedView : 'home'
+})
+const isMyTasksView = computed(() => isAllBoardsView.value && dashboardView.value === 'my')
 const allBoardsPartyOptions = computed(() => {
   const parties = new Map<string, string>()
   for (const item of boards.value) if (item.party) parties.set(item.party.id, item.party.name)
@@ -296,6 +344,19 @@ const visibleAllBoards = computed(() => {
     if (allBoardsPartyId.value !== 'ALL' && item.party_id !== allBoardsPartyId.value) return false
     return !search || normalize(`${item.name} ${item.description ?? ''} ${item.party?.name ?? ''} ${item.task_key_prefix}`).includes(search)
   })
+})
+const homeBoardDisplayStorageKey = computed(() => `tasks:home-board-display:${auth.user?.id ?? 'anonymous'}`)
+const featuredHomeBoard = computed(() => visibleAllBoards.value[homeBoardIndex.value] ?? null)
+const previousHomeBoard = computed(() => {
+  const items = visibleAllBoards.value
+  return items.length > 1 ? items[(homeBoardIndex.value - 1 + items.length) % items.length] : null
+})
+const nextHomeBoard = computed(() => {
+  const items = visibleAllBoards.value
+  return items.length > 1 ? items[(homeBoardIndex.value + 1) % items.length] : null
+})
+watch(visibleAllBoards, filteredBoards => {
+  if (homeBoardIndex.value >= filteredBoards.length) homeBoardIndex.value = 0
 })
 const whatsappModule = computed(() => platformModules.modules.find(module => module.code === 'WHATSAPP') ?? null)
 const whatsappModuleEnabled = computed(() => whatsappModule.value?.enabled === true)
@@ -319,7 +380,7 @@ const subtaskCategoryOptions = computed(() => categories.value.filter(category =
 const categoryFilterOptions = computed(() => categories.value.filter(category => category.active).map(category => ({ label: category.name, value: category.id })))
 const boardFilterMemberOptions = computed(() => [{ label: 'Sin miembros', value: 'NONE' }, { label: 'Asignadas a mí', value: 'ME' }, ...members.value.map(memberOption)])
 const activeBoardFilterCount = computed(() => Number(!!taskFilters.search.trim()) + Number(taskFilters.member_ids.length > 0) + Number(taskFilters.label_ids.length > 0) + Number(taskFilters.category_ids.length > 0) + Number(taskFilters.party_ids.length > 0) + Number(taskFilters.completion !== 'ALL') + Number(taskFilters.priority !== 'ALL') + Number(taskFilters.due_status !== 'ALL'))
-const visibleBoardColumns = computed(() => (board.value?.columns ?? []).filter(column => !hideCompletedColumns.value || !column.is_closed))
+const visibleBoardColumns = computed(() => (board.value?.columns ?? []).filter(isBoardColumnVisible))
 const boardGridTemplateColumns = computed(() => [
   ...visibleBoardColumns.value.map(column => isColumnCollapsed(column) ? '3rem' : boardViewSettings.columnWidth === 'FIXED' ? '340px' : 'minmax(275px, 1fr)'),
   ...(hasTaskPermission('tasks.create') ? [boardViewSettings.columnWidth === 'FIXED' ? '340px' : 'minmax(275px, 1fr)'] : []),
@@ -400,6 +461,11 @@ const boardStatusSummary = computed(() => (board.value?.columns ?? []).map(colum
     percent: boardSummary.value.total ? Math.round((count / boardSummary.value.total) * 100) : 0,
   }
 }))
+const boardColumnFilterOptions = computed(() => (board.value?.columns ?? []).map(column => ({
+  ...column,
+  count: boardStatusSummary.value.find(status => status.id === column.id)?.count ?? column.total_tasks ?? column.tasks.length,
+  visible: isBoardColumnVisible(column),
+})))
 const boardPrioritySummary = computed(() => {
   const priorities: Array<{ value: TaskRecord['priority']; label: string; icon: string }> = [
     { value: 'URGENT', label: 'Urgente', icon: 'i-lucide-chevrons-up' },
@@ -614,9 +680,12 @@ const boardListMenuItems = computed(() => [[
   { label: boardListShowSubtasks.value ? 'Ocultar subtareas' : 'Mostrar subtareas', icon: 'i-lucide-list-tree', onSelect: () => { boardListShowSubtasks.value = !boardListShowSubtasks.value } },
   { label: 'Limpiar búsqueda', icon: 'i-lucide-eraser', disabled: !boardListSearch.value, onSelect: () => { boardListSearch.value = '' } },
 ]])
-const boardTitle = computed(() => isAllBoardsView.value ? 'Todos los tableros' : board.value?.name ?? 'Seleccioná un tablero')
+const boardTitle = computed(() => isAllBoardsView.value
+  ? dashboardView.value === 'my' ? 'Mis tareas' : dashboardView.value === 'projects' ? 'Proyectos' : 'Todos los tableros'
+  : board.value?.name ?? 'Seleccioná un tablero')
 const currentBoardCollapseStorageKey = computed(() => `tasks:collapsed-final-columns:${auth.selectedCompany?.id ?? 'company'}:${auth.user?.id ?? 'user'}:${boardId.value || 'board'}`)
 const currentBoardViewSettingsStorageKey = computed(() => `tasks:view-settings:${auth.selectedCompany?.id ?? 'company'}:${auth.user?.id ?? 'user'}:${boardId.value || 'board'}`)
+const currentBoardColumnVisibilityStorageKey = computed(() => `tasks:column-visibility:${auth.selectedCompany?.id ?? 'company'}:${auth.user?.id ?? 'user'}:${boardId.value || 'board'}`)
 const hideCompletedColumnsStorageKey = computed(() => `tasks:hide-final-columns:${auth.selectedCompany?.id ?? 'company'}:${auth.user?.id ?? 'user'}`)
 const columnMoveOptions = computed(() => {
   const columns = board.value?.columns ?? []
@@ -813,10 +882,6 @@ function formatFileSize(value?: number | null) {
   return value < 1024 * 1024 ? `${Math.max(1, Math.round(value / 1024))} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 
-function descriptionPreview(value: string) {
-  return value.replace(/<\/(p|li|h[1-6]|blockquote|pre)>/gi, ' ').replace(/<br\s*\/?\s*>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim()
-}
-
 function isOverdue(task: TaskRecord) {
   return !!task.due_at && !task.completed_at && new Date(task.due_at).getTime() < new Date().setHours(0, 0, 0, 0)
 }
@@ -898,8 +963,7 @@ function formatWorkedTime(minutes: number) {
 }
 
 function taskTrackedMinutes(task: TaskRecord) {
-  const activeSeconds = taskTimer.timer?.task_id === task.id ? taskTimer.elapsedSeconds : 0
-  return (task.work_minutes_total ?? 0) + Math.ceil(activeSeconds / 60)
+  return (task.work_minutes_total ?? 0) + Math.ceil(taskTimer.elapsedSeconds(task.id) / 60)
 }
 
 async function openTaskSharePopover() {
@@ -966,13 +1030,6 @@ async function revokeTaskShare(share: TaskExternalShare) {
   } finally { taskShareRemovingId.value = '' }
 }
 
-function formatTimerDuration(seconds: number) {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainingSeconds = seconds % 60
-  return [hours, minutes, remainingSeconds].map(value => String(value).padStart(2, '0')).join(':')
-}
-
 function isWorkLogRequiredError(error: { data?: { code?: string; data?: { code?: string } } } | null) {
   return (error?.data?.data?.code ?? error?.data?.code) === 'TASK_WORK_LOG_REQUIRED'
 }
@@ -996,9 +1053,14 @@ function openTaskTimeModal() {
   timeModalOpen.value = true
 }
 
+let workLogsRequest = 0
 async function loadWorkLogs(taskId: string) {
+  const request = ++workLogsRequest
+  const company = auth.selectedCompany?.id
+  const isCurrent = () => request === workLogsRequest && company === auth.selectedCompany?.id && taskId === selectedTask.value?.id
   try {
     const result = await service.getWorkLogs(taskId)
+    if (!isCurrent()) return
     workLogs.value = result.items
     directWorkMinutes.value = result.direct_minutes
     subtaskWorkMinutes.value = result.subtasks_minutes
@@ -1008,7 +1070,7 @@ async function loadWorkLogs(taskId: string) {
     totalRemainingMinutes.value = result.total_remaining_minutes
     workLogsLimited.value = result.limited
   } catch (error: any) {
-    toast.add({ title: 'No se pudo cargar el tiempo insumido', description: error?.data?.message ?? error.message, color: 'error' })
+    if (isCurrent()) toast.add({ title: 'No se pudo cargar el tiempo insumido', description: error?.data?.message ?? error.message, color: 'error' })
   }
 }
 
@@ -1062,6 +1124,7 @@ async function submitRequiredWorkLog() {
 
   try {
     await loadBoard()
+    if (action.type === 'completeTask' && isAllBoardsView.value && dashboardView.value === 'my') await loadDashboardMyTasks(dashboardSelectedDate.value)
     if (selectedTask.value?.id === action.taskId) await loadWorkLogs(action.taskId)
   } catch {
     toast.add({ title: 'El cambio se guardó, pero no se actualizó el tablero', color: 'warning' })
@@ -1132,36 +1195,40 @@ async function startSelectedTaskTimer() {
   const task = selectedTask.value
   if (!task || !canEditTask.value || !board.value?.allow_task_timer) return
   try {
-    await taskTimer.start(task.id)
-    toast.add({ title: 'Temporizador iniciado', description: task.title, color: 'success' })
+    const started = await taskTimer.start(task.id)
+    if (started && !started.paused) toast.add({ title: 'Temporizador iniciado', description: started.task_title, color: 'success' })
   } catch (error: any) {
     toast.add({ title: 'No se pudo iniciar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
   }
 }
 
 async function toggleSelectedTaskTimer() {
+  const active = selectedTaskTimer.value
+  if (!active || !canEditTask.value) return
   try {
-    if (taskTimer.timer?.paused) await taskTimer.resume()
-    else await taskTimer.pause()
+    await taskTimer.toggle(active)
   } catch (error: any) {
     toast.add({ title: 'No se pudo actualizar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
   }
 }
 
 async function finishSelectedTaskTimer() {
-  if (!selectedTask.value?.id || !selectedTaskTimer.value) return
+  const active = selectedTaskTimer.value
+  if (!active || !canEditTask.value) return
   try {
-    await taskTimer.requestFinish()
+    await taskTimer.requestFinish(active)
   } catch (error: any) {
     toast.add({ title: 'No se pudo pausar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
   }
 }
 
-watch(() => taskTimer.timer, (current, previous) => {
-  if (!current && previous) {
-    if (selectedTask.value?.id === previous.task_id) void loadWorkLogs(previous.task_id)
-    void loadBoard()
-  }
+watch([() => taskTimer.byTask, () => taskTimer.generation], ([current, generation], [previous, priorGeneration]) => {
+  if (generation !== priorGeneration) return
+  const closed = [...previous.values()].filter(timer => current.get(timer.task_id)?.timer_key !== timer.timer_key)
+  if (!closed.length) return
+  const taskId = selectedTask.value?.id
+  if (taskId && closed.some(timer => timer.task_id === taskId)) void loadWorkLogs(taskId)
+  void loadBoard()
 })
 
 function toggleBoardMemberFilter(memberId: string) {
@@ -1175,6 +1242,31 @@ function toggleBoardMemberFilter(memberId: string) {
 }
 
 function isColumnCollapsed(column: TaskColumn) { return collapsedClosedColumnIds.value.includes(column.id) }
+
+function isBoardColumnVisible(column: TaskColumn) {
+  const override = boardColumnVisibilityOverrides.value[column.id]
+  return override ?? (!hideCompletedColumns.value || !column.is_closed)
+}
+
+function restoreBoardColumnVisibility() {
+  if (!import.meta.client) return
+  try {
+    const saved = JSON.parse(localStorage.getItem(currentBoardColumnVisibilityStorageKey.value) ?? '{}')
+    boardColumnVisibilityOverrides.value = Object.fromEntries(
+      Object.entries(saved).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+    )
+  } catch {
+    boardColumnVisibilityOverrides.value = {}
+  }
+}
+
+function toggleBoardColumnVisibility(column: TaskColumn) {
+  boardColumnVisibilityOverrides.value = {
+    ...boardColumnVisibilityOverrides.value,
+    [column.id]: !isBoardColumnVisible(column),
+  }
+  if (import.meta.client) localStorage.setItem(currentBoardColumnVisibilityStorageKey.value, JSON.stringify(boardColumnVisibilityOverrides.value))
+}
 
 function restoreCollapsedClosedColumns() {
   if (!import.meta.client) return
@@ -1311,7 +1403,10 @@ async function loadBoards() {
     skip += page.length
   }
   boards.value = loadedBoards
-  taskSidebarBoardLinks.value = { companyId: auth.selectedCompany?.id ?? null, items: boards.value.map(item => ({ id: item.id, name: item.name })) }
+  taskBoardSearchLinks.value = {
+    companyId: auth.selectedCompany?.id ?? null,
+    items: loadedBoards.map(item => ({ id: item.id, name: item.name }))
+  }
   const requestedId = typeof route.query.board_id === 'string' ? route.query.board_id : ''
   const requestedPartyId = typeof route.query.party_id === 'string' ? route.query.party_id : ''
   const chosen = boards.value.find(item => item.id === requestedId)
@@ -1319,9 +1414,68 @@ async function loadBoards() {
   boardId.value = chosen?.id ?? ''
 }
 
+async function loadDashboardMyTasks(date = dashboardSelectedDate.value) {
+  const requestId = ++dashboardTasksRequestId
+  const companyId = auth.selectedCompany?.id
+  const userId = auth.user?.id
+  if (!companyId || !userId || !hasTaskPermission('tasks.read')) {
+    dashboardMyTasks.value = []
+    dashboardMyTasksLimited.value = false
+    dashboardMyTasksLoading.value = false
+    return
+  }
+  dashboardMyTasksLoading.value = true
+  try {
+    const result = await service.getMyTasks(date)
+    if (requestId !== dashboardTasksRequestId || companyId !== auth.selectedCompany?.id || userId !== auth.user?.id) return
+    dashboardMyTasks.value = result.items
+    dashboardMyTasksLimited.value = result.limited
+  } catch (error: any) {
+    if (requestId === dashboardTasksRequestId) {
+      dashboardMyTasks.value = []
+      dashboardMyTasksLimited.value = false
+      toast.add({ title: 'No se pudieron cargar tus tareas', description: error?.data?.message ?? error.message, color: 'error' })
+    }
+  } finally {
+    if (requestId === dashboardTasksRequestId) dashboardMyTasksLoading.value = false
+  }
+}
+
+function openDashboardTask(task: TaskRecord) {
+  if (!task.board_id) return
+  activeBoardTab.value = 'BOARD'
+  void router.push({ path: '/erp/tasks', query: { board_id: task.board_id, task_id: task.id } })
+}
+
 function openBoardOverviewItem(item: TaskBoard) {
   activeBoardTab.value = 'BOARD'
   void router.push({ path: '/erp/tasks', query: { board_id: item.id } })
+}
+
+function moveHomeBoard(offset: number) {
+  const count = visibleAllBoards.value.length
+  if (!count) return
+  homeBoardIndex.value = (homeBoardIndex.value + offset + count) % count
+}
+
+function restoreHomeBoardDisplayMode() {
+  if (!import.meta.client || !auth.user?.id) return
+  try {
+    const saved = localStorage.getItem(homeBoardDisplayStorageKey.value)
+    homeBoardDisplayMode.value = saved === 'GRID' || saved === 'LIST' ? saved : 'CAROUSEL'
+  } catch {
+    homeBoardDisplayMode.value = 'CAROUSEL'
+  }
+}
+
+function setHomeBoardDisplayMode(mode: HomeBoardDisplayMode) {
+  homeBoardDisplayMode.value = mode
+  if (!import.meta.client || !auth.user?.id) return
+  try {
+    localStorage.setItem(homeBoardDisplayStorageKey.value, mode)
+  } catch {
+    // Si el navegador bloquea el almacenamiento, se conserva la elección durante esta visita.
+  }
 }
 
 function boardQueryFilters(): Record<string, string | undefined> {
@@ -1337,12 +1491,23 @@ function boardQueryFilters(): Record<string, string | undefined> {
   }
 }
 
+let boardRequest = 0
+watch([() => auth.selectedCompany?.id, () => auth.user?.id], () => {
+  boardRequest++
+  workLogsRequest++
+  dashboardTasksRequestId++
+}, { flush: 'sync' })
+
 async function loadBoard() {
-  if (!boardId.value) {
+  const request = ++boardRequest
+  const id = boardId.value
+  const company = auth.selectedCompany?.id
+  if (!id) {
     board.value = null
     return
   }
-  board.value = await service.getBoard(boardId.value, boardQueryFilters())
+  const result = await service.getBoard(id, boardQueryFilters())
+  if (request === boardRequest && id === boardId.value && company === auth.selectedCompany?.id) board.value = result
 }
 
 async function loadBoardTimeSummary() {
@@ -1422,8 +1587,10 @@ async function load() {
       taskNotificationSettingsError.value = error?.data?.message ?? 'No se pudieron cargar las preferencias de avisos.'
     }
     restoreCollapsedClosedColumns()
+    restoreBoardColumnVisibility()
     restoreBoardViewSettings()
     if (boardId.value) await loadBoard()
+    else if (dashboardView.value === 'my') await loadDashboardMyTasks(dashboardSelectedDate.value)
     await openTaskFromRoute()
   } catch (error: any) {
     toast.add({ title: 'No se pudieron cargar las tareas', description: error?.data?.message ?? 'Revisá tu permiso y la conexión.', color: 'error' })
@@ -1518,6 +1685,24 @@ function searchCustomers(value: string, target: 'filter' | 'task') {
 }
 watch(partyFilterSearch, value => searchCustomers(value, 'filter'))
 watch(taskPartySearch, value => searchCustomers(value, 'task'))
+watch(() => auth.user?.id, restoreHomeBoardDisplayMode)
+watch(dashboardSelectedDate, date => {
+  if (!loading.value && isAllBoardsView.value && dashboardView.value === 'my') void loadDashboardMyTasks(date)
+})
+watch(dashboardView, view => {
+  if (loading.value || !isAllBoardsView.value) return
+  if (view === 'my') {
+    if (hasTaskPermission('tasks.read')) void loadDashboardMyTasks(dashboardSelectedDate.value)
+    return
+  }
+  dashboardTasksRequestId++
+  dashboardMyTasks.value = []
+  dashboardMyTasksLimited.value = false
+  dashboardMyTasksLoading.value = false
+})
+watch(dashboardTodayDate, (today, previous) => {
+  if (dashboardSelectedDate.value === previous) dashboardSelectedDate.value = today
+})
 watch(relationSearch, search => {
   const taskId = selectedTask.value?.id
   if (!taskId) return
@@ -1526,7 +1711,17 @@ watch(relationSearch, search => {
 })
 
 watch(boardId, async () => {
-  if (loading.value || !boardId.value) return
+  if (loading.value) return
+  if (!boardId.value) {
+    if (dashboardView.value === 'my' && hasTaskPermission('tasks.read')) void loadDashboardMyTasks(dashboardSelectedDate.value)
+    else {
+      dashboardTasksRequestId++
+      dashboardMyTasks.value = []
+      dashboardMyTasksLimited.value = false
+      dashboardMyTasksLoading.value = false
+    }
+    return
+  }
   activeBoardTab.value = 'BOARD'
   noTimeTasksModalOpen.value = false
   boardTimeSummary.value = null
@@ -1535,6 +1730,7 @@ watch(boardId, async () => {
     void router.replace({ query })
   }
   restoreCollapsedClosedColumns()
+  restoreBoardColumnVisibility()
   restoreBoardViewSettings()
   try {
     await loadBoard()
@@ -1625,6 +1821,14 @@ function openBoardModal() {
   Object.assign(boardForm, { name: '', task_key_prefix: '', description: '', party_id: taskFilters.party_ids.length === 1 ? taskFilters.party_ids[0] : 'NONE', columns: 'Pendiente\nEn curso\nEn revisión\nFinalizada' })
   showBoardModal.value = true
 }
+
+watch([() => route.query.new_board, loading, () => hasTaskPermission('tasks.create')], ([requested, busy, canCreate]) => {
+  if (route.path !== '/erp/tasks' || requested !== '1' || busy || !canCreate) return
+  openBoardModal()
+  const query = { ...route.query }
+  delete query.new_board
+  void router.replace({ query, hash: route.hash })
+}, { immediate: true })
 
 function openEditBoardModal() {
   const current = board.value
@@ -2157,11 +2361,6 @@ function taskKey(task: Pick<TaskRecord, 'id' | 'task_number' | 'board'>, fallbac
   return task.task_number && prefix ? `${prefix}${task.task_number}` : `#${task.id.slice(0, 8).toUpperCase()}`
 }
 
-function taskRelationLabel(relation: TaskRelation) {
-  if (relation.relation_type === 'BLOCKS') return relation.direction === 'OUTGOING' ? 'Bloquea' : 'Bloqueada por'
-  return relation.relation_type === 'COMPLEMENTS' ? 'Complementa' : 'Relacionada con'
-}
-
 async function addTaskRelation() {
   const taskId = selectedTask.value?.id
   const relationType = relationTypeDraft.value
@@ -2581,6 +2780,7 @@ async function toggleTaskCompletion(task: TaskRecord) {
       if (index >= 0) source.tasks[index] = updatedTask
     }
     toast.add({ title: completed ? 'Tarea completada' : 'Tarea reabierta', color: 'success' })
+    if (isAllBoardsView.value && dashboardView.value === 'my') void loadDashboardMyTasks(dashboardSelectedDate.value)
   } catch (error: any) {
     if (isWorkLogRequiredError(error)) requestRequiredWorkLog({ type: 'completeTask', taskId: task.id, completed })
     else toast.add({ title: 'No se pudo actualizar la tarea', description: error?.data?.message ?? error.message, color: 'error' })
@@ -2621,11 +2821,12 @@ async function deleteTask() {
 
 onMounted(() => {
   refreshTimerDesktopNotificationPermission()
-  boardViewClockTimer = setInterval(() => { boardViewClock.value = Date.now() }, 60_000)
+  restoreHomeBoardDisplayMode()
+  syncBoardViewClock()
   void load()
 })
 onBeforeUnmount(() => {
-  if (boardViewClockTimer) clearInterval(boardViewClockTimer)
+  if (boardViewClockTimer) clearTimeout(boardViewClockTimer)
   if (partyFilterSearchTimer) clearTimeout(partyFilterSearchTimer)
   if (taskPartySearchTimer) clearTimeout(taskPartySearchTimer)
   if (taskFilterReloadTimer) clearTimeout(taskFilterReloadTimer)
@@ -2637,20 +2838,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh w-full min-w-0 max-w-none overflow-y-auto bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-full min-w-0 max-w-full px-2 pb-8 sm:px-6 sm:pb-10'">
+  <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh w-full min-w-0 max-w-none overflow-y-auto bg-default px-2 pb-20 pt-2 sm:px-3' : 'mx-auto !block w-full min-w-0 max-w-full px-2 pb-28 sm:px-6 sm:pb-28'">
     <div class="flex flex-col" :class="boardWorkspaceExpanded ? 'min-h-[calc(100dvh-6rem)] gap-3' : 'gap-5'">
-    <AppPageHeader :title="boardTitle" :hide-sidebar-toggle="boardWorkspaceExpanded" description="Organizá el trabajo de la empresa y vinculá tareas con clientes cuando haga falta.">
+    <TaskWorkspaceHeader
+      :title="boardTitle"
+      :description="isMyTasksView ? undefined : 'Organizá el trabajo de la empresa y vinculá tareas con clientes cuando haga falta.'"
+      :now="boardViewClock"
+    >
       <template #links>
-        <UButton
-          v-if="boardWorkspaceExpanded && !isAllBoardsView"
-          label="Todos los tableros"
-          icon="i-lucide-arrow-left"
-          color="neutral"
-          variant="outline"
-          to="/erp/tasks"
-        />
-        <UButton label="Compartidas" icon="i-lucide-share-2" color="neutral" variant="outline" class="hidden sm:inline-flex" to="/erp/tasks/shared" />
-        <UButton icon="i-lucide-share-2" color="neutral" variant="outline" class="sm:hidden" aria-label="Tareas compartidas" title="Tareas compartidas" to="/erp/tasks/shared" />
         <UButton
           :icon="boardWorkspaceExpanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
           color="neutral"
@@ -2660,8 +2855,6 @@ onBeforeUnmount(() => {
           :aria-pressed="boardWorkspaceExpanded"
           @click="toggleWorkspaceExpanded"
         />
-        <UButton v-if="hasTaskPermission('tasks.create')" label="Nuevo tablero" icon="i-lucide-plus" variant="outline" class="hidden sm:inline-flex" @click="openBoardModal" />
-        <UButton v-if="hasTaskPermission('tasks.create')" icon="i-lucide-plus" variant="outline" class="sm:hidden" aria-label="Nuevo tablero" title="Nuevo tablero" @click="openBoardModal" />
         <UPopover v-if="hasTaskPermission('tasks.update') || (!loading && isOwnerOrAdmin)" v-model:open="taskSettingsMenuOpen" :content="{ align: 'end', sideOffset: 8 }">
           <UButton icon="i-lucide-settings-2" color="neutral" variant="outline" aria-label="Configuración de tareas" title="Configuración de tareas" />
           <template #content>
@@ -2674,12 +2867,142 @@ onBeforeUnmount(() => {
           </template>
         </UPopover>
       </template>
-    </AppPageHeader>
+    </TaskWorkspaceHeader>
 
-    <UPageCard v-if="loading" variant="subtle" class="space-y-4">
-      <USkeleton class="h-10 w-64" />
-      <div class="grid gap-4 md:grid-cols-4"><USkeleton v-for="i in 4" :key="i" class="h-72" /></div>
+    <UPageCard v-if="loading" variant="subtle" class="flex flex-col gap-4">
+      <template v-if="isAllBoardsView && dashboardView === 'home'">
+        <div class="flex flex-wrap items-center justify-between gap-3"><USkeleton class="h-8 w-48" /><div class="flex w-full gap-2 sm:w-auto"><USkeleton class="h-10 w-full sm:w-64" /><USkeleton class="h-10 w-48" /></div></div>
+        <USkeleton v-if="homeBoardDisplayMode === 'CAROUSEL'" class="h-[min(42vh,30rem)] min-h-[22rem] w-full rounded-3xl" />
+        <div v-else-if="homeBoardDisplayMode === 'GRID'" class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"><USkeleton v-for="i in 6" :key="i" class="h-20" /></div>
+        <div v-else class="flex flex-col gap-1"><USkeleton v-for="i in 6" :key="i" class="h-12 w-full" /></div>
+      </template>
+      <template v-else>
+        <USkeleton class="h-10 w-64" />
+        <div class="grid gap-4 md:grid-cols-4"><USkeleton v-for="i in 4" :key="i" class="h-72" /></div>
+      </template>
     </UPageCard>
+
+    <UPageCard v-if="!loading && boards.length && isAllBoardsView && dashboardView === 'home'" variant="subtle" class="flex w-full min-w-0 flex-col gap-5">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold">Elegí un tablero</h2>
+          <p class="text-sm text-muted">Abrí un espacio de trabajo para ver y organizar sus tareas.</p>
+        </div>
+        <div class="grid w-full min-w-0 gap-2 sm:w-auto sm:grid-cols-[minmax(14rem,20rem)_minmax(12rem,16rem)]">
+          <UInput v-model="allBoardsSearch" icon="i-lucide-search" placeholder="Buscar tableros…" aria-label="Buscar tableros" class="w-full" />
+          <USelectMenu v-model="allBoardsPartyId" :items="allBoardsPartyOptions" value-key="value" searchable placeholder="Todos los clientes" aria-label="Filtrar tableros por cliente" class="w-full min-w-0" :ui="selectMenuUi" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-default pt-4">
+        <span class="text-xs font-medium text-muted">Forma de ver los tableros</span>
+        <div role="group" aria-label="Forma de ver los tableros" class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-default bg-elevated/30 p-1">
+          <button type="button" class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3" :class="homeBoardDisplayMode === 'CAROUSEL' ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-elevated hover:text-default'" :aria-pressed="homeBoardDisplayMode === 'CAROUSEL'" @click="setHomeBoardDisplayMode('CAROUSEL')"><UIcon name="i-lucide-gallery-horizontal-end" class="size-4" /><span>Carrusel</span></button>
+          <button type="button" class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3" :class="homeBoardDisplayMode === 'GRID' ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-elevated hover:text-default'" :aria-pressed="homeBoardDisplayMode === 'GRID'" @click="setHomeBoardDisplayMode('GRID')"><UIcon name="i-lucide-layout-grid" class="size-4" /><span>Tarjetas</span></button>
+          <button type="button" class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3" :class="homeBoardDisplayMode === 'LIST' ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-elevated hover:text-default'" :aria-pressed="homeBoardDisplayMode === 'LIST'" @click="setHomeBoardDisplayMode('LIST')"><UIcon name="i-lucide-list" class="size-4" /><span>Lista</span></button>
+        </div>
+      </div>
+
+      <div v-if="!visibleAllBoards.length" class="rounded-xl border border-dashed border-default p-10 text-center text-sm text-muted">No hay tableros que coincidan con estos filtros.</div>
+
+      <template v-else-if="homeBoardDisplayMode === 'CAROUSEL'">
+      <div class="relative isolate mx-auto h-[min(42vh,30rem)] min-h-[22rem] w-full overflow-hidden rounded-3xl sm:min-h-[24rem]">
+        <button
+          v-if="previousHomeBoard"
+          type="button"
+          class="absolute inset-y-[9%] left-0 z-0 hidden w-[42%] overflow-hidden rounded-3xl border border-default/70 bg-gradient-to-br from-sky-950/80 via-slate-900 to-indigo-950/70 p-6 text-left opacity-65 transition hover:opacity-85 lg:flex lg:items-center"
+          :aria-label="`Ver tablero anterior: ${previousHomeBoard.name}`"
+          @click="moveHomeBoard(-1)"
+        >
+          <span class="flex flex-col gap-2"><span class="line-clamp-3 text-3xl font-semibold text-white/60">{{ previousHomeBoard.name }}</span><span class="text-sm text-white/50">{{ previousHomeBoard._count?.tasks ?? 0 }} tareas</span></span>
+        </button>
+        <button
+          v-if="nextHomeBoard"
+          type="button"
+          class="absolute inset-y-[9%] right-0 z-0 hidden w-[42%] overflow-hidden rounded-3xl border border-default/70 bg-gradient-to-bl from-emerald-950/80 via-slate-900 to-violet-950/70 p-6 text-right opacity-65 transition hover:opacity-85 lg:flex lg:items-center lg:justify-end"
+          :aria-label="`Ver tablero siguiente: ${nextHomeBoard.name}`"
+          @click="moveHomeBoard(1)"
+        >
+          <span class="flex flex-col items-end gap-2"><span class="line-clamp-3 text-3xl font-semibold text-white/60">{{ nextHomeBoard.name }}</span><span class="text-sm text-white/50">{{ nextHomeBoard._count?.tasks ?? 0 }} tareas</span></span>
+        </button>
+
+        <Transition mode="out-in" enter-active-class="transition-opacity duration-200" enter-from-class="opacity-0" enter-to-class="opacity-100" leave-active-class="transition-opacity duration-150" leave-from-class="opacity-100" leave-to-class="opacity-0">
+        <article :key="featuredHomeBoard.id" class="absolute inset-0 z-10 flex w-full flex-col overflow-hidden rounded-3xl border border-primary/60 bg-[#11191b] p-5 shadow-[0_0_45px_rgba(16,185,129,0.12)] sm:left-1/2 sm:w-[88%] sm:-translate-x-1/2 sm:p-7 lg:w-[76%]">
+          <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <div class="absolute -right-16 -top-24 size-80 rounded-full bg-primary/15 blur-3xl" />
+            <div class="absolute -bottom-40 right-[15%] size-96 rounded-full border border-primary/10 bg-gradient-to-tr from-sky-500/10 via-transparent to-violet-500/10" />
+            <div class="absolute -bottom-24 -left-24 size-72 rounded-full bg-indigo-500/10 blur-3xl" />
+            <UIcon name="i-lucide-kanban" class="absolute right-[12%] top-[24%] size-44 rotate-6 text-white/[0.035] sm:size-64" />
+            <div class="absolute inset-0 bg-gradient-to-br from-slate-950/20 via-slate-950/25 to-black/60" />
+          </div>
+          <div class="relative flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60 sm:text-xs">
+            <span>Espacio de trabajo · CRM</span>
+            <span>{{ String(homeBoardIndex + 1).padStart(2, '0') }} / {{ String(visibleAllBoards.length).padStart(2, '0') }}</span>
+          </div>
+
+          <div class="relative my-auto max-w-3xl py-8">
+            <p class="mb-3 flex items-center gap-2 text-xs font-medium text-white/70 sm:text-sm">
+              <UIcon name="i-lucide-building-2" class="size-4 text-primary" />
+              {{ featuredHomeBoard.party?.name ?? 'Tablero general' }}
+            </p>
+            <h3 class="line-clamp-2 text-3xl font-bold leading-[1.05] tracking-tight text-white sm:text-4xl lg:text-5xl">{{ featuredHomeBoard.name }}</h3>
+            <p class="mt-3 line-clamp-2 max-w-2xl text-sm leading-relaxed text-white/65 sm:text-base">{{ featuredHomeBoard.description || 'Un espacio para organizar el trabajo, colaborar y seguir el avance del equipo.' }}</p>
+          </div>
+
+          <div class="relative flex flex-wrap items-end justify-between gap-4">
+            <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/70 sm:text-sm">
+              <span class="inline-flex items-center gap-2"><UIcon name="i-lucide-key-round" class="size-4 text-primary" />{{ featuredHomeBoard.task_key_prefix }}</span>
+              <span class="inline-flex items-center gap-2"><UIcon name="i-lucide-list-checks" class="size-4 text-primary" />{{ featuredHomeBoard._count?.tasks ?? 0 }} tareas</span>
+              <span class="inline-flex items-center gap-2"><UIcon name="i-lucide-columns-3" class="size-4 text-primary" />{{ featuredHomeBoard._count?.columns ?? 0 }} listas</span>
+            </div>
+            <UButton label="Abrir tablero" trailing-icon="i-lucide-arrow-right" size="lg" class="rounded-full px-5" @click="openBoardOverviewItem(featuredHomeBoard)" />
+          </div>
+        </article>
+        </Transition>
+
+        <button v-if="visibleAllBoards.length > 1" type="button" class="group absolute left-2 top-1/2 z-20 flex size-12 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-white text-slate-900 shadow-xl transition duration-150 hover:scale-110 hover:border-primary hover:bg-primary hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:left-[3%] sm:size-14" aria-label="Tablero anterior" @click="moveHomeBoard(-1)"><UIcon name="i-lucide-chevron-left" class="size-7" /></button>
+        <button v-if="visibleAllBoards.length > 1" type="button" class="group absolute right-2 top-1/2 z-20 flex size-12 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-white text-slate-900 shadow-xl transition duration-150 hover:scale-110 hover:border-primary hover:bg-primary hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:right-[3%] sm:size-14" aria-label="Tablero siguiente" @click="moveHomeBoard(1)"><UIcon name="i-lucide-chevron-right" class="size-7" /></button>
+      </div>
+      </template>
+
+      <div v-else-if="homeBoardDisplayMode === 'GRID'" class="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <button v-for="item in visibleAllBoards" :key="item.id" type="button" class="flex min-w-0 items-center gap-2.5 rounded-xl border border-default/70 bg-elevated/20 px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :aria-label="`Abrir tablero ${item.name}, ${item._count?.tasks ?? 0} tareas, ${item._count?.columns ?? 0} listas`" @click="openBoardOverviewItem(item)">
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><UIcon name="i-lucide-kanban" class="size-4" /></span>
+          <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold">{{ item.name }}</span><span class="block truncate text-xs text-muted">{{ item.party?.name ?? 'Tablero general' }}</span><span class="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted"><span class="inline-flex items-center gap-1"><UIcon name="i-lucide-list-checks" class="size-3.5" />{{ item._count?.tasks ?? 0 }} tareas</span><span class="inline-flex items-center gap-1"><UIcon name="i-lucide-columns-3" class="size-3.5" />{{ item._count?.columns ?? 0 }} listas</span></span></span>
+          <span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-muted">{{ item.task_key_prefix }}</span>
+        </button>
+      </div>
+
+      <div v-else class="divide-y divide-default rounded-xl border border-default/70">
+        <button v-for="item in visibleAllBoards" :key="item.id" type="button" class="flex min-h-12 w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-elevated/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary" :aria-label="`Abrir tablero ${item.name}, ${item._count?.tasks ?? 0} tareas, ${item._count?.columns ?? 0} listas`" @click="openBoardOverviewItem(item)">
+          <UIcon name="i-lucide-kanban" class="size-4 shrink-0 text-primary" />
+          <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ item.name }}</span>
+          <span class="hidden max-w-[35%] truncate text-xs text-muted sm:block">{{ item.party?.name ?? 'Tablero general' }}</span>
+          <span class="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-list-checks" class="size-3.5" />{{ item._count?.tasks ?? 0 }} tareas</span>
+          <span class="hidden shrink-0 items-center gap-1 text-xs text-muted sm:inline-flex"><UIcon name="i-lucide-columns-3" class="size-3.5" />{{ item._count?.columns ?? 0 }} listas</span>
+          <span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-muted">{{ item.task_key_prefix }}</span>
+          <UIcon name="i-lucide-arrow-up-right" class="size-4 shrink-0 text-muted" />
+        </button>
+      </div>
+
+      <p class="text-right text-xs text-muted">{{ visibleAllBoards.length }} tableros disponibles</p>
+    </UPageCard>
+
+    <TaskDailyOverview
+      v-if="!loading && boards.length && isMyTasksView"
+      :tasks="prioritizedDashboardTasks"
+      :selected-date="dashboardSelectedDate"
+      :today-date="dashboardTodayDate"
+      :loading="dashboardMyTasksLoading"
+      :limited="dashboardMyTasksLimited"
+      :can-complete="hasTaskPermission('tasks.update')"
+      :completion-task-id="completionTaskId"
+      @select-date="dashboardSelectedDate = $event"
+      @open-task="openDashboardTask"
+      @complete-task="toggleTaskCompletion"
+      @preview-attachment="openAttachmentPreview"
+      @download-attachment="downloadTaskAttachment"
+    />
 
     <UPageCard v-if="!loading && !boards.length" variant="subtle" class="flex min-h-80 flex-col items-center justify-center text-center">
       <div class="mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary/10"><UIcon name="i-lucide-kanban-square" class="size-7 text-primary" /></div>
@@ -2688,7 +3011,7 @@ onBeforeUnmount(() => {
       <UButton v-if="hasTaskPermission('tasks.create')" class="mt-5" label="Crear tablero" icon="i-lucide-plus" @click="openBoardModal" />
     </UPageCard>
 
-    <UPageCard v-if="!loading && boards.length && isAllBoardsView" variant="subtle" class="w-full min-w-0 max-w-full space-y-4">
+    <UPageCard v-if="!loading && boards.length && isAllBoardsView && dashboardView === 'projects'" variant="subtle" class="w-full min-w-0 max-w-full space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div><h2 class="text-lg font-semibold">Vista integrada</h2><p class="text-sm text-muted">Explorá los tableros de esta empresa y abrí el que quieras revisar.</p></div>
       </div>
@@ -2752,7 +3075,7 @@ onBeforeUnmount(() => {
                 <UFormField label="Ocultar actividades completadas después de">
                   <USelectMenu v-model="boardViewSettings.hideCompletedAfter" :items="[{ label: 'Nunca', value: 'NEVER' }, { label: 'Inmediatamente', value: 'IMMEDIATELY' }, { label: '1 día', value: 'DAY' }, { label: '1 semana', value: 'WEEK' }, { label: '1 mes', value: 'MONTH' }]" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" @update:model-value="persistBoardViewSettings" />
                 </UFormField>
-                <label class="flex items-center justify-between gap-3 text-sm"><span>Ocultar listas finalizadas</span><USwitch :model-value="hideCompletedColumns" aria-label="Ocultar listas finalizadas" @update:model-value="persistHideCompletedColumns" /></label>
+                <label class="flex items-center justify-between gap-3 text-sm"><span>Ocultar listas finalizadas por defecto</span><USwitch :model-value="hideCompletedColumns" aria-label="Ocultar listas finalizadas por defecto" @update:model-value="persistHideCompletedColumns" /></label>
                 <div class="flex flex-col gap-2">
                   <div><p class="text-sm font-semibold">Tamaño de la columna</p><p class="text-xs text-muted">Elegí si las columnas mantienen un ancho fijo o se adaptan al espacio disponible.</p></div>
                   <div class="grid grid-cols-2 gap-2 rounded-lg border border-default p-1">
@@ -2770,6 +3093,7 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </UPopover>
+          <UButton v-if="board?.allow_task_timer && hasTaskPermission('tasks.update')" label="Temporizadores" icon="i-lucide-timer" color="neutral" variant="outline" @click="boardTimerPanelOpen = true" />
           <UButton v-if="hasTaskPermission('tasks.create')" label="Nueva tarea" icon="i-lucide-plus" class="hidden sm:inline-flex" :disabled="!board" @click="board?.columns[0] && openNewTask(board.columns[0])" />
           <UButton v-if="hasTaskPermission('tasks.create')" icon="i-lucide-plus" class="sm:hidden" aria-label="Nueva tarea" title="Nueva tarea" :disabled="!board" @click="board?.columns[0] && openNewTask(board.columns[0])" />
         </div>
@@ -2781,7 +3105,25 @@ onBeforeUnmount(() => {
       <UAlert v-if="activeBoardFilterCount" color="info" variant="subtle" icon="i-lucide-list-filter" title="Filtros activos" description="El arrastre de tareas se pausa mientras ves resultados filtrados. Limpiá los filtros para volver a moverlas entre listas." />
       <UAlert v-if="moving" color="neutral" variant="subtle" icon="i-lucide-loader-circle" title="Guardando el nuevo estado…" />
 
+      <nav v-if="boardColumnFilterOptions.length" class="flex min-w-0 gap-2 overflow-x-auto pb-1" aria-label="Mostrar u ocultar listas del tablero">
+        <button
+          v-for="column in boardColumnFilterOptions"
+          :key="column.id"
+          type="button"
+          class="inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors"
+          :class="column.visible ? 'border-primary bg-primary/10 text-primary' : 'border-default bg-elevated/30 text-muted hover:border-muted hover:text-default'"
+          :aria-pressed="column.visible"
+          :title="`${column.visible ? 'Ocultar' : 'Mostrar'} lista ${column.name}`"
+          @click="toggleBoardColumnVisibility(column)"
+        >
+          <span class="size-2 shrink-0 rounded-full" :class="column.is_closed ? 'bg-success' : column.color === 'warning' ? 'bg-warning' : column.color === 'info' ? 'bg-info' : 'bg-neutral-400'" aria-hidden="true" />
+          <span>{{ column.name }}</span>
+          <UBadge :color="column.visible ? 'primary' : 'neutral'" variant="subtle" size="xs">{{ column.count }}</UBadge>
+        </button>
+      </nav>
+
       <p v-if="visibleBoardColumns.length > 1" class="inline-flex items-center gap-1.5 text-xs text-muted sm:hidden"><UIcon name="i-lucide-arrow-left-right" class="size-3.5"/>Deslizá para ver las demás listas.</p>
+      <p v-if="boardColumnFilterOptions.length && !visibleBoardColumns.length" class="rounded-lg border border-dashed border-default p-4 text-center text-sm text-muted">No hay listas visibles. Seleccioná una o varias arriba para mostrarlas.</p>
       <div v-if="board" class="task-board-scroll pb-2" :data-scroll-mode="boardViewSettings.scrollMode" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
         <div class="task-board-grid grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
           <section
@@ -3050,6 +3392,21 @@ onBeforeUnmount(() => {
     </div>
   </UPage>
 
+  <TaskNavigationDock :active="boardId ? 'projects' : dashboardView === 'my' ? 'mine' : dashboardView" />
+
+  <TaskTimerBoardPanel
+    v-if="board"
+    v-model:open="boardTimerPanelOpen"
+    :board-id="board.id"
+    :board-name="board.name"
+    :company-id="auth.selectedCompany?.id"
+    :user-id="auth.user?.id"
+    :task-options="boardTimerPickerOptions"
+    :active-timers="taskTimer.timers"
+    :can-start="!!board.allow_task_timer && hasTaskPermission('tasks.update')"
+    :limited="boardTimerPickerLimited"
+  />
+
   <UModal v-model:open="taskNotificationSettingsOpen" title="Avisos de tareas" description="Configurá la campanita y los avisos por WhatsApp." :ui="{ content: 'sm:max-w-xl' }">
     <template #body>
       <div class="flex flex-col gap-4">
@@ -3200,7 +3557,7 @@ onBeforeUnmount(() => {
     <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="saving" @click="closeBoardModal"/><UButton :label="editingBoardId ? 'Guardar cambios' : 'Crear tablero'" :icon="editingBoardId ? 'i-lucide-check' : 'i-lucide-plus'" :loading="saving" :disabled="boardForm.name.trim().length < 2 || (!!editingBoardId && (boardColumnsDraft.length < 2 || boardColumnsDraft.some(column => !column.name.trim())))" @click="saveBoard"/></div></template>
   </UModal>
 
-  <UModal v-model:open="showTaskModal" :title="selectedTask ? 'Detalle de la tarea' : 'Nueva tarea'" description="Organizá responsables, fechas, etiquetas y comentarios." :ui="{ content: 'w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-6xl max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none' }">
+  <UModal v-model:open="showTaskModal" :title="selectedTask ? 'Detalle de la tarea' : 'Nueva tarea'" description="Organizá responsables, fechas, etiquetas y comentarios." :ui="{ content: 'w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-6xl max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none', body: 'min-h-0' }">
     <template #header>
       <div class="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
         <div class="min-w-0 flex-1">
@@ -3217,7 +3574,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #body>
-      <div class="grid max-h-[calc(100dvh-11rem)] gap-4 overflow-y-auto overscroll-contain pr-1 sm:max-h-[78vh] sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.72fr)]">
+      <div class="grid min-w-0 gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.72fr)]">
         <div class="flex min-w-0 flex-col gap-5">
           <div class="flex min-w-0 flex-wrap items-end gap-3">
             <button v-if="selectedTask" type="button" class="mb-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,color,transform] duration-200 ease-out hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60" :class="selectedTask.completed_at ? 'border-success bg-success text-white' : 'border-muted text-transparent hover:border-success hover:bg-success/15'" :aria-label="selectedTask.completed_at ? 'Reabrir tarea' : 'Marcar tarea como completada'" :aria-pressed="!!selectedTask.completed_at" :title="selectedTask.completed_at ? 'Reabrir tarea' : 'Marcar tarea como completada'" :disabled="!hasTaskPermission('tasks.update') || completionTaskId === selectedTask.id" @click="toggleTaskCompletion(selectedTask)"><UIcon v-if="completionTaskId === selectedTask.id" name="i-lucide-loader-circle" class="size-4 animate-spin text-muted"/><UIcon v-else-if="selectedTask.completed_at" name="i-lucide-check" class="size-4"/></button>
@@ -3459,7 +3816,7 @@ onBeforeUnmount(() => {
           <div v-if="selectedTask" class="flex flex-wrap items-center gap-2">
             <UButton icon="i-lucide-clock-3" :label="`Tiempo · ${formatWorkedTime(totalWorkMinutes)}`" color="neutral" variant="outline" @click="openTaskTimeModal" />
             <UBadge v-if="selectedTask.remaining_minutes != null || totalRemainingMinutes > 0" color="warning" variant="subtle"><UIcon name="i-lucide-hourglass" class="mr-1 size-3.5"/>Restante · {{ formatWorkedTime(totalRemainingMinutes) }}</UBadge>
-            <UBadge v-if="selectedTaskTimer" :color="taskTimer.timer?.paused ? 'warning' : 'success'" variant="subtle"><UIcon name="i-lucide-timer" class="mr-1 size-3.5"/>{{ formatTimerDuration(taskTimer.elapsedSeconds) }} · {{ taskTimer.timer?.paused ? 'Pausado' : 'Corriendo' }}</UBadge>
+            <UBadge v-if="selectedTaskTimer" :color="selectedTaskTimer.paused ? 'warning' : 'success'" variant="subtle"><UIcon name="i-lucide-timer" class="mr-1 size-3.5"/>{{ formatTaskTimer(taskTimer.elapsedSeconds(selectedTaskTimer.task_id)) }} · {{ selectedTaskTimer.paused ? 'Pausado' : 'Corriendo' }}</UBadge>
           </div>
 
           <UModal v-model:open="timeModalOpen" title="Seguimiento de tiempo" description="Tiempo empleado, estimación restante, temporizador e historial de la tarea." :ui="{ overlay: 'z-[9000]', content: 'z-[9001] sm:max-w-2xl' }">
@@ -3474,16 +3831,16 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="board?.allow_task_timer" class="flex flex-wrap items-center gap-3 rounded-lg border border-default bg-elevated/30 p-3">
                   <template v-if="selectedTaskTimer">
-                    <span class="font-mono text-lg font-semibold tabular-nums" :class="taskTimer.timer?.paused ? 'text-warning' : 'text-success'">{{ formatTimerDuration(taskTimer.elapsedSeconds) }}</span>
-                    <UBadge :color="taskTimer.timer?.paused ? 'warning' : 'success'" variant="subtle">{{ taskTimer.timer?.paused ? 'Pausado' : 'Corriendo' }}</UBadge>
+                    <span class="font-mono text-lg font-semibold tabular-nums" :class="selectedTaskTimer.paused ? 'text-warning' : 'text-success'">{{ formatTaskTimer(taskTimer.elapsedSeconds(selectedTaskTimer.task_id)) }}</span>
+                    <UBadge :color="selectedTaskTimer.paused ? 'warning' : 'success'" variant="subtle">{{ selectedTaskTimer.paused ? 'Pausado' : 'Corriendo' }}</UBadge>
                     <div class="ml-auto flex items-center gap-2">
-                      <UButton :label="taskTimer.timer?.paused ? 'Reanudar' : 'Pausar'" :icon="taskTimer.timer?.paused ? 'i-lucide-play' : 'i-lucide-pause'" color="neutral" variant="outline" size="sm" :disabled="!canEditTask" @click="toggleSelectedTaskTimer" />
-                      <UButton label="Finalizar" icon="i-lucide-square" color="error" variant="outline" size="sm" :loading="taskTimer.finishDialogLoading" :disabled="!canEditTask || taskTimer.finishDialogLoading" @click="finishSelectedTaskTimer" />
+                      <UButton :label="selectedTaskTimer.paused ? 'Reanudar' : 'Pausar'" :icon="selectedTaskTimer.paused ? 'i-lucide-play' : 'i-lucide-pause'" color="neutral" variant="outline" size="sm" :disabled="!canEditTask || selectedTaskTimerBusy || taskTimer.isFinishing(selectedTaskTimer)" @click="toggleSelectedTaskTimer" />
+                      <UButton label="Finalizar" icon="i-lucide-square" color="error" variant="outline" size="sm" :disabled="!canEditTask || selectedTaskTimerBusy || !!taskTimer.finishTarget" @click="finishSelectedTaskTimer" />
                     </div>
                   </template>
                   <template v-else>
-                    <span class="min-w-0 flex-1 text-sm text-muted">{{ anotherTaskTimerRunning ? `Ya tenés un temporizador abierto en “${taskTimer.timer?.task_title}”. Finalizalo desde el indicador para iniciar este.` : 'Iniciá el temporizador cuando empieces a trabajar.' }}</span>
-                    <UButton label="Iniciar temporizador" icon="i-lucide-play" :disabled="anotherTaskTimerRunning || !canEditTask" @click="startSelectedTaskTimer" />
+                    <span class="min-w-0 flex-1 text-sm text-muted">Agregá esta tarea al panel sin detener las demás.</span>
+                    <UButton label="Iniciar temporizador" icon="i-lucide-play" :loading="selectedTaskTimerBusy" :disabled="!taskTimer.ready || !canEditTask" @click="startSelectedTaskTimer" />
                   </template>
                 </div>
                 <form v-if="canEditTask" class="flex flex-col gap-4 rounded-xl border border-default bg-elevated/10 p-4" @submit.prevent="addWorkLog">

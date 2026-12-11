@@ -7,6 +7,7 @@ const props = defineProps<{
   open?: boolean
   resizable?: boolean
   withFooter?: boolean
+  overlayDisplay?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,32 +17,34 @@ const emit = defineEmits<{
 
 const versions = useVersion()
 const { stack, currentLevel, isRoot, isActive, back, select } = useDrilldownNavigation()
-const taskBoardSearch = ref('')
-
 const depth = computed(() => stack.value.length - 1)
 
 const sidebarUi = computed(() => ({
   header: 'h-auto flex-col items-stretch gap-0 p-0',
+  ...(props.overlayDisplay ? {
+    content: 'lg:flex !w-[min(320px,calc(100vw-16px))] !max-w-none',
+    overlay: 'lg:block'
+  } : {}),
   ...(props.withFooter ? { footer: 'lg:border-t lg:border-default' } : {})
 }))
 
-// Nodo padre del nivel actual (para mostrar en header)
-const parentNode = computed(() => stack.value[stack.value.length - 1]?.parentNode ?? null)
-
-function visibleLevelNodes(nodes: DrilldownNode[], levelIndex: number) {
-  const parent = stack.value[levelIndex]?.parentNode
-  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es')
-  const search = normalize(taskBoardSearch.value.trim())
-  if (parent?.label !== 'Tareas' || !search) return nodes
-  return nodes.filter((node, index) => index === 0 || normalize(node.label).includes(search))
+function selectNavigationItem(node: DrilldownNode) {
+  select(node)
+  if (props.overlayDisplay && !node.children?.length) emit('update:open', false)
 }
+
 </script>
 
 <template>
   <UDashboardSidebar
+    id="asterisk-main-navigation"
     collapsible
     :resizable="resizable"
+    :default-size="16"
+    :min-size="12"
+    :max-size="22"
     :open="open"
+    :auto-close="!overlayDisplay"
     class="bg-elevated/25"
     :ui="sidebarUi"
     @update:open="emit('update:open', $event)"
@@ -78,7 +81,7 @@ function visibleLevelNodes(nodes: DrilldownNode[], levelIndex: number) {
           color="neutral"
           variant="ghost"
           square
-          class="size-10 justify-center rounded-lg !ring-0 transition-colors hover:bg-elevated/70 focus:outline-none focus-visible:ring-0"
+          class="size-10 shrink-0 justify-center rounded-lg !ring-0 transition-colors hover:bg-elevated/70 focus:outline-none focus-visible:ring-0"
           :ui="{ leadingIcon: 'size-5' }"
           aria-label="Volver"
           :title="stack.length >= 2 ? stack[stack.length - 2]?.parentNode?.label || 'Inicio' : 'Inicio'"
@@ -92,12 +95,12 @@ function visibleLevelNodes(nodes: DrilldownNode[], levelIndex: number) {
           color="neutral"
           variant="ghost"
           square
-          class="size-10 justify-center rounded-lg !ring-0 transition-colors focus:outline-none focus-visible:ring-0"
+          class="size-10 shrink-0 justify-center rounded-lg !ring-0 transition-colors focus:outline-none focus-visible:ring-0"
           :class="isActive(item) ? 'bg-elevated text-primary' : 'hover:bg-elevated/70'"
           :ui="{ leadingIcon: 'size-5' }"
           :aria-label="item.label"
           :title="item.label"
-          @click="select(item)"
+          @click="selectNavigationItem(item)"
         />
       </div>
 
@@ -134,23 +137,17 @@ function visibleLevelNodes(nodes: DrilldownNode[], levelIndex: number) {
                 </div>
               </div>
 
-              <div v-if="level.parentNode?.label === 'Tareas'" class="shrink-0 px-3 pt-2">
-                <UInput v-model="taskBoardSearch" icon="i-lucide-search" size="sm" placeholder="Filtrar tableros…" aria-label="Filtrar tableros" />
-              </div>
-
               <!-- ITEMS DEL NIVEL -->
               <div class="flex flex-col overflow-y-auto flex-1 px-2 pb-2 pt-1">
                 <UButton
-                  v-for="item in visibleLevelNodes(level.nodes, levelIndex)"
+                  v-for="item in level.nodes"
                   :key="item.label"
                   :icon="item.icon"
                   variant="ghost"
                   color="neutral"
                   class="group w-full justify-start gap-2 rounded-lg px-2.5 py-2 !ring-0 relative"
-                  :class="[
-                    isActive(item) ? 'bg-elevated text-primary border-l-2 border-primary rounded-l-none' : 'hover:bg-elevated/50'
-                  ]"
-                  @click="select(item)"
+                  :class="isActive(item) ? 'bg-elevated text-primary border-l-2 border-primary rounded-l-none' : 'hover:bg-elevated/50'"
+                  @click="selectNavigationItem(item)"
                 >
                   <template #trailing>
                     <UIcon
@@ -161,7 +158,6 @@ function visibleLevelNodes(nodes: DrilldownNode[], levelIndex: number) {
                   </template>
                   <span class="flex-1 text-left truncate">{{ item.label }}</span>
                 </UButton>
-                <p v-if="level.parentNode?.label === 'Tareas' && visibleLevelNodes(level.nodes, levelIndex).length === 1 && taskBoardSearch.trim()" class="px-3 py-4 text-sm text-muted">No hay tableros que coincidan.</p>
               </div>
             </div>
           </div>

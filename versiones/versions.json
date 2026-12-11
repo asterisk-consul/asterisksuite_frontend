@@ -1,5 +1,27 @@
 [
  {
+  "version": "0.195.0-alpha",
+  "date": "2026-12-11",
+  "stage": "alpha",
+  "notes": "Renovar el espacio de Tareas del CRM con un inicio de tableros, agenda personal, seguimiento y accesos rápidos. Consultar más información desde la agenda y medir varias tareas en paralelo. Personalizar el tamaño de la interfaz y el modo del menú lateral desde Mi perfil. Los temporizadores simultáneos requieren una migración en cada base de empresa.",
+  "changes": [
+   { "type": "feat", "scope": "crm", "title": "Abrir Todos los tableros desde Tareas y elegir carrusel, tarjetas o lista con filtros y contadores" },
+   { "type": "feat", "scope": "crm", "title": "Navegar desde la barra flotante a Inicio, Mis tareas, Compartidas, Proyectos y Seguimiento, y crear tableros desde el botón +" },
+   { "type": "feat", "scope": "crm", "title": "Organizar Mis tareas por día, prioridad y vencimiento con carrusel y filtros de la agenda" },
+   { "type": "feat", "scope": "crm", "title": "Consultar comentarios, capturas, subtareas y tareas vinculadas desde la tarjeta destacada" },
+   { "type": "feat", "scope": "crm", "title": "Revisar tareas antiguas sin responsable y tareas propias abiertas por tablero con una antigüedad configurable" },
+   { "type": "feat", "scope": "crm", "title": "Mostrar u ocultar listas del tablero con sus contadores, incluidas las nuevas y las finalizadas" },
+   { "type": "feat", "scope": "crm", "title": "Ejecutar temporizadores simultáneos y pausar, reanudar o finalizar cada tarea por separado" },
+   { "type": "feat", "scope": "crm", "title": "Seleccionar varias tareas existentes o crear una nueva desde el panel de temporizadores" },
+   { "type": "feat", "scope": "interface", "title": "Elegir el tamaño del texto y un menú fijo o superpuesto desde Mi perfil" },
+   { "type": "fix", "scope": "interface", "title": "Ajustar el encabezado del CRM con hora y fecha, el menú lateral, Seguimiento y el desplazamiento de los diálogos" },
+   { "type": "compat", "scope": "crm", "title": "Migrar las sesiones existentes para admitir varios temporizadores por usuario y empresa" },
+   { "type": "docs", "scope": "crm", "title": "Documentar las vistas del CRM, los temporizadores y la personalización de la navegación" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Renovar el CRM y habilitar temporizadores simultáneos"
+ },
+ {
   "version": "0.194.1-alpha",
   "date": "2026-12-11",
   "stage": "alpha",

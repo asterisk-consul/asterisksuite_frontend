@@ -4,10 +4,10 @@ import type { ButtonProps } from '@nuxt/ui'
 const props = defineProps<{
   title: string
   description?: string
-  hideSidebarToggle?: boolean
   showModuleToggle?: boolean
   links?: ButtonProps[]
   ui?: Record<string, string>
+  compactLinksClass?: string
   collapseDisabled?: boolean
 }>()
 
@@ -62,7 +62,7 @@ const headerUi = computed(() => ({
   root: isCompact.value ? 'py-2 border-b-0' : (props.ui?.root ?? ''),
   title: isCompact.value ? 'text-base font-bold truncate min-w-0' : `min-w-0 ${props.ui?.title ?? ''}`,
   description: isCompact.value ? 'hidden' : (props.ui?.description ?? ''),
-  links: isCompact.value ? 'flex-nowrap overflow-x-auto' : (props.ui?.links ?? '')
+  links: isCompact.value ? (props.compactLinksClass ?? 'flex-nowrap overflow-x-auto') : (props.ui?.links ?? '')
 }))
 
 const rootClasses = computed(() =>
@@ -106,7 +106,8 @@ const isCreateHeaderLink = (link: ButtonProps) =>
         </template>
         <template #title>
           <div class="flex items-center gap-2 min-w-0">
-            <AppSidebarToggle v-if="!hideSidebarToggle" />
+            <AppSidebarToggle variant="control" />
+            <slot name="title-leading" />
             <span class="min-w-0 flex-1 truncate" :title="title">{{ title }}</span>
           </div>
         </template>

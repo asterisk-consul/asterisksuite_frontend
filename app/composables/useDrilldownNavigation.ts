@@ -138,42 +138,29 @@ export const useDrilldownNavigation = () => {
   const platformModules = usePlatformModulesStore()
   const auth = useAuthStore()
   const { visible: hasIntercompany } = useIntercompanyVisibility()
-  const taskBoardLinks = useState<{ companyId: string | null; items: Array<{ id: string; name: string }> }>('task-sidebar-board-links', () => ({ companyId: null, items: [] }))
   const sharedTaskAccess = useState<SharedTaskNavigationAccess>('shared-task-navigation-access', () => ({ companyId: null, userId: null, available: false, loaded: false, loading: false }))
-  const navigationWithTaskBoards = computed(() => navigationTree.flatMap(node => {
-    if (node.label !== 'Tareas') return [node]
+  const hasSharedTasks = computed(() => {
     const companyId = auth.selectedCompany?.id
     const userId = auth.user?.id
-    const hasSharedTasks = !!companyId && !!userId
+    return !!companyId && !!userId
       && sharedTaskAccess.value.companyId === companyId
       && sharedTaskAccess.value.userId === userId
       && sharedTaskAccess.value.loaded
       && sharedTaskAccess.value.available
-    const canReadCrmTasks = !!companyId && !!userId
+  })
+  const canReadCrmTasks = computed(() => {
+    const companyId = auth.selectedCompany?.id
+    return !!companyId && !!auth.user?.id
       && platformModules.loadedCompanyId === companyId
       && !platformModules.error
       && platformModules.hasModule('CRM')
       && (isOwner.value || hasPermission('tasks.read'))
-
-    if (!canReadCrmTasks) {
-      return hasSharedTasks
-        ? [{ ...node, label: 'Tareas compartidas', icon: 'i-lucide-share-2', moduleCode: undefined, permission: undefined, to: '/erp/tasks/shared', children: undefined }]
-        : []
-    }
-    return [{
-      ...node,
-      children: [
-        { label: 'Todos los tableros', icon: 'i-lucide-layout-dashboard', to: '/erp/tasks' },
-        ...(hasSharedTasks
-          ? [{ label: 'Tareas compartidas', icon: 'i-lucide-share-2', to: '/erp/tasks/shared' }]
-          : []),
-        ...(taskBoardLinks.value.companyId === companyId ? taskBoardLinks.value.items : []).map(board => ({
-          label: board.name,
-          icon: 'i-lucide-kanban',
-          to: `/erp/tasks?board_id=${encodeURIComponent(board.id)}`,
-        })),
-      ],
-    }]
+  })
+  const navigationWithTaskAccess = computed(() => navigationTree.flatMap(node => {
+    if (node.to !== '/erp/tasks' || canReadCrmTasks.value) return [node]
+    return hasSharedTasks.value
+      ? [{ label: 'Tareas compartidas', icon: 'i-lucide-share-2', to: '/erp/tasks/shared' }]
+      : []
   }))
   const isPlatformAdmin = computed(() => ['PLATFORM_OWNER', 'PLATFORM_ADMIN'].includes(auth.user?.role ?? ''))
   const hasAvailableModule = (code: string) => {
@@ -216,7 +203,7 @@ export const useDrilldownNavigation = () => {
 
   const filteredTree = computed(() => {
     const visibleNodes = filterNavigationTree(
-      navigationWithTaskBoards.value,
+      navigationWithTaskAccess.value,
       hasPermission,
       hasAvailableModule,
       isOwnerOrAdmin.value,
@@ -387,6 +374,8 @@ export const useDrilldownNavigation = () => {
     activeTo,
     isActive,
     filteredTree,
+    canReadCrmTasks,
+    hasSharedTasks,
     push,
     back,
     goHome,

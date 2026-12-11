@@ -30,3 +30,8 @@ export function formatTaskDuration(minutes: number | null | undefined): string {
 export function taskDurationInput(minutes: number | null | undefined): string {
   return minutes == null ? '' : formatTaskDuration(minutes)
 }
+
+export function formatTaskTimer(seconds: number) {
+  return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+}

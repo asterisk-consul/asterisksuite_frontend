@@ -39,6 +39,12 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Escala global de lectura: los tamaños basados en rem (incluidos botones y badges) acompañan el cambio. */
+html[data-interface-font-size='S'] { font-size: 14px; }
+html[data-interface-font-size='M'] { font-size: 16px; }
+html[data-interface-font-size='L'] { font-size: 18px; }
+html[data-interface-font-size='XL'] { font-size: 20px; }
+
 /* ── Selection ── */
 ::selection {
   background: rgba(249, 115, 22, 0.3);

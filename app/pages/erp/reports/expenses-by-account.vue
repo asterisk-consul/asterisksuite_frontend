@@ -477,7 +477,6 @@ onMounted(async () => {
       <AppPageHeader
         title="Gastos por cuenta contable"
         description="Reporte consolidado de Bistro, Condiseño y Avanzia · neto sin impuestos · mes del pago"
-        :hide-sidebar-toggle="viewExpanded"
       >
         <template #links>
           <UButton label="Reportes" icon="i-lucide-arrow-left" variant="ghost" to="/erp/reports" />

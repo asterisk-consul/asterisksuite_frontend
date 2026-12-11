@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useTasksService, type SharedTaskRecord, type SharedTaskSubtask } from '~/modulos/erp/tasks/tasks.service'
 import { formatTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
+import TaskNavigationDock from '~/components/erp/tasks/TaskNavigationDock.vue'
+import TaskWorkspaceHeader from '~/components/erp/tasks/TaskWorkspaceHeader.vue'
 
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Tareas compartidas | AsteriskSuite' })
@@ -101,8 +103,8 @@ onMounted(load)
 </script>
 
 <template>
-  <UPage class="mx-auto flex w-full min-w-0 max-w-full flex-col gap-5 px-4 pb-10 sm:px-6">
-    <AppPageHeader title="Tareas compartidas" description="Consultá las tareas de tu empresa que otros equipos compartieron con vos." />
+  <UPage class="mx-auto flex w-full min-w-0 max-w-full flex-col gap-5 px-4 pb-28 sm:px-6 sm:pb-28">
+    <TaskWorkspaceHeader title="Tareas compartidas" description="Consultá las tareas de tu empresa que otros equipos compartieron con vos." />
     <UAlert v-if="errorMessage" color="error" variant="soft" icon="i-lucide-circle-alert" title="No se pudieron cargar las tareas" :description="errorMessage" />
     <UPageCard variant="subtle" class="space-y-4">
       <div class="flex flex-wrap items-center gap-3">
@@ -187,4 +189,5 @@ onMounted(load)
       </div>
     </UPageCard>
   </UPage>
+  <TaskNavigationDock active="shared" />
 </template>

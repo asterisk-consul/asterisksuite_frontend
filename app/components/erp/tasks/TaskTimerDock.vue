@@ -1,256 +1,165 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useTaskTimerStore } from '~/modulos/erp/tasks/task-timer.store'
+import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { formatTaskTimer } from '~/modulos/erp/tasks/task-time.utils'
+import TaskTimerRow from './TaskTimerRow.vue'
+import TaskTimerQuickCreateModal from './TaskTimerQuickCreateModal.vue'
 
 const auth = useAuthStore()
 const timer = useTaskTimerStore()
+const { hasPermission, fetchMyPermissionsIfNeeded } = useRoles()
 const toast = useToast()
-const router = useRouter()
-const actionLoading = ref(false)
-const continuityOpen = ref(false)
-const continuitySecondsLeft = ref(15)
-const autoStopping = ref(false)
-const confirmedTimerKey = ref('')
-let continuityTicker: ReturnType<typeof setInterval> | null = null
+const companyId = computed(() => auth.selectedCompany?.id)
+const userId = computed(() => auth.user?.id)
+const notificationsAvailable = ref(false)
+const quickCreateOpen = ref(false)
+const isOwner = computed(() => auth.selectedCompany?.role === 'OWNER')
+const canStartTaskTimers = computed(() => isOwner.value || (hasPermission('tasks.read') && hasPermission('tasks.update')))
+const canCreateAndStartTask = computed(() => isOwner.value || (hasPermission('tasks.read') && hasPermission('tasks.create') && hasPermission('tasks.update')))
+const dockElement = ref<HTMLElement | null>(null)
+const dockWidth = ref(440)
+const compact = ref(true)
+const dockStorageKey = computed(() => `task-timer-dock:${companyId.value ?? 'none'}:${userId.value ?? 'none'}`)
+const dockStyle = computed(() => ({ width: `${dockWidth.value}px` }))
+const longestTimer = computed(() => timer.timers
+  .map(active => ({ active, elapsed: timer.elapsedSeconds(active.task_id) }))
+  .sort((left, right) => right.elapsed - left.elapsed)[0])
+let stopWatching: (() => void) | undefined
+let stopDockWatch: (() => void) | undefined
+let resizeObserver: ResizeObserver | undefined
 
-const timerKey = computed(() => timer.timer ? `${auth.selectedCompany?.id ?? ''}:${timer.timer.task_id}:${timer.timer.timer_key}` : '')
-const maxTimerSeconds = computed(() => (timer.timer?.max_timer_hours ?? 8) * 3600)
-const promptAtSeconds = computed(() => Math.max(0, maxTimerSeconds.value - 15 * 60))
-const canUseDesktopNotifications = computed(() => import.meta.client && 'Notification' in window)
-const desktopNotificationsGranted = computed(() => canUseDesktopNotifications.value && Notification.permission === 'granted')
+watch(dockStorageKey, (key) => {
+  if (!import.meta.client) return
+  dockWidth.value = 440
+  compact.value = true
+  try {
+    const savedSize = JSON.parse(localStorage.getItem(key) || 'null')
+    if (Number.isFinite(savedSize?.width)) dockWidth.value = Math.max(300, Math.min(1600, Math.round(savedSize.width)))
+    compact.value = localStorage.getItem(`${key}:compact`) === 'true'
+  } catch {
+    // Keep the default panel size when browser storage is unavailable.
+  }
+}, { immediate: true })
 
-const formattedTime = computed(() => {
-  const total = timer.elapsedSeconds
-  const hours = Math.floor(total / 3600).toString().padStart(2, '0')
-  const minutes = Math.floor((total % 3600) / 60).toString().padStart(2, '0')
-  const seconds = (total % 60).toString().padStart(2, '0')
-  return `${hours}:${minutes}:${seconds}`
+watch([() => timer.timers.length > 0, companyId, userId], async ([hasTimers, company, user]) => {
+  if (!import.meta.client || !hasTimers || !company || !user || auth.selectedCompany?.role === 'OWNER') return
+  try { await fetchMyPermissionsIfNeeded(company, user) } catch { /* The task timer dock remains usable without create permissions. */ }
+}, { immediate: true })
+
+onMounted(() => {
+  notificationsAvailable.value = 'Notification' in window && Notification.permission === 'default'
+  resizeObserver = new ResizeObserver(([entry]) => {
+    if (!entry || compact.value) return
+    const bounds = entry.target.getBoundingClientRect()
+    const nextWidth = Math.round(bounds.width)
+    if (nextWidth === dockWidth.value) return
+    dockWidth.value = nextWidth
+    try { localStorage.setItem(dockStorageKey.value, JSON.stringify({ width: nextWidth })) } catch { /* Resizing still works without persistence. */ }
+  })
+  stopDockWatch = watch(dockElement, (element, previous) => {
+    if (previous) resizeObserver?.unobserve(previous)
+    if (element) resizeObserver?.observe(element)
+  }, { immediate: true, flush: 'post' })
+  let initialized = false
+  stopWatching = watch([companyId, userId], async ([company, user]) => {
+    // A selection can change before navigation, while the old tenant host still wins.
+    // Clear synchronously and let the new document load its own timers.
+    timer.reset()
+    if (initialized || !company || !user) return
+    await nextTick()
+    if (company !== companyId.value || user !== userId.value || initialized) return
+    initialized = true
+    try { await timer.activate() } catch { /* The layout also serves users without tasks.read. */ }
+  }, { immediate: true, flush: 'sync' })
 })
 
-watch(() => auth.selectedCompany?.id, async (companyId) => {
-  if (!import.meta.client) return
+onBeforeUnmount(() => {
+  stopWatching?.()
+  stopDockWatch?.()
+  resizeObserver?.disconnect()
   timer.reset()
-  if (!companyId) return
-  try {
-    await timer.fetchActive()
-  } catch {
-    // La campana global no debe bloquear el resto de la navegación si falta tasks.read.
-  }
-}, { immediate: true })
+})
 
-function clearContinuityTicker() {
-  if (continuityTicker) clearInterval(continuityTicker)
-  continuityTicker = null
+function toggleCompact() {
+  compact.value = !compact.value
+  try { localStorage.setItem(`${dockStorageKey.value}:compact`, String(compact.value)) } catch { /* Compact mode still works without persistence. */ }
 }
 
-function stopAtMax() {
-  void finishAutomatically(`Detención automática por alcanzar el límite de ${timer.timer?.max_timer_hours ?? 8} horas.`, 'Se alcanzó el tope configurado.')
-}
-
-function showContinuityPrompt() {
-  if (!timer.timer || timer.timer.paused || confirmedTimerKey.value === timerKey.value || continuityOpen.value) return
-  continuitySecondsLeft.value = 15
-  continuityOpen.value = true
-  clearContinuityTicker()
-  continuityTicker = setInterval(() => {
-    continuitySecondsLeft.value -= 1
-    if (continuitySecondsLeft.value <= 0) {
-      clearContinuityTicker()
-      continuityOpen.value = false
-      void finishAutomatically('Detención automática por falta de respuesta al aviso de continuidad.', 'No se confirmó que seguías trabajando.')
-    }
-  }, 1000)
-
-  if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {
-    const notification = new Notification('¿Seguís trabajando en esta tarea?', {
-      body: `Confirmá en la aplicación en ${continuitySecondsLeft.value} segundos para seguir hasta el tope.`,
-      requireInteraction: true,
-    })
-    notification.onclick = () => {
-      window.focus()
-      openTask()
-      notification.close()
-    }
-  }
-}
-
-watch([timerKey, () => timer.elapsedSeconds, () => timer.timer?.paused, () => timer.timer?.continuation_confirmed], ([key, elapsed, paused, continuationConfirmed]) => {
-  if (!key) {
-    continuityOpen.value = false
-    clearContinuityTicker()
-    return
-  }
-  if (elapsed >= maxTimerSeconds.value) {
-    continuityOpen.value = false
-    clearContinuityTicker()
-    stopAtMax()
-    return
-  }
-  if (continuationConfirmed || (key && import.meta.client && localStorage.getItem(`task-timer-continuity:${key}`) === 'confirmed')) confirmedTimerKey.value = key
-  if (!paused && elapsed >= promptAtSeconds.value && confirmedTimerKey.value !== key) showContinuityPrompt()
-}, { immediate: true })
-
-async function continueToLimit() {
-  if (actionLoading.value) return
-  actionLoading.value = true
-  try {
-    await timer.confirmContinuation()
-    confirmedTimerKey.value = timerKey.value
-    if (import.meta.client) localStorage.setItem(`task-timer-continuity:${timerKey.value}`, 'confirmed')
-    continuityOpen.value = false
-    clearContinuityTicker()
-  } catch (error: any) {
-    toast.add({ title: 'No se pudo confirmar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
-  }
-}
-
-function onContinuityStorage(event: StorageEvent) {
-  if (event.key !== `task-timer-continuity:${timerKey.value}` || event.newValue !== 'confirmed') return
-  confirmedTimerKey.value = timerKey.value
-  continuityOpen.value = false
-  clearContinuityTicker()
-}
-
-async function stopFromPrompt() {
-  continuityOpen.value = false
-  clearContinuityTicker()
-  await finishTimerNow('Detenido desde el aviso de continuidad.')
-}
-
-async function finishAutomatically(description: string, reason: string) {
-  if (!timer.timer || autoStopping.value) return
-  autoStopping.value = true
-  actionLoading.value = true
-  try {
-    const workLog = await timer.finish(description)
-    toast.add({ title: 'Temporizador detenido automáticamente', description: `${workLog.minutes} min · ${reason}`, color: 'warning' })
-  } catch (error: any) {
-    try { await timer.fetchActive() } catch { /* El scheduler puede haber cerrado el temporizador a la vez. */ }
-    if (timer.timer) toast.add({ title: 'No se pudo detener el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
-    autoStopping.value = false
-  }
+function onQuickTaskCreated(task: { id: string; title: string; boardName: string; timerStarted: boolean; timerError?: string }) {
+  toast.add({
+    title: task.timerStarted ? 'Tarea creada y temporizador iniciado' : 'Tarea creada, temporizador no iniciado',
+    description: task.timerStarted ? `${task.title} · ${task.boardName}` : `${task.title} · ${task.timerError ?? 'No se pudo iniciar el temporizador.'}`,
+    color: task.timerStarted ? 'success' : 'warning',
+  })
 }
 
 async function enableDesktopNotifications() {
-  if (!('Notification' in window)) {
-    toast.add({ title: 'Notificaciones del navegador no disponibles', color: 'warning' })
-    return
-  }
+  const generation = timer.generation
   const permission = await Notification.requestPermission()
+  if (generation !== timer.generation) return
+  notificationsAvailable.value = permission === 'default'
   toast.add({ title: permission === 'granted' ? 'Avisos del navegador habilitados' : 'El navegador no autorizó los avisos', color: permission === 'granted' ? 'success' : 'warning' })
 }
 
-async function toggleTimer() {
-  if (actionLoading.value) return
-  actionLoading.value = true
-  try {
-    if (timer.timer?.paused) await timer.resume()
-    else await timer.pause()
-  } catch (error: any) {
-    toast.add({ title: 'No se pudo actualizar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
-  }
-}
-
-async function finishTimer() {
-  if (actionLoading.value || timer.finishDialogLoading || !timer.timer) return
-  actionLoading.value = true
-  try {
-    await timer.requestFinish()
-  } catch (error: any) {
-    toast.add({ title: 'No se pudo pausar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
-  }
-}
-
-async function cancelFinishTimer() {
-  if (actionLoading.value || timer.finishDialogLoading) return
-  actionLoading.value = true
-  try {
-    await timer.cancelFinish()
-  } catch (error: any) {
+async function cancelFinish() {
+  try { await timer.cancelFinish() } catch (error: any) {
     toast.add({ title: 'No se pudo reanudar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
   }
 }
 
-function handleFinishDialogOpenChange(open: boolean) {
-  if (!open) void cancelFinishTimer()
-}
-
-async function submitFinishTimer() {
-  await finishTimerNow(timer.finishDescription.trim() || undefined)
-}
-
-async function finishTimerNow(description?: string) {
-  if (actionLoading.value || !timer.timer) return
-  actionLoading.value = true
-  const taskTitle = timer.timer?.task_title ?? 'Tarea'
+async function submitFinish() {
+  const target = timer.finishTimer
+  if (!target || timer.finishDialogLoading) return
   try {
-    const workLog = await timer.finish(description)
-    toast.add({ title: 'Tiempo registrado', description: `${workLog.minutes} min · ${taskTitle}`, color: 'success' })
+    const result = await timer.finish(target, timer.finishDescription.trim() || undefined)
+    if (result) toast.add({ title: 'Tiempo registrado', description: `${result.work_log.minutes} min · ${target.task_title}`, color: 'success' })
   } catch (error: any) {
     toast.add({ title: 'No se pudo finalizar el temporizador', description: error?.data?.message ?? error.message, color: 'error' })
-  } finally {
-    actionLoading.value = false
   }
 }
-
-function openTask() {
-  const active = timer.timer
-  if (!active) return
-  router.push({ path: '/erp/tasks', query: { board_id: active.board_id, task_id: active.task_id } })
-}
-
-onMounted(() => window.addEventListener('storage', onContinuityStorage))
-onBeforeUnmount(() => {
-  clearContinuityTicker()
-  window.removeEventListener('storage', onContinuityStorage)
-})
 </script>
 
 <template>
-  <div v-if="timer.timer" class="group fixed bottom-4 right-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-primary/40 bg-elevated/95 px-3 py-2.5 shadow-xl backdrop-blur transition-all duration-200 hover:shadow-2xl focus-within:shadow-2xl">
-    <span class="relative flex size-2.5 shrink-0" aria-hidden="true">
-      <span v-if="!timer.timer.paused" class="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-      <span class="relative inline-flex size-2.5 rounded-full" :class="timer.timer.paused ? 'bg-warning' : 'bg-success'" />
-    </span>
-    <button type="button" class="min-w-0 text-left" :aria-label="`Abrir tarea ${timer.timer.task_title}`" @click="openTask">
-      <span class="block max-w-48 truncate text-sm font-medium">{{ timer.timer.task_title }}</span>
-      <span class="block font-mono text-xs tabular-nums" :class="timer.timer.paused ? 'text-warning' : 'text-success'">{{ formattedTime }}{{ timer.timer.paused ? ' · Pausado' : ' · En curso' }}</span>
-    </button>
-    <div class="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-      <UButton :icon="timer.timer.paused ? 'i-lucide-play' : 'i-lucide-pause'" color="neutral" variant="ghost" size="sm" :loading="actionLoading || timer.finishDialogLoading" :disabled="timer.finishDialogOpen || timer.finishDialogLoading" :aria-label="timer.timer.paused ? 'Reanudar temporizador' : 'Pausar temporizador'" :title="timer.timer.paused ? 'Reanudar' : 'Pausar'" @click="toggleTimer" />
-      <UButton icon="i-lucide-square" color="error" variant="ghost" size="sm" :loading="actionLoading || timer.finishDialogLoading" :disabled="timer.finishDialogOpen || timer.finishDialogLoading" aria-label="Finalizar temporizador" title="Finalizar y registrar el tiempo" @click="finishTimer" />
+  <section v-if="timer.timers.length" ref="dockElement" :style="dockStyle" aria-label="Temporizadores de tareas" :class="['fixed bottom-4 right-4 z-[60] flex max-h-[min(70dvh,42rem)] min-h-12 min-w-[18rem] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-auto rounded-xl border border-primary/40 bg-elevated/95 p-3 shadow-xl backdrop-blur', compact ? 'resize-none' : 'resize-x']" :title="compact ? undefined : 'Arrastrá la esquina inferior derecha para cambiar el ancho'">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-sm font-semibold">Temporizadores de tareas</h2>
+      <div class="flex items-center gap-1">
+        <UButton :icon="compact ? 'i-lucide-maximize-2' : 'i-lucide-minimize-2'" color="neutral" variant="ghost" size="xs" :aria-label="compact ? 'Expandir temporizadores' : 'Contraer temporizadores'" :title="compact ? 'Expandir' : 'Modo compacto'" @click="toggleCompact" />
+        <UButton v-if="canStartTaskTimers || canCreateAndStartTask" label="Agregar tarea" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" @click="() => { quickCreateOpen = true }" />
+      </div>
+    </header>
+    <div class="grid grid-cols-2 gap-2 rounded-lg border border-default bg-elevated/50 px-3 py-2 text-xs">
+      <div class="min-w-0">
+        <p class="text-muted">Tareas con temporizador</p>
+        <p class="mt-0.5 font-semibold tabular-nums">{{ timer.timers.length }} {{ timer.timers.length === 1 ? 'abierta' : 'abiertas' }}</p>
+      </div>
+      <div v-if="longestTimer" class="min-w-0 text-right" :title="longestTimer.active.task_title">
+        <p class="text-muted">Más tiempo</p>
+        <p class="mt-0.5 truncate font-mono font-semibold tabular-nums text-success">{{ formatTaskTimer(longestTimer.elapsed) }} <span class="font-sans font-normal text-muted">· {{ longestTimer.active.task_title }}</span></p>
+      </div>
     </div>
-  </div>
-  <UModal v-model:open="continuityOpen" title="¿Seguís trabajando en esta tarea?" :description="`El temporizador se detendrá en ${continuitySecondsLeft} segundos si no confirmás.`" :dismissible="false" :close="false" :ui="{ content: 'sm:max-w-md' }">
-    <template #body>
-      <div class="flex flex-col gap-4">
-        <p class="text-sm text-muted"><span class="font-medium text-default">{{ timer.timer?.task_title }}</span> sigue corriendo. Si confirmás, continuará hasta el tope de {{ timer.timer?.max_timer_hours ?? 8 }} horas.</p>
-        <UButton v-if="canUseDesktopNotifications && !desktopNotificationsGranted" label="Activar aviso en el escritorio" icon="i-lucide-bell-ring" color="neutral" variant="outline" @click="enableDesktopNotifications" />
-      </div>
+    <template v-if="!compact">
+      <ul class="flex max-h-[min(55dvh,24rem)] flex-col gap-2 overflow-y-auto p-1" aria-label="Tareas con temporizador abierto">
+        <TaskTimerRow
+          v-for="active in timer.timers"
+          :key="JSON.stringify([timer.generation, active.task_id, active.timer_key])"
+          :active="active"
+          :storage-key="`task-timer-continuity:${companyId}:${userId}:${active.task_id}:${active.timer_key}`"
+        />
+      </ul>
+      <UButton v-if="notificationsAvailable" label="Activar avisos del navegador" icon="i-lucide-bell-ring" color="neutral" variant="ghost" size="xs" class="self-start" @click="enableDesktopNotifications" />
     </template>
-    <template #footer>
-      <div class="flex w-full justify-end gap-2">
-        <UButton label="No, detener" color="neutral" variant="outline" :loading="actionLoading" @click="stopFromPrompt" />
-        <UButton :label="`Sí, seguir (${continuitySecondsLeft}s)`" icon="i-lucide-play" :disabled="actionLoading" @click="continueToLimit" />
-      </div>
-    </template>
-  </UModal>
-  <UModal :open="timer.finishDialogOpen" title="Registrar tiempo de la tarea" description="El temporizador queda pausado mientras completás el registro." :dismissible="!actionLoading && !timer.finishDialogLoading" :ui="{ overlay: 'z-[10000]', content: 'z-[10001] sm:max-w-lg' }" @update:open="handleFinishDialogOpenChange">
+  </section>
+
+  <TaskTimerQuickCreateModal v-model:open="quickCreateOpen" :can-start="canStartTaskTimers" :can-create="canCreateAndStartTask" @created="onQuickTaskCreated" />
+
+  <UModal :open="timer.finishDialogOpen" title="Registrar tiempo de la tarea" description="El temporizador queda pausado mientras completás el registro." :dismissible="!timer.finishDialogLoading" :ui="{ overlay: 'z-[10000]', content: 'z-[10001] sm:max-w-lg' }" @update:open="open => { if (!open) void cancelFinish() }">
     <template #body>
-      <div class="flex flex-col gap-4">
+      <div v-if="timer.finishTimer" class="flex flex-col gap-4">
         <div class="rounded-lg border border-default bg-elevated/40 p-3">
-          <p class="truncate text-sm font-medium">{{ timer.timer?.task_title }}</p>
-          <p class="mt-1 font-mono text-lg tabular-nums text-success">{{ formattedTime }}</p>
+          <p class="truncate text-sm font-medium">{{ timer.finishTimer.task_title }}</p>
+          <p class="mt-1 font-mono text-lg tabular-nums text-success">{{ formatTaskTimer(timer.elapsedSeconds(timer.finishTimer.task_id)) }}</p>
         </div>
         <UFormField label="Descripción de lo que hiciste (opcional)" description="Quedará junto al tiempo registrado en el historial de la tarea.">
           <UTextarea v-model="timer.finishDescription" maxlength="500" :rows="3" class="w-full" placeholder="Contá brevemente qué trabajo realizaste…" />
@@ -258,9 +167,9 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full justify-end gap-2">
-        <UButton label="Seguir trabajando" color="neutral" variant="outline" :loading="actionLoading && timer.finishDialogOpen" :disabled="actionLoading || timer.finishDialogLoading" @click="cancelFinishTimer" />
-        <UButton label="Finalizar y registrar" icon="i-lucide-square" color="error" :loading="actionLoading && timer.finishDialogOpen" :disabled="actionLoading || timer.finishDialogLoading" @click="submitFinishTimer" />
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton label="Seguir trabajando" color="neutral" variant="outline" :disabled="timer.finishDialogLoading" @click="cancelFinish" />
+        <UButton label="Finalizar y registrar" icon="i-lucide-square" color="error" :loading="timer.finishDialogLoading" @click="submitFinish" />
       </div>
     </template>
   </UModal>

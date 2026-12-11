@@ -5,8 +5,11 @@ import TaskTimerDock from '~/components/erp/tasks/TaskTimerDock.vue'
 
 import { useAppVersion } from '~/composables/useAppVersion'
 import { useDrilldownNavigation } from '~/composables/useDrilldownNavigation'
+import { useAuthStore } from '~/modulos/auth/auth.store'
 
 const { mainCollapsed } = useSidebarState()
+const { preferences } = useInterfacePreferences()
+const sidebarOverlayMode = computed(() => preferences.value.sidebarMode === 'overlay')
 const moduleCollapsed = useState('module-sidebar-collapsed', () => false)
 provide('moduleSidebarCollapsed', moduleCollapsed)
 const { items: breadcrumbs } = useBreadcrumbs()
@@ -15,7 +18,39 @@ const isHelpAssistantOpen = ref(false)
 const { unreadCount, companyAlertCount, refresh: refreshNotifications } = useNotifications()
 const notificationBadgeCount = computed(() => unreadCount.value + companyAlertCount.value)
 const open = useState('main-sidebar-open', () => false)
+watch(sidebarOverlayMode, (isOverlay) => {
+  open.value = false
+  if (isOverlay) mainCollapsed.value = false
+})
+const route = useRoute()
+const wasSidebarCollapsedBeforeTasks = ref<boolean | null>(null)
+const wasSidebarOpenBeforeTasks = ref<boolean | null>(null)
+const isTasksArea = computed(() => route.path === '/erp/tasks' || route.path.startsWith('/erp/tasks/'))
 const cookieConsent = useCookie('cookie-consent')
+
+function syncTasksSidebar(insideTasks: boolean) {
+  if (insideTasks) {
+    if (wasSidebarCollapsedBeforeTasks.value === null) {
+      wasSidebarCollapsedBeforeTasks.value = mainCollapsed.value
+      wasSidebarOpenBeforeTasks.value = open.value
+    }
+    // En CRM se mantiene el menú principal completo. El usuario puede
+    // contraerlo desde el encabezado de Tareas y volver a expandirlo allí.
+    mainCollapsed.value = false
+    open.value = false
+    return
+  }
+
+  if (wasSidebarCollapsedBeforeTasks.value !== null) {
+    mainCollapsed.value = wasSidebarCollapsedBeforeTasks.value
+    open.value = wasSidebarOpenBeforeTasks.value ?? false
+    wasSidebarCollapsedBeforeTasks.value = null
+    wasSidebarOpenBeforeTasks.value = null
+  }
+}
+
+watch(isTasksArea, syncTasksSidebar, { flush: 'sync' })
+onMounted(() => syncTasksSidebar(isTasksArea.value))
 
 const pageTitle = computed(() => {
   const current = [...breadcrumbs.value].reverse().find(item => item.label)
@@ -31,7 +66,12 @@ const refreshNotificationsOnFocus = () => {
 
 const { init: initVersionCheck, showBanner, dismiss: dismissVersionBanner, currentVersion } = useAppVersion()
 
-const { filteredTree: permittedNavigation } = useDrilldownNavigation()
+const auth = useAuthStore()
+const { filteredTree: permittedNavigation, hasSharedTasks } = useDrilldownNavigation()
+const taskBoardSearchLinks = useState<{ companyId: string | null; items: Array<{ id: string; name: string }> }>(
+  'task-board-search-links',
+  () => ({ companyId: null, items: [] })
+)
 
 function openNotifications() {
   isNotificationsSlideoverOpen.value = true
@@ -63,6 +103,16 @@ const groups = computed(() => {
     }
 
     visit(root, [root.label])
+    if (root.to === '/erp/tasks') {
+      if (hasSharedTasks.value) {
+        visit({ label: 'Tareas compartidas', icon: 'i-lucide-share-2', to: '/erp/tasks/shared' }, [root.label])
+      }
+      if (taskBoardSearchLinks.value.companyId === auth.selectedCompany?.id) {
+        for (const board of taskBoardSearchLinks.value.items) {
+          visit({ label: board.name, icon: 'i-lucide-kanban', to: `/erp/tasks?board_id=${encodeURIComponent(board.id)}` }, [root.label])
+        }
+      }
+    }
     return { id: `navigation-${index}`, label: root.label, items }
   })
 
@@ -127,7 +177,7 @@ onBeforeUnmount(() => {
     @dismiss="dismissVersionBanner"
   />
   <UDashboardGroup unit="rem">
-    <DrilldownSidebar id="default" v-model:open="open" v-model:collapsed="mainCollapsed" resizable with-footer />
+    <DrilldownSidebar id="default" v-model:open="open" v-model:collapsed="mainCollapsed" :resizable="!sidebarOverlayMode" :overlay-display="sidebarOverlayMode" :class="sidebarOverlayMode ? '!hidden' : undefined" with-footer />
 
     <UDashboardSearch
       :groups="groups"
@@ -140,7 +190,14 @@ onBeforeUnmount(() => {
 
     <UDashboardPanel>
       <template #header>
-        <UDashboardNavbar :toggle="false">
+        <UDashboardNavbar
+          :toggle="false"
+          :ui="sidebarOverlayMode ? { root: 'ps-0 sm:ps-0', left: 'gap-6' } : undefined"
+        >
+          <template #leading>
+            <AppSidebarToggle v-if="sidebarOverlayMode" variant="brand" />
+            <AppSidebarToggle v-else variant="mobile" />
+          </template>
           <template #title>
             <UBreadcrumb :items="breadcrumbs" />
           </template>

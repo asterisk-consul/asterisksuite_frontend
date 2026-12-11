@@ -338,7 +338,6 @@ onBeforeUnmount(() => {
       <AppPageHeader
         title="Comisiones de venta"
         description="Consultá la base para comisiones sin IVA junto con los cobros y saldos de cada venta."
-        :hide-sidebar-toggle="viewExpanded"
       >
         <template #links>
           <UDropdownMenu :items="exportOptions" :content="{ align: 'end' }">
