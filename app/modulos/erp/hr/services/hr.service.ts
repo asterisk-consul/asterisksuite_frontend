@@ -56,6 +56,7 @@ export interface CommissionSettlementReport {
 }
 
 export interface CommissionAssignment {
+  id?: string
   seller_id: string
   seller_type: 'EMPLOYEE' | 'PARTNER'
   seller_name?: string
@@ -66,6 +67,11 @@ export interface CommissionAssignment {
   settled_amount?: number
   pending_amount?: number
 }
+
+export type CommissionAssignmentInput = Pick<
+  CommissionAssignment,
+  'seller_id' | 'seller_type' | 'participation_rate' | 'commission_rate' | 'commission_base'
+>
 
 export interface CommissionableDocument {
   document_id: string
@@ -80,6 +86,7 @@ export interface CommissionableDocument {
   currency_code: string
   assignment_status: 'ASSIGNED' | 'UNASSIGNED'
   assignments: CommissionAssignment[]
+  suggested_assignment: CommissionAssignment | null
   commission_accrued: number
   commission_settled: number
   commission_pending: number
@@ -211,10 +218,18 @@ export const HrService = {
     return apiFetch<CommissionSeller[]>('/api/backend/hr/commissions/sellers')
   },
 
-  async saveCommissionAssignments(documentId: string, assignments: CommissionAssignment[]) {
+  async saveCommissionAssignments(documentId: string, assignments: CommissionAssignmentInput[]) {
     return apiFetch<any>(`/api/backend/hr/commissions/documents/${documentId}/assignments`, {
       method: 'PATCH' as any,
-      body: { assignments }
+      body: {
+        assignments: assignments.map((item) => ({
+          seller_id: item.seller_id,
+          seller_type: item.seller_type,
+          participation_rate: item.participation_rate,
+          commission_rate: item.commission_rate,
+          commission_base: item.commission_base
+        }))
+      }
     })
   },
 

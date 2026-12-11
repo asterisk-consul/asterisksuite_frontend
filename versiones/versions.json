@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.194.1-alpha",
+  "date": "2026-12-11",
+  "stage": "alpha",
+  "notes": "Corregir la asignación de comisiones desde RR. HH.: precargar el vendedor asociado a la OV, respetar su porcentaje y regla de devengamiento, permitir editar varios vendedores y calcular vales sobre productos comisionables netos de IVA.",
+  "changes": [
+   { "type": "fix", "scope": "commissions", "title": "Precargar el vendedor de la OV con su comisión y regla de facturación o cobro" },
+   { "type": "fix", "scope": "commissions", "title": "Enviar solo los campos editables al guardar asignaciones de varios vendedores" },
+   { "type": "fix", "scope": "commissions", "title": "Calcular comisiones sobre productos comisionables sin IVA en documentos, reportes y vales" },
+   { "type": "docs", "scope": "hr", "title": "Documentar las sugerencias de vendedor y la base neta comisionable" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Corregir la asignación y el cálculo de comisiones"
+ },
+ {
   "version": "0.194.0-alpha",
   "date": "2026-12-10",
   "stage": "alpha",

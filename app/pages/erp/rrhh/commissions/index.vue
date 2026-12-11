@@ -2,6 +2,7 @@
 import { HrService } from '~/modulos/erp/hr/services/hr.service'
 import type {
   CommissionAssignment,
+  CommissionAssignmentInput,
   CommissionableDocument,
   CommissionSeller
 } from '~/modulos/erp/hr/services/hr.service'
@@ -132,6 +133,28 @@ function defaults(seller?: CommissionSeller): CommissionAssignment {
   }
 }
 
+function editableAssignment(item: CommissionAssignment): CommissionAssignment {
+  return {
+    seller_id: item.seller_id,
+    seller_type: item.seller_type,
+    participation_rate: Number(item.participation_rate),
+    commission_rate: Number(item.commission_rate),
+    commission_base: item.commission_base
+  }
+}
+
+function displayedAssignments(document: CommissionableDocument) {
+  return document.assignments.length
+    ? document.assignments
+    : document.suggested_assignment
+      ? [document.suggested_assignment]
+      : []
+}
+
+function commissionBaseLabel(base: 'INVOICED' | 'PAID') {
+  return base === 'PAID' ? 'al cobrar' : 'al facturar'
+}
+
 function openAssignments(document: CommissionableDocument) {
   if (document.assignment_locked) {
     toast.add({
@@ -142,20 +165,27 @@ function openAssignments(document: CommissionableDocument) {
     return
   }
   selected.value = document
-  rows.value = document.assignments.length
-    ? document.assignments.map((item) => ({ ...item }))
-    : [defaults(sellers.value[0])]
+  const initialAssignments = document.assignments.length
+    ? document.assignments
+    : document.suggested_assignment
+      ? [document.suggested_assignment]
+      : []
+  rows.value = initialAssignments.length
+    ? initialAssignments.map(editableAssignment)
+    : [defaults()]
   modalOpen.value = true
 }
 
 function addSeller() {
-  const used = new Set(rows.value.map((item) => sellerIdentity(item)))
-  const seller = sellers.value.find((item) => !used.has(`${item.seller_type}:${item.id}`))
-  if (!seller) {
+  if (rows.value.some((item) => !item.seller_id)) {
+    toast.add({ title: 'Completá el vendedor de la fila actual antes de agregar otro', color: 'warning' })
+    return
+  }
+  if (rows.value.length >= sellers.value.length) {
     toast.add({ title: 'No quedan vendedores disponibles', color: 'warning' })
     return
   }
-  rows.value.push(defaults(seller))
+  rows.value.push(defaults())
 }
 
 function applySellerDefaults(row: CommissionAssignment) {
@@ -165,8 +195,13 @@ function applySellerDefaults(row: CommissionAssignment) {
   row.commission_base = seller.commission_base ?? 'INVOICED'
 }
 
-function setAssignmentSeller(row: CommissionAssignment, key: string) {
-  const [sellerType, sellerId] = key.split(':', 2)
+function setAssignmentSeller(row: CommissionAssignment, key: string | undefined) {
+  const [sellerType, sellerId] = (key ?? '').split(':', 2)
+  if (!sellerId) {
+    row.seller_id = ''
+    row.seller_type = 'EMPLOYEE'
+    return
+  }
   row.seller_type = sellerType === 'PARTNER' ? 'PARTNER' : 'EMPLOYEE'
   row.seller_id = sellerId ?? ''
   applySellerDefaults(row)
@@ -195,7 +230,14 @@ async function save() {
   }
   saving.value = true
   try {
-    await HrService.saveCommissionAssignments(selected.value.document_id, rows.value)
+    const assignments: CommissionAssignmentInput[] = rows.value.map((item) => ({
+      seller_id: item.seller_id,
+      seller_type: item.seller_type,
+      participation_rate: Number(item.participation_rate),
+      commission_rate: Number(item.commission_rate),
+      commission_base: item.commission_base
+    }))
+    await HrService.saveCommissionAssignments(selected.value.document_id, assignments)
     toast.add({ title: 'Asignación guardada', color: 'success' })
     modalOpen.value = false
     await load()
@@ -414,16 +456,17 @@ onMounted(load)
                   <span v-else class="text-muted">—</span>
                 </td>
                 <td class="px-4 py-3">
-                  <div v-if="document.assignments.length" class="space-y-1">
+                  <div v-if="displayedAssignments(document).length" class="space-y-1">
                     <div
-                      v-for="assignment in document.assignments"
+                      v-for="assignment in displayedAssignments(document)"
                       :key="`${assignment.seller_type}:${assignment.seller_id}`"
                       class="flex items-baseline gap-1.5"
                     >
                       <span class="text-sm font-medium">{{ assignment.seller_name }}</span>
                       <UBadge size="xs" color="neutral" variant="subtle">{{ assignment.seller_type === 'PARTNER' ? 'Socio' : 'Empleado' }}</UBadge>
+                      <UBadge v-if="!document.assignments.length" size="xs" color="info" variant="subtle">Desde la OV</UBadge>
                       <span class="text-xs text-muted tabular-nums">
-                        {{ assignment.participation_rate }}% part. · {{ assignment.commission_rate }}% com.
+                        {{ assignment.participation_rate }}% part. · {{ assignment.commission_rate }}% com. {{ commissionBaseLabel(assignment.commission_base) }}
                       </span>
                     </div>
                   </div>
@@ -551,9 +594,10 @@ onMounted(load)
             >
               <UFormField label="Vendedor">
                 <USelectMenu
-                  :model-value="sellerIdentity(row)"
+                  :model-value="row.seller_id ? sellerIdentity(row) : undefined"
                   :items="commissionSellerOptions"
                   value-key="value"
+                  placeholder="Seleccioná un vendedor"
                   searchable
                   class="w-full"
                   @update:model-value="setAssignmentSeller(row, $event)"
