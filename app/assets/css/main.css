@@ -40,10 +40,73 @@ html {
 }
 
 /* Escala global de lectura: los tamaños basados en rem (incluidos botones y badges) acompañan el cambio. */
+html[data-interface-font-size='XS'] { font-size: 12px; }
 html[data-interface-font-size='S'] { font-size: 14px; }
 html[data-interface-font-size='M'] { font-size: 16px; }
 html[data-interface-font-size='L'] { font-size: 18px; }
 html[data-interface-font-size='XL'] { font-size: 20px; }
+
+/* El ancho se controla desde el atributo de la preferencia para que responda
+   inmediatamente y de forma consistente en todas las páginas del layout ERP. */
+.interface-page-content {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  transition: max-width 220ms ease, margin-inline 220ms ease;
+}
+
+.interface-page-content[data-content-width='centered'] {
+  max-width: 64rem;
+  margin-inline: auto;
+}
+
+.interface-page-content[data-content-width='wide'] {
+  max-width: none;
+  margin-inline: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interface-page-content { transition: none; }
+}
+
+/* Preferencia opcional para tarjetas menos delimitadas y con elevación sutil. */
+html[data-interface-card-style='raised'] [data-slot='root'].rounded-lg[data-orientation],
+html[data-interface-card-style='raised'] [data-slot='root'].rounded-lg.overflow-hidden {
+  background-color: var(--ui-bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--ui-color-neutral-500) 26%, var(--ui-bg-elevated));
+  box-shadow: 0 0.65rem 1.5rem rgb(15 23 42 / 0.1);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg[data-orientation],
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg.overflow-hidden {
+  background-color: color-mix(in srgb, var(--ui-bg) 94%, white);
+  border-color: color-mix(in srgb, var(--ui-color-neutral-500) 28%, var(--ui-bg));
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.03) inset,
+    0 0.65rem 1.5rem rgb(0 0 0 / 0.3);
+}
+
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg[data-orientation] .border-default,
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg.overflow-hidden .border-default {
+  border-color: color-mix(in srgb, var(--ui-color-neutral-500) 32%, var(--ui-bg));
+}
+
+html[data-interface-card-style='raised'] [data-slot='root'].rounded-lg[data-orientation]:hover,
+html[data-interface-card-style='raised'] [data-slot='root'].rounded-lg.overflow-hidden:hover {
+  border-color: color-mix(in srgb, var(--ui-color-neutral-500) 42%, var(--ui-bg-elevated));
+  box-shadow: 0 0.8rem 1.8rem rgb(15 23 42 / 0.15);
+  transform: translateY(-1px);
+}
+
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg[data-orientation]:hover,
+html.dark[data-interface-card-style='raised'] [data-slot='root'].rounded-lg.overflow-hidden:hover {
+  background-color: color-mix(in srgb, var(--ui-bg) 92%, white);
+  border-color: color-mix(in srgb, var(--ui-color-neutral-500) 38%, var(--ui-bg));
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.05) inset,
+    0 0.8rem 1.7rem rgb(0 0 0 / 0.36);
+}
 
 /* ── Selection ── */
 ::selection {

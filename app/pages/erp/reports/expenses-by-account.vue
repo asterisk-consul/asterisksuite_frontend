@@ -472,7 +472,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <UPage :class="viewExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-[1700px] overflow-x-clip px-4 pb-10 sm:px-6'">
+  <UPage :class="viewExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh min-w-0 max-w-none overflow-y-auto overflow-x-clip bg-default px-2 pb-3 pt-2 sm:px-3' : 'mx-auto !block w-0 min-w-full max-w-full overflow-x-clip px-4 pb-10 sm:px-6'">
     <div :class="viewExpanded ? 'flex min-h-[calc(100dvh-6rem)] flex-col gap-3' : 'flex flex-col gap-5'">
       <AppPageHeader
         title="Gastos por cuenta contable"

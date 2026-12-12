@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.196.0-alpha",
+  "date": "2026-12-12",
+  "stage": "alpha",
+  "notes": "Ampliar la personalización visual con escala XS, fondos claros diferenciados y tarjetas elevadas más legibles en tema oscuro. Reordenar el recorrido para empezar por el menú del usuario y Apariencia, y actualizar la documentación.",
+  "changes": [
+   { "type": "feat", "scope": "interface", "title": "Agregar escala Extra pequeña (XS) y distribuir las cinco opciones según el ancho disponible" },
+   { "type": "feat", "scope": "interface", "title": "Elegir fondos claros diferenciados sin cambiar los tonos disponibles en modo oscuro" },
+   { "type": "fix", "scope": "interface", "title": "Mejorar el contraste de tarjetas elevadas y sus divisiones en tema oscuro" },
+   { "type": "fix", "scope": "interface", "title": "Ordenar el recorrido para empezar en el menú del usuario y continuar en Apariencia" },
+   { "type": "docs", "scope": "interface", "title": "Actualizar la guía de personalización y el recorrido de interfaz" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ampliar la personalización visual de la interfaz"
+ },
+ {
   "version": "0.195.0-alpha",
   "date": "2026-12-11",
   "stage": "alpha",

@@ -1003,7 +1003,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1800px] px-4 pb-10 sm:px-6 lg:px-8">
+  <UPage class="w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-8">
     <div class="flex min-w-0 flex-col gap-5">
       <AppPageHeader :title="isExecutive ? 'Resultado financiero · Vista de prueba' : 'Resultado y composición por empresa'" :description="isExecutive ? 'Una lectura rápida de saldos y movimientos, con detalle por empresa, cuenta y documento.' : 'Compará ventas, compras, pagos y cobros; abrí cada importe para llegar a las cuentas y documentos que lo componen.'">
         <template #links>

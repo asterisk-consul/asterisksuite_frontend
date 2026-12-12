@@ -44,6 +44,7 @@ function selectNavigationItem(node: DrilldownNode) {
     :min-size="12"
     :max-size="22"
     :open="open"
+    :toggle="!overlayDisplay"
     :auto-close="!overlayDisplay"
     class="bg-elevated/25"
     :ui="sidebarUi"
@@ -54,7 +55,7 @@ function selectNavigationItem(node: DrilldownNode) {
       <div class="w-full min-w-0">
         <div
           class="flex h-(--ui-header-height) min-w-0 shrink-0 items-center overflow-hidden border-b border-default"
-          :class="collapsed ? 'justify-center px-2' : 'justify-start px-4'"
+          :class="collapsed ? 'justify-center px-2' : 'justify-between gap-2 px-4'"
         >
           <div class="min-w-0 overflow-hidden">
             <div class="lg:hidden">
@@ -64,6 +65,17 @@ function selectNavigationItem(node: DrilldownNode) {
               <AppLogo :compact="collapsed" />
             </div>
           </div>
+          <UButton
+            v-if="overlayDisplay"
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            square
+            size="sm"
+            class="shrink-0"
+            aria-label="Cerrar menú lateral"
+            @click="emit('update:open', false)"
+          />
         </div>
 
         <div class="flex w-full justify-center border-b border-default p-2">

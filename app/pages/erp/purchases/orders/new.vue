@@ -78,7 +78,7 @@ async function handleSubmit(payload: any) {
       </template>
     </AppPageHeader>
 
-    <div class="mx-auto w-full max-w-screen-2xl space-y-5">
+    <div class="w-full min-w-0 space-y-5">
       <SalesDocumentForm
         ref="formRef"
         :loading="saving"

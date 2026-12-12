@@ -226,7 +226,7 @@ async function confirmEmptyDeliverySave() {
           </template>
         </AppPageHeader>
 
-        <UPageBody class="mx-auto w-full max-w-screen-2xl">
+        <UPageBody class="w-full min-w-0">
           <FacturaForm
             v-if="factura"
             ref="formRef"

@@ -401,7 +401,7 @@ onMounted(fetchWithholdings)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl space-y-6 p-6">
+  <div class="w-full min-w-0 space-y-6 p-6">
     <AppPageHeader title="Retenciones" description="Consultá lo retenido a terceros y las retenciones que te practicaron." />
 
     <UTabs v-model="activeView" :items="tabs" :content="false" variant="link" class="w-full" />

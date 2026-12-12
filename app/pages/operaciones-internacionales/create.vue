@@ -20,7 +20,7 @@ const onSubmit = async (payload: CreateOperationWithContainerInput) => {
 </script>
 
 <template>
-  <UPage class="flex w-full max-w-5xl flex-col gap-6">
+  <UPage class="flex w-full min-w-0 flex-col gap-6">
     <AppPageHeader title="Nueva Operación Internacional" description="Crear una nueva operación de importación/exportación">
       <template #links>
         <UButton label="Volver" variant="ghost" icon="i-lucide-arrow-left" to="/operaciones-internacionales" />

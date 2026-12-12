@@ -29,6 +29,20 @@ type ChangelogModule = { name: string, version: string }
 const changelogService = useChangelogService()
 const { data: versions } = await useAsyncData('app-changelog', () => changelogService.findAll())
 const safeVersions = computed(() => versions.value || [])
+const route = useRoute()
+
+function versionElementId(tag: string) {
+  return `changelog-version-${tag.replace(/[^a-z0-9-]/gi, '-')}`
+}
+
+function scrollToRequestedVersion() {
+  const requestedVersion = typeof route.query.version === 'string' ? route.query.version : null
+  if (!requestedVersion) return
+  void nextTick(() => document.getElementById(versionElementId(requestedVersion))?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+}
+
+watch(() => route.query.version, scrollToRequestedVersion, { flush: 'post' })
+onMounted(scrollToRequestedVersion)
 
 const searchQuery = ref('')
 const selectedStage = ref<string>('all')
@@ -133,6 +147,7 @@ function groupedChanges(changes: ChangelogChange[]) {
         <UChangelogVersion
           v-for="version in filteredVersions"
           :key="version.tag"
+          :id="versionElementId(version.tag)"
           :title="`v${version.tag}`"
           :description="version.notes ?? undefined"
           :date="version.date"

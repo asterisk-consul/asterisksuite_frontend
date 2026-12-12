@@ -33,8 +33,8 @@ async function upload() {
 </script>
 
 <template>
-  <div style="max-width: 600px; margin: 40px auto">
-    <h2>Importar Facturas de compra</h2>
+  <div class="w-full min-w-0">
+    <AppPageHeader title="Importar facturas de venta" class="mb-4" />
 
     <UFileUpload
       v-model="file"
@@ -43,7 +43,7 @@ async function upload() {
       label="Arrastra tu archivo aquí"
       description=".xlsx, .csv, .json"
       accept=".xlsx,.csv,.json"
-      class="w-96 min-h-48 hover:bg-gray-800 hover:cursor-pointer"
+      class="min-h-48 w-full max-w-sm hover:bg-gray-800 hover:cursor-pointer"
     />
 
     <p v-if="file" class="mt-2 text-sm font-medium">

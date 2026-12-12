@@ -163,7 +163,7 @@ const handleSubmit = async (formData: CheckFormData) => {
 </script>
 
 <template>
-  <UPage class="space-y-4 max-w-5xl mx-auto">
+  <UPage class="w-full min-w-0 space-y-4">
     <AppPageHeader
       :title="isReadOnly ? 'Consultar cheque' : 'Editar cheque'"
       :description="isReadOnly ? 'Datos registrados del cheque' : 'Revisá la identificación bancaria, el importe, el emisor y el vencimiento'"
@@ -173,7 +173,7 @@ const handleSubmit = async (formData: CheckFormData) => {
       <ULoader />
     </div>
 
-    <UPageCard v-else-if="check">
+    <UPageCard v-else-if="check" class="max-w-5xl">
       <CheckForm
         :model-value="check"
         :read-only="isReadOnly"

@@ -23,7 +23,7 @@ const onSubmit = async (payload: CreateContainerInput) => {
 </script>
 
 <template>
-  <UPage class="space-y-6 max-w-3xl">
+  <UPage class="w-full min-w-0 space-y-6">
     <AppPageHeader title="Nuevo Contenedor" description="Agregar un contenedor a la operación">
       <template #links>
         <UButton label="Volver" variant="ghost" icon="i-lucide-arrow-left" :to="`/operaciones-internacionales/${operationId}`" />

@@ -294,7 +294,7 @@ onMounted(loadMetadata)
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1600px] px-4 pb-10 sm:px-6">
+  <UPage class="w-full min-w-0 px-4 pb-10 sm:px-6">
     <div class="flex flex-col gap-8">
     <AppPageHeader title="Reporte gerencial" description="Analizá OV, presupuestos o facturas; los cobros se reflejan en la OV o factura asociada">
       <template #links>

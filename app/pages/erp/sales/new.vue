@@ -250,7 +250,7 @@ async function confirmEmptyDeliverySave() {
           </template>
         </AppPageHeader>
 
-        <UPageBody class="mx-auto w-full max-w-screen-2xl space-y-6">
+        <UPageBody class="w-full min-w-0 space-y-6">
           <!-- Form principal (genérico) -->
           <UAlert
             v-if="missingNoteSource"

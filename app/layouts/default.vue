@@ -18,10 +18,10 @@ const isHelpAssistantOpen = ref(false)
 const { unreadCount, companyAlertCount, refresh: refreshNotifications } = useNotifications()
 const notificationBadgeCount = computed(() => unreadCount.value + companyAlertCount.value)
 const open = useState('main-sidebar-open', () => false)
-watch(sidebarOverlayMode, (isOverlay) => {
+watch(() => preferences.value.sidebarMode, (mode) => {
   open.value = false
-  if (isOverlay) mainCollapsed.value = false
-})
+  mainCollapsed.value = mode === 'collapsed'
+}, { immediate: true, flush: 'sync' })
 const route = useRoute()
 const wasSidebarCollapsedBeforeTasks = ref<boolean | null>(null)
 const wasSidebarOpenBeforeTasks = ref<boolean | null>(null)
@@ -34,9 +34,8 @@ function syncTasksSidebar(insideTasks: boolean) {
       wasSidebarCollapsedBeforeTasks.value = mainCollapsed.value
       wasSidebarOpenBeforeTasks.value = open.value
     }
-    // En CRM se mantiene el menú principal completo. El usuario puede
-    // contraerlo desde el encabezado de Tareas y volver a expandirlo allí.
-    mainCollapsed.value = false
+    // El CRM respeta la preferencia de menú, igual que el resto de las páginas.
+    mainCollapsed.value = preferences.value.sidebarMode === 'collapsed'
     open.value = false
     return
   }
@@ -188,7 +187,7 @@ onBeforeUnmount(() => {
     <TaskTimerDock />
     <HelpAssistantSlideover v-model:open="isHelpAssistantOpen" :page-title="pageTitle" />
 
-    <UDashboardPanel>
+    <UDashboardPanel class="group/main-panel">
       <template #header>
         <UDashboardNavbar
           :toggle="false"
@@ -196,7 +195,7 @@ onBeforeUnmount(() => {
         >
           <template #leading>
             <AppSidebarToggle v-if="sidebarOverlayMode" variant="brand" />
-            <AppSidebarToggle v-else variant="mobile" />
+            <AppSidebarToggle v-else variant="navbar" />
           </template>
           <template #title>
             <UBreadcrumb :items="breadcrumbs" />
@@ -234,7 +233,9 @@ onBeforeUnmount(() => {
         </UDashboardNavbar>
       </template>
       <template #body>
-        <slot />
+        <div class="interface-page-content min-w-0 w-full" :data-content-width="preferences.contentWidth">
+          <slot />
+        </div>
       </template>
     </UDashboardPanel>
   </UDashboardGroup>

@@ -97,8 +97,8 @@ const active = computed(
 </script>
 
 <template>
-  <div class="max-w-5xl mx-auto py-10">
-    <h1 class="text-2xl font-bold mb-6">Importadores de Datos</h1>
+  <div class="flex w-full min-w-0 flex-col gap-6 pb-10">
+    <AppPageHeader title="Importadores de datos" />
 
     <UPageGrid class="grid grid-cols-1 md:grid-cols-3 gap-6">
       <UCard
@@ -117,7 +117,7 @@ const active = computed(
     </UPageGrid>
 
     <!-- Panel del importador activo -->
-    <div v-if="active" class="mt-8 max-w-xl">
+    <div v-if="active" class="max-w-xl">
       <h2 class="text-xl font-semibold mb-4">{{ active.heading }}</h2>
 
       <UFileUpload
@@ -127,7 +127,7 @@ const active = computed(
         label="Arrastra tu archivo aquí"
         description=".xlsx, .csv, .json"
         accept=".xlsx,.csv,.json"
-        class="w-96 min-h-48 hover:bg-gray-800 hover:cursor-pointer"
+        class="min-h-48 w-full max-w-sm hover:bg-gray-800 hover:cursor-pointer"
       />
 
       <p v-if="stateFor(active.key).file" class="mt-2 text-sm font-medium">

@@ -46,7 +46,7 @@ const availableReports = computed(() => reports.filter(report =>
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1500px] px-4 pb-10 sm:px-6">
+  <UPage class="w-full min-w-0 px-4 pb-10 sm:px-6">
     <div class="flex flex-col gap-6">
       <AppPageHeader
         title="Reportes"

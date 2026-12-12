@@ -117,7 +117,7 @@ watch(companyId, () => { void loadSettings() }, { immediate: true })
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
+  <div class="flex w-full min-w-0 flex-col gap-6 p-4 sm:p-6">
     <AppPageHeader title="Conexión con ARCA" description="Configurá y probá el acceso de esta empresa al entorno de homologación." />
 
     <UAlert

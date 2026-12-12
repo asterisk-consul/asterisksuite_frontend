@@ -49,7 +49,9 @@ onMounted(loadContact)
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-2xl flex-col gap-4">
+  <div class="flex w-full min-w-0 flex-col gap-4">
+    <AppPageHeader title="Notificaciones" />
+
     <UAlert v-if="pageError" color="error" variant="subtle" title="No se pudieron cargar las preferencias" :description="pageError" />
 
     <UPageCard

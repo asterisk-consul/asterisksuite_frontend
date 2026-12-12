@@ -46,7 +46,7 @@ function openReport(partyId = selectedPartyId.value) {
       description="Elegí un socio para consultar sus aportes, retiros y evolución por moneda."
     />
 
-    <UPageCard variant="subtle" class="max-w-3xl">
+    <UPageCard variant="subtle" class="w-full min-w-0">
       <div class="space-y-4">
         <div>
           <h2 class="font-semibold">Seleccionar socio</h2>

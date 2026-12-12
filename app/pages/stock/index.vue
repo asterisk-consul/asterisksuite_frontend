@@ -187,7 +187,7 @@ onMounted(loadDashboard)
 
 <template>
   <UPage class="px-4 pb-10">
-    <div class="mx-auto flex w-full max-w-[1600px] flex-col gap-5 sm:gap-6">
+    <div class="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
       <AppPageHeader
         title="Stock"
         description="Catálogo, depósitos, disponibilidad y necesidades de reposición."

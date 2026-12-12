@@ -98,13 +98,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <UPage class="space-y-4 max-w-5xl mx-auto">
+  <UPage class="w-full min-w-0 space-y-4">
     <AppPageHeader
       title="Nuevo cheque"
       description="Registrá un cheque propio o recibido de terceros con sus datos bancarios y vencimiento"
     />
 
-    <UPageCard>
+    <UPageCard class="max-w-5xl">
       <CheckForm
         :loading="saving"
         :bank-account-items="bankAccountItems"

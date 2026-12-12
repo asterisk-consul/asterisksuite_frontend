@@ -108,7 +108,7 @@ const formatQuantity = (value: number) => Number(value).toLocaleString('es-AR', 
   <div class="flex h-full flex-col">
     <AppPageHeader title="Fabricar productos" description="Registrá una fabricación y actualizá el stock en un solo paso" show-module-toggle class="sticky top-0 z-20 border-b border-default bg-default px-4" />
     <UPage>
-      <UPageBody class="mx-auto w-full max-w-6xl space-y-5">
+      <UPageBody class="w-full min-w-0 space-y-5">
         <UCard>
           <template #header>
             <div class="flex items-start gap-3">
