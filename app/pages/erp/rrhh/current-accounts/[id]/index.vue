@@ -104,7 +104,7 @@ const goBack = () => {
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1600px] px-4 pb-10 sm:px-6">
+  <UPage class="w-full min-w-0 px-4 pb-10 sm:px-6">
     <div class="flex min-w-0 flex-col gap-5">
     <AppPageHeader
       :title="account?.party?.name ?? 'Cuenta corriente'"

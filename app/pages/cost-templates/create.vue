@@ -187,7 +187,7 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto py-8 px-4 space-y-6">
+  <div class="flex w-full min-w-0 flex-col gap-6 px-4 py-8">
     <!-- HEADER -->
     <div class="flex items-center gap-3">
       <UButton icon="i-lucide-arrow-left" variant="ghost" color="neutral" @click="router.back()" />

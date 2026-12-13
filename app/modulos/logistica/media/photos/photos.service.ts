@@ -1,6 +1,7 @@
 import type {
   Photo,
-  CreatePhotoDto
+  CreatePhotoDto,
+  MediaAttachment,
 } from '~/modulos/logistica/media/photos/photos.types'
 
 export const usePhotosService = () => {
@@ -15,6 +16,9 @@ export const usePhotosService = () => {
 
   const findMediaByEntity = (entityType: string, entityId: string) =>
     $fetch<Photo[]>(`/api/media/photos/${entityType}/${entityId}`)
+
+  const findTaskAttachments = (taskId: string, signal?: AbortSignal) =>
+    $fetch<MediaAttachment[]>(`/api/media/photos/task/${taskId}`, { signal })
 
   const getTaskBoardAttachments = (boardId: string) =>
     $fetch<{ items: Array<Record<string, any>>; has_more: boolean; has_more_tasks: boolean }>(`/api/media/task-boards/${boardId}/attachments`)
@@ -38,6 +42,7 @@ export const usePhotosService = () => {
     create,
     findByEntity,
     findMediaByEntity,
+    findTaskAttachments,
     getTaskBoardAttachments,
     uploadMedia,
     getMediaBlob,

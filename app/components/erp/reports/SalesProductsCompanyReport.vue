@@ -492,7 +492,7 @@ onMounted(loadCompanies)
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-[1800px] px-4 pb-10 sm:px-6 lg:px-8">
+  <UPage class="w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-8">
     <div class="flex min-w-0 flex-col gap-4">
       <AppPageHeader title="Productos vendidos por empresa" description="Compará cantidades e importes de OV por empresa; abrí las categorías y artículos para consultar sus comprobantes en el mismo desglose.">
         <template #links>

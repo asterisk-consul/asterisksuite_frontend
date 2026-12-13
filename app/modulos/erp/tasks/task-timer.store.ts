@@ -1,120 +1,105 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { useTasksService, type TaskActiveTimer } from './tasks.service'
+import { createTaskTimerSession, timerElapsedSeconds, type TimerIdentity } from './task-timer.session'
 
 export const useTaskTimerStore = defineStore('task-timer', () => {
-  const service = useTasksService()
-  const timer = ref<TaskActiveTimer | null>(null)
+  const api = useTasksService()
+  const timers = shallowRef<TaskActiveTimer[]>([])
+  const busy = shallowRef(new Set<string>())
   const now = ref(Date.now())
-  const loading = ref(false)
+  const generation = ref(0)
+  const ready = ref(false)
+  const finishTarget = shallowRef<TimerIdentity>()
   const finishDialogOpen = ref(false)
-  const finishDialogLoading = ref(false)
   const finishDescription = ref('')
-  const resumeAfterFinishCancel = ref(false)
-  let ticker: ReturnType<typeof setInterval> | null = null
-  let requestSequence = 0
+  let resumeAfterCancel = false
+  let ticker: ReturnType<typeof setInterval> | undefined
+  let session: ReturnType<typeof createTaskTimerSession> | undefined
 
-  const elapsedSeconds = computed(() => {
-    if (!timer.value) return 0
-    const liveSeconds = timer.value.started_at
-      ? Math.max(0, Math.floor((now.value - new Date(timer.value.started_at).getTime()) / 1000))
-      : 0
-    return timer.value.elapsed_seconds + liveSeconds
-  })
+  const byTask = computed(() => new Map(timers.value.map(timer => [timer.task_id, timer])))
+  const finishTimer = computed(() => finishTarget.value && session?.get(finishTarget.value) && byTask.value.get(finishTarget.value.task_id))
+  const finishDialogLoading = computed(() => Boolean(finishTarget.value && busy.value.has(finishTarget.value.task_id)))
 
-  function syncTicker() {
-    if (import.meta.client && timer.value?.started_at && !ticker) {
-      ticker = setInterval(() => { now.value = Date.now() }, 1000)
-    } else if ((!timer.value?.started_at || !timer.value) && ticker) {
-      clearInterval(ticker)
-      ticker = null
-    }
-  }
-
-  function setTimer(value: TaskActiveTimer | null) {
-    timer.value = value
-    now.value = Date.now()
-    syncTicker()
-  }
-
-  async function fetchActive() {
-    const sequence = ++requestSequence
-    loading.value = true
-    try {
-      const result = await service.getActiveTimer()
-      if (sequence === requestSequence) setTimer(result)
-      return result
-    } finally {
-      if (sequence === requestSequence) loading.value = false
-    }
-  }
-
-  async function start(taskId: string) {
-    setTimer(await service.startTimer(taskId))
-  }
-
-  async function pause() {
-    setTimer(await service.pauseTimer())
-  }
-
-  async function resume() {
-    setTimer(await service.resumeTimer())
-  }
-
-  async function confirmContinuation() {
-    setTimer(await service.confirmTimerContinuation())
-  }
-
-  async function finish(description?: string) {
-    const result = await service.finishTimer(description)
-    setTimer(null)
+  function closeFinishDialog() {
+    finishTarget.value = undefined
     finishDialogOpen.value = false
-    finishDialogLoading.value = false
     finishDescription.value = ''
-    resumeAfterFinishCancel.value = false
-    return result.work_log
+    resumeAfterCancel = false
   }
 
-  async function requestFinish() {
-    if (!timer.value || finishDialogOpen.value || finishDialogLoading.value) return
-    finishDialogLoading.value = true
-    const wasRunning = Boolean(timer.value.started_at)
-    try {
-      if (wasRunning) await pause()
-      resumeAfterFinishCancel.value = wasRunning
-      finishDescription.value = ''
-      finishDialogOpen.value = true
-    } finally {
-      finishDialogLoading.value = false
-    }
-  }
-
-  async function cancelFinish() {
-    if (finishDialogLoading.value) return
-    if (!finishDialogOpen.value && !resumeAfterFinishCancel.value) return
-    finishDialogLoading.value = true
-    try {
-      if (resumeAfterFinishCancel.value && timer.value?.paused) await resume()
-      resumeAfterFinishCancel.value = false
-      finishDialogOpen.value = false
-      finishDescription.value = ''
-    } catch (error) {
-      finishDialogOpen.value = true
-      throw error
-    } finally {
-      finishDialogLoading.value = false
+  function publish(active: TaskActiveTimer[], pending: Set<string>) {
+    timers.value = active
+    busy.value = pending
+    now.value = Date.now()
+    if (finishTarget.value && !session?.get(finishTarget.value)) closeFinishDialog()
+    if (active.some(timer => timer.started_at)) {
+      ticker ??= setInterval(() => { now.value = Date.now() }, 1000)
+    } else if (ticker !== undefined) {
+      clearInterval(ticker)
+      ticker = undefined
     }
   }
 
   function reset() {
-    requestSequence++
-    setTimer(null)
-    loading.value = false
-    finishDialogOpen.value = false
-    finishDialogLoading.value = false
-    finishDescription.value = ''
-    resumeAfterFinishCancel.value = false
+    generation.value++
+    ready.value = false
+    session?.close()
+    session = undefined
   }
 
-  return { timer, loading, elapsedSeconds, finishDialogOpen, finishDialogLoading, finishDescription, fetchActive, start, pause, resume, confirmContinuation, finish, requestFinish, cancelFinish, reset }
+  function activate() {
+    reset()
+    session = createTaskTimerSession(api, publish)
+    ready.value = true
+    return session.refresh()
+  }
+
+  function elapsedSeconds(taskId: string) {
+    const timer = byTask.value.get(taskId)
+    return timer ? timerElapsedSeconds(timer, now.value) : 0
+  }
+
+  function isBusy(taskId: string) { return busy.value.has(taskId) }
+  function isFinishing(identity: TimerIdentity) {
+    return finishTarget.value?.task_id === identity.task_id && finishTarget.value?.timer_key === identity.timer_key
+  }
+
+  function toggle(identity: TimerIdentity) {
+    const current = session?.get(identity)
+    if (current && !isFinishing(identity)) return session?.update(identity, current.paused ? 'resumeTimer' : 'pauseTimer')
+  }
+
+  async function requestFinish(identity: TimerIdentity) {
+    const active = session
+    const current = active?.get(identity)
+    if (!active || !current || finishTarget.value || isBusy(identity.task_id)) return
+    finishTarget.value = { task_id: identity.task_id, timer_key: identity.timer_key }
+    const wasRunning = Boolean(current.started_at)
+    try {
+      if (wasRunning && !await active.update(identity, 'pauseTimer')) return
+      if (session !== active || !active.get(identity)) return
+      resumeAfterCancel = wasRunning
+      finishDialogOpen.value = true
+    } finally {
+      if (session === active && isFinishing(identity) && !finishDialogOpen.value) closeFinishDialog()
+    }
+  }
+
+  async function cancelFinish() {
+    const active = session
+    const target = finishTarget.value
+    if (!active || !target || !finishDialogOpen.value || isBusy(target.task_id)) return
+    if (resumeAfterCancel && active.get(target)?.paused) await active.update(target, 'resumeTimer')
+    if (session === active && isFinishing(target)) closeFinishDialog()
+  }
+
+  return {
+    timers, byTask, now, ready, generation, finishTarget, finishTimer, finishDialogOpen, finishDialogLoading, finishDescription,
+    activate, reset, elapsedSeconds, isBusy, isFinishing, toggle, requestFinish, cancelFinish,
+    fetchActive: () => session?.refresh(),
+    start: (taskId: string) => session?.start(taskId),
+    finish: (identity: TimerIdentity, description?: string) => session?.finish(identity, description),
+    confirmContinuation: (identity: TimerIdentity) => session?.update(identity, 'confirmTimerContinuation'),
+  }
 })

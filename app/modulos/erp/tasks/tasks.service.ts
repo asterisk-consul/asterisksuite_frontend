@@ -93,11 +93,25 @@ export interface TaskRecord {
   comments_count?: number
   checklist_count?: number
   subtasks_count?: number
+  relations_count?: number
+  attachments_count?: number
   work_minutes_total?: number
   remaining_minutes?: number | null
   remaining_minutes_total?: number
   board?: { name: string; task_key_prefix?: string }
   column?: { name: string; is_closed: boolean }
+}
+
+export interface TaskMyTasksResponse {
+  items: TaskRecord[]
+  limited: boolean
+}
+
+export interface TaskFollowUpResponse {
+  unassigned: TaskRecord[]
+  mine: TaskRecord[]
+  limited: boolean
+  days: number
 }
 
 export interface TaskExternalShare {
@@ -180,6 +194,13 @@ export interface TaskColumn {
   total_tasks?: number
   tasks: TaskRecord[]
   limited?: boolean
+}
+
+export interface TaskBoardColumnOption {
+  id: string
+  name: string
+  position: number
+  is_closed: boolean
 }
 
 export interface TaskBoard {
@@ -308,6 +329,8 @@ export const useTasksService = () => ({
   getNotificationSettings: () => $fetch<TaskNotificationSettings>('/api/backend/erp/tasks/notification-settings'),
   saveNotificationSettings: (body: TaskNotificationSettings) => $fetch<TaskNotificationSettings>('/api/backend/erp/tasks/notification-settings', { method: 'PUT', body }),
   getBoards: (skip = 0, take = 100) => $fetch<TaskBoard[]>('/api/backend/erp/tasks/boards', { query: { skip, take } }),
+  getMyTasks: (date: string) => $fetch<TaskMyTasksResponse>('/api/backend/erp/tasks/my', { query: { date } }),
+  getFollowUpTasks: (days = 7) => $fetch<TaskFollowUpResponse>('/api/backend/erp/tasks/follow-up', { query: { days } }),
   createBoard: (body: { name: string; task_key_prefix?: string; description?: string; party_id?: string | null; columns?: string[] }) =>
     $fetch<TaskBoard>('/api/backend/erp/tasks/boards', { method: 'POST', body }),
   updateBoard: (id: string, body: { name: string; description: string | null; party_id: string | null; columns: Array<{ id?: string; name: string }> }) =>
@@ -316,9 +339,10 @@ export const useTasksService = () => ({
   getBoard: (id: string, query?: Record<string, string | undefined>) => $fetch<TaskBoard & { columns: TaskColumn[] }>(`/api/backend/erp/tasks/boards/${id}`, {
     query,
   }),
+  getBoardColumns: (id: string) => $fetch<TaskBoardColumnOption[]>(`/api/backend/erp/tasks/boards/${id}/columns`),
   getBoardTimeSummary: (id: string, query?: Record<string, string | undefined>) =>
     $fetch<TaskBoardTimeSummary>(`/api/backend/erp/tasks/boards/${id}/time-summary`, { query }),
-  getTask: (id: string) => $fetch<TaskRecord>(`/api/backend/erp/tasks/${id}`),
+  getTask: (id: string, signal?: AbortSignal) => $fetch<TaskRecord>(`/api/backend/erp/tasks/${id}`, { signal }),
   createColumn: (boardId: string, name: string) => $fetch<TaskColumn>(`/api/backend/erp/tasks/boards/${boardId}/columns`, { method: 'POST', body: { name } }),
   moveColumn: (id: string, position: number) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/columns/${id}/position`, { method: 'PATCH', body: { position } }),
   copyColumn: (id: string) => $fetch<TaskColumn & { copied_tasks: number }>(`/api/backend/erp/tasks/columns/${id}/copy`, { method: 'POST' }),
@@ -329,18 +353,18 @@ export const useTasksService = () => ({
   getLabels: () => $fetch<TaskLabel[]>('/api/backend/erp/tasks/labels'),
   getWorkLogs: (taskId: string) => $fetch<{ items: TaskWorkLog[]; direct_minutes: number; subtasks_minutes: number; total_minutes: number; direct_remaining_minutes: number; subtasks_remaining_minutes: number; total_remaining_minutes: number; limited: boolean }>(`/api/backend/erp/tasks/${taskId}/work-logs`),
   addWorkLog: (taskId: string, body: TaskWorkLogInput) => $fetch<TaskWorkLog>(`/api/backend/erp/tasks/${taskId}/work-logs`, { method: 'POST', body }),
-  getActiveTimer: () => $fetch<TaskActiveTimer | null>('/api/backend/erp/tasks/timer/active'),
-  startTimer: (taskId: string) => $fetch<TaskActiveTimer>(`/api/backend/erp/tasks/${taskId}/timer/start`, { method: 'POST' }),
-  pauseTimer: () => $fetch<TaskActiveTimer>('/api/backend/erp/tasks/timer/pause', { method: 'PATCH' }),
-  resumeTimer: () => $fetch<TaskActiveTimer>('/api/backend/erp/tasks/timer/resume', { method: 'PATCH' }),
-  confirmTimerContinuation: () => $fetch<TaskActiveTimer>('/api/backend/erp/tasks/timer/continuation/confirm', { method: 'PATCH' }),
-  finishTimer: (description?: string) => $fetch<{ success: boolean; work_log: { id: string; task_id: string; user_id: string; minutes: number; description: string | null; created_at: string } }>('/api/backend/erp/tasks/timer/finish', { method: 'POST', body: { description } }),
+  listTimers: (cursor?: string) => $fetch<{ timers: TaskActiveTimer[]; next_cursor: string | null }>('/api/backend/erp/tasks/timers', { query: { cursor } }),
+  startTimer: (taskId: string) => $fetch<TaskActiveTimer>(`/api/backend/erp/tasks/${taskId}/timers/start`, { method: 'POST' }),
+  pauseTimer: (taskId: string, timerKey: string) => $fetch<TaskActiveTimer | null>(`/api/backend/erp/tasks/${taskId}/timers/pause`, { method: 'PATCH', body: { timer_key: timerKey } }),
+  resumeTimer: (taskId: string, timerKey: string) => $fetch<TaskActiveTimer | null>(`/api/backend/erp/tasks/${taskId}/timers/resume`, { method: 'PATCH', body: { timer_key: timerKey } }),
+  confirmTimerContinuation: (taskId: string, timerKey: string) => $fetch<TaskActiveTimer | null>(`/api/backend/erp/tasks/${taskId}/timers/continuation/confirm`, { method: 'PATCH', body: { timer_key: timerKey } }),
+  finishTimer: (taskId: string, timerKey: string, description?: string) => $fetch<{ success: boolean; work_log: { id: string; task_id: string; user_id: string; minutes: number; description: string | null; created_at: string } }>(`/api/backend/erp/tasks/${taskId}/timers/finish`, { method: 'POST', body: { timer_key: timerKey, description } }),
   createLabel: (body: { name?: string; color: string }) => $fetch<TaskLabel>('/api/backend/erp/tasks/labels', { method: 'POST', body }),
   updateLabel: (id: string, body: { name?: string | null; color?: string }) => $fetch<TaskLabel>(`/api/backend/erp/tasks/labels/${id}`, { method: 'PATCH', body }),
   getCategories: () => $fetch<TaskCategory[]>('/api/backend/erp/tasks/categories'),
   createCategory: (body: { name: string; color: string }) => $fetch<TaskCategory>('/api/backend/erp/tasks/categories', { method: 'POST', body }),
   updateCategory: (id: string, body: Partial<Pick<TaskCategory, 'name' | 'color' | 'active'>>) => $fetch<TaskCategory>(`/api/backend/erp/tasks/categories/${id}`, { method: 'PATCH', body }),
-  getComments: (taskId: string) => $fetch<TaskComment[]>(`/api/backend/erp/tasks/${taskId}/comments`),
+  getComments: (taskId: string, signal?: AbortSignal) => $fetch<TaskComment[]>(`/api/backend/erp/tasks/${taskId}/comments`, { signal }),
   getCommentReactionUsers: (taskId: string, commentId: string, emoji: string) => $fetch<{ users: string[] }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}/reactions/users`, { query: { emoji } }),
   updateComment: (taskId: string, commentId: string, body: { content: string }) => $fetch<TaskComment>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}`, { method: 'PATCH', body }),
   deleteComment: (taskId: string, commentId: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}`, { method: 'DELETE' }),

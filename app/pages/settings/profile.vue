@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import * as z from 'zod'
 import type { FormError, FormSubmitEvent } from '@nuxt/ui'
+import type { InterfaceGuideResolution } from '~/composables/useInterfaceGuide'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import type { ApiUpdateProfileDto } from '~/modulos/auth/auth.types'
 
@@ -10,6 +11,30 @@ const MAX_AVATAR_BYTES = 1024 * 1024
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const auth = useAuthStore()
 const toast = useToast()
+const {
+  preferences,
+  interfaceFontSizeOptions,
+  interfacePrimaryColorOptions,
+  interfaceNeutralColorOptions,
+  interfaceSidebarModeOptions,
+  setFontSize,
+  setSidebarMode,
+  setColorMode,
+  setPrimaryColor,
+  setNeutralColor,
+  setCardStyle,
+  setContentWidth,
+} = useInterfacePreferences()
+const { resolveGuide } = useInterfaceGuide()
+const guideUserMenuOpen = useState('interface-guide-user-menu-open', () => false)
+const sidebarOpen = useState('main-sidebar-open', () => false)
+const route = useRoute()
+const router = useRouter()
+const guideOpen = ref(false)
+
+function openInterfaceGuide() {
+  guideOpen.value = true
+}
 
 const input = ref<HTMLInputElement>()
 const pendingFile = shallowRef<File | null>(null)
@@ -39,6 +64,8 @@ const emailChanged = computed(() => {
 const hasChanges = computed(() => !!auth.user && (
   profile.name.trim() !== auth.user.name || emailChanged.value || !!pendingFile.value || removePhoto.value
 ))
+const selectedPrimaryColorName = computed(() => interfacePrimaryColorOptions.find(option => option.value === preferences.value.primaryColor)?.title ?? 'Verde')
+const selectedNeutralColorName = computed(() => interfaceNeutralColorOptions.value.find(option => option.value === preferences.value.neutralColor)?.title ?? (preferences.value.colorMode === 'light' ? 'Gris' : 'Zinc'))
 
 function clearPreview() {
   if (preview.value) URL.revokeObjectURL(preview.value)
@@ -133,12 +160,42 @@ async function save(event: FormSubmitEvent<ProfileSchema>) {
   }
 }
 
+function scrollToAppearance() {
+  if (route.hash !== '#apariencia') return
+  void nextTick(() => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById('apariencia')?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' })
+  })
+}
+
+watch(() => route.hash, scrollToAppearance, { flush: 'post' })
+
+onMounted(() => {
+  if (route.query.recorrido === 'interfaz') {
+    guideOpen.value = true
+    const query = { ...route.query }
+    delete query.recorrido
+    void router.replace({ query, hash: route.hash })
+    return
+  }
+  scrollToAppearance()
+})
+
+async function finishInterfaceGuide(resolution: InterfaceGuideResolution) {
+  resolveGuide(resolution)
+  guideUserMenuOpen.value = false
+  if (preferences.value.sidebarMode === 'overlay') sidebarOpen.value = false
+  guideOpen.value = false
+  await nextTick()
+  document.getElementById('interface-guide-trigger')?.focus()
+}
+
 onBeforeUnmount(clearPreview)
 </script>
 
 <template>
-  <div class="flex w-full max-w-4xl flex-col gap-4">
-    <UPageCard title="Mi perfil" variant="naked" />
+  <div class="flex w-full min-w-0 flex-col gap-4" :class="guideOpen && 'pb-[46dvh]'">
+    <AppPageHeader title="Mi perfil" />
 
     <UForm v-if="auth.user" :schema="schema" :state="profile" :validate="validate" @submit="save">
       <UPageCard variant="outline">
@@ -209,5 +266,196 @@ onBeforeUnmount(clearPreview)
         </div>
       </UPageCard>
     </UForm>
+
+    <UPageCard variant="outline">
+      <div class="flex flex-col gap-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="font-semibold text-highlighted">Preferencias de interfaz</h2>
+            <p class="mt-1 text-sm text-muted">Los cambios se guardan automáticamente para tu usuario en este navegador.</p>
+          </div>
+          <UButton
+            id="interface-guide-trigger"
+            label="Ver recorrido"
+            icon="i-lucide-compass"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :disabled="guideOpen"
+            @click="openInterfaceGuide"
+          />
+        </div>
+        <section aria-labelledby="interface-font-size-title" data-interface-guide-target="font-size" class="scroll-mt-20 space-y-3">
+          <div>
+            <h2 id="interface-font-size-title" class="text-sm font-semibold text-highlighted">Tamaño de texto e interfaz</h2>
+            <p class="mt-1 text-xs text-muted">Los botones, etiquetas y otros controles acompañan el tamaño elegido.</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label="Tamaño de texto e interfaz">
+            <button
+              v-for="option in interfaceFontSizeOptions"
+              :key="option.value"
+              type="button"
+              class="flex min-h-16 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="preferences.fontSize === option.value ? 'border-primary bg-primary/10 dark:bg-primary/20' : 'border-default bg-elevated/20 dark:bg-elevated/40'"
+              :aria-pressed="preferences.fontSize === option.value"
+              @click="setFontSize(option.value)"
+            >
+              <span class="flex w-full items-center justify-between gap-2"><span class="font-semibold">{{ option.title }}</span><UBadge :label="option.value" color="neutral" variant="subtle" size="xs" /></span>
+              <span class="mt-1 text-xs text-muted">{{ option.description }}</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 rounded-lg border border-default bg-elevated/20 px-3 py-2.5">
+            <span class="mr-1 text-xs text-muted">Vista previa</span>
+            <UButton label="Botón" size="sm" color="neutral" variant="outline" />
+            <UBadge label="Etiqueta" color="success" variant="subtle" />
+            <span class="text-sm">Texto de ejemplo</span>
+          </div>
+        </section>
+
+        <section id="apariencia" aria-labelledby="appearance-title" data-interface-guide-target="appearance" class="scroll-mt-20 space-y-4 border-t border-default pt-4">
+          <div>
+            <h2 id="appearance-title" class="text-sm font-semibold text-highlighted">Tema y colores</h2>
+            <p class="mt-1 text-xs text-muted">Elegí el tema y los tonos que identifican la interfaz.</p>
+          </div>
+
+          <div class="grid gap-3 lg:grid-cols-3">
+            <div class="space-y-2 rounded-xl border border-default bg-elevated/25 p-3 dark:bg-elevated/40">
+              <div>
+                <p class="text-xs font-semibold text-toned">Tema</p>
+                <p class="mt-0.5 text-xs text-muted">Claro u oscuro</p>
+              </div>
+              <div class="grid grid-cols-2 gap-2" role="group" aria-label="Tema de la interfaz">
+                <UButton
+                  v-for="option in [{ value: 'dark', title: 'Oscuro', icon: 'i-lucide-moon' }, { value: 'light', title: 'Claro', icon: 'i-lucide-sun' }]"
+                  :key="option.value"
+                  type="button"
+                  :icon="option.icon"
+                  :label="option.title"
+                  color="primary"
+                  :variant="preferences.colorMode === option.value ? 'solid' : 'outline'"
+                  :aria-pressed="preferences.colorMode === option.value"
+                  @click="setColorMode(option.value as 'dark' | 'light')"
+                />
+              </div>
+            </div>
+
+            <div class="space-y-2 rounded-xl border border-default bg-elevated/25 p-3 dark:bg-elevated/40">
+              <div>
+                <p class="text-xs font-semibold text-toned">Color principal</p>
+                <p class="mt-0.5 text-xs text-muted">Acentos, selección y acciones</p>
+              </div>
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Color principal">
+                <UTooltip v-for="option in interfacePrimaryColorOptions" :key="option.value" :text="option.title">
+                  <button
+                    type="button"
+                    class="flex size-8 items-center justify-center rounded-full border transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    :class="preferences.primaryColor === option.value ? 'scale-110 border-primary ring-2 ring-primary ring-offset-2 ring-offset-default' : 'border-default'"
+                    :style="{ backgroundColor: `var(--color-${option.value}-${preferences.colorMode === 'dark' ? '400' : '500'})` }"
+                    :aria-label="`Usar color ${option.title}`"
+                    :aria-pressed="preferences.primaryColor === option.value"
+                    @click="setPrimaryColor(option.value)"
+                  >
+                    <UIcon v-if="preferences.primaryColor === option.value" name="i-lucide-check" class="size-4 text-neutral-950 dark:text-white" />
+                  </button>
+                </UTooltip>
+              </div>
+              <p class="text-xs text-muted">Seleccionado: <span class="font-medium text-highlighted">{{ selectedPrimaryColorName }}</span></p>
+            </div>
+
+            <div class="space-y-2 rounded-xl border border-default bg-elevated/25 p-3 dark:bg-elevated/40">
+              <div>
+                <p class="text-xs font-semibold text-toned">Fondo y superficies</p>
+                <p class="mt-0.5 text-xs text-muted">{{ preferences.colorMode === 'light' ? 'Fondos claros con matices distintos' : 'Neutros oscuros y negro' }}</p>
+              </div>
+              <div class="flex flex-wrap gap-3 px-1 py-1" role="group" aria-label="Color de fondo y superficies">
+                <UTooltip v-for="option in interfaceNeutralColorOptions" :key="option.value" :text="option.title">
+                  <button
+                    type="button"
+                    class="flex size-8 items-center justify-center rounded-full border transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    :class="preferences.neutralColor === option.value ? 'scale-110 border-primary ring-2 ring-primary ring-offset-2 ring-offset-default' : 'border-default'"
+                    :style="{ backgroundColor: option.swatchColor }"
+                    :aria-label="`Usar fondo ${option.title}`"
+                    :aria-pressed="preferences.neutralColor === option.value"
+                    @click="setNeutralColor(option.value)"
+                  >
+                    <UIcon v-if="preferences.neutralColor === option.value" name="i-lucide-check" class="size-4 text-neutral-950 dark:text-white" />
+                  </button>
+                </UTooltip>
+              </div>
+              <p class="text-xs text-muted">Seleccionado: <span class="font-medium text-highlighted">{{ selectedNeutralColorName }}</span></p>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="surface-width-title" data-interface-guide-target="surface-width" class="scroll-mt-20 space-y-3 border-t border-default pt-4">
+          <div>
+            <h2 id="surface-width-title" class="text-sm font-semibold text-highlighted">Tarjetas y ancho de página</h2>
+            <p class="mt-1 text-xs text-muted">Ajustá la profundidad visual de las tarjetas y cuánto espacio usa el contenido.</p>
+          </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2">
+              <p class="text-xs font-medium text-toned">Tarjetas</p>
+              <div class="grid grid-cols-2 gap-2" role="group" aria-label="Estilo de tarjetas">
+                <button
+                  v-for="option in [{ value: 'bordered', title: 'Delimitadas', description: 'Con el borde actual', icon: 'i-lucide-square' }, { value: 'raised', title: 'Elevadas', description: 'Con sombra sutil', icon: 'i-lucide-layers-2' }]"
+                  :key="option.value"
+                  type="button"
+                  class="flex min-h-16 items-start gap-2 rounded-lg border p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :class="preferences.cardStyle === option.value ? 'border-primary bg-primary/10 dark:bg-primary/20' : 'border-default bg-elevated/20 dark:bg-elevated/40'"
+                  :aria-pressed="preferences.cardStyle === option.value"
+                  @click="setCardStyle(option.value as 'bordered' | 'raised')"
+                >
+                  <UIcon :name="option.icon" class="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span><span class="block text-sm font-medium">{{ option.title }}</span><span class="mt-0.5 block text-xs text-muted">{{ option.description }}</span></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-medium text-toned">Ancho del contenido</p>
+                <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-toned">Vista actual: {{ preferences.contentWidth === 'centered' ? 'Centrada' : 'Expandida' }}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2" role="group" aria-label="Ancho del contenido">
+                <button
+                  v-for="option in [{ value: 'centered', title: 'Centrado', description: 'Máximo 64 rem, alineado al centro', icon: 'i-lucide-panel-top' }, { value: 'wide', title: 'Expandido', description: 'Usa todo el ancho disponible', icon: 'i-lucide-panels-top-left' }]"
+                  :key="option.value"
+                  type="button"
+                  class="flex min-h-16 items-start gap-2 rounded-lg border p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :class="preferences.contentWidth === option.value ? 'border-primary bg-primary/10 dark:bg-primary/20 shadow-sm ring-1 ring-primary/40' : 'border-default bg-elevated/20 dark:bg-elevated/40'"
+                  :aria-pressed="preferences.contentWidth === option.value"
+                  @click="setContentWidth(option.value as 'centered' | 'wide')"
+                >
+                  <UIcon :name="option.icon" class="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span><span class="block text-sm font-medium">{{ option.title }}</span><span class="mt-0.5 block text-xs text-muted">{{ option.description }}</span></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="sidebar-mode-title" data-interface-guide-target="sidebar-mode" class="scroll-mt-20 space-y-3 border-t border-default pt-4">
+          <div>
+            <h2 id="sidebar-mode-title" class="text-sm font-semibold text-highlighted">Menú lateral</h2>
+            <p class="mt-1 text-xs text-muted">Elegí cómo querés navegar. El modo colapsado deja más espacio y se puede expandir desde el encabezado.</p>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-3" role="group" aria-label="Modo del menú lateral">
+            <button
+              v-for="option in interfaceSidebarModeOptions"
+              :key="option.value"
+              type="button"
+              class="flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="preferences.sidebarMode === option.value ? 'border-primary bg-primary/10 dark:bg-primary/20' : 'border-default bg-elevated/20 dark:bg-elevated/40'"
+              :aria-pressed="preferences.sidebarMode === option.value"
+              @click="setSidebarMode(option.value)"
+            >
+              <UIcon :name="option.icon" class="mt-0.5 size-4 shrink-0 text-primary" />
+              <span><span class="block text-sm font-medium">{{ option.title }}</span><span class="mt-0.5 block text-xs text-muted">{{ option.description }}</span></span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </UPageCard>
+    <InterfacePreferencesGuide v-if="guideOpen" :sidebar-mode="preferences.sidebarMode" @resolve="finishInterfaceGuide" />
   </div>
 </template>

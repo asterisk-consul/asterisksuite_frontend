@@ -21,6 +21,7 @@ const overviewCanScrollRight = ref(false)
 const overviewOrder = ref<string[]>([])
 const toast = useToast()
 const auth = useAuthStore()
+const { showInvitation, resolveGuide } = useInterfaceGuide()
 const { hasPermission } = useRoles()
 const { companyRole, isOwnerOrAdmin } = useCompanyRole()
 
@@ -256,6 +257,21 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateOverviewScrollS
         />
       </template>
     </AppPageHeader>
+
+    <UAlert
+      v-if="showInvitation"
+      title="Personalizá tu interfaz"
+      description="Un recorrido breve para ajustar el tamaño del texto y elegir cómo se abre el menú lateral."
+      icon="i-lucide-compass"
+      color="primary"
+      variant="subtle"
+      orientation="horizontal"
+      :ui="{ root: 'flex-wrap items-start sm:items-center', actions: 'w-full sm:w-auto' }"
+      :actions="[
+        { label: 'Ver recorrido', size: 'sm', to: { path: '/settings/profile', query: { recorrido: 'interfaz' } } },
+        { label: 'Descartar', size: 'sm', color: 'neutral', variant: 'ghost', onClick: () => resolveGuide('dismissed') },
+      ]"
+    />
 
     <section v-if="!initialLoading" class="overflow-hidden rounded-2xl border border-default bg-gradient-to-br from-primary/10 via-default to-default shadow-sm">
       <div class="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">

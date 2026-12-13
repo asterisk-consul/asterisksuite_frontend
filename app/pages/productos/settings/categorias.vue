@@ -136,7 +136,7 @@ onMounted(() => {
     description="Listado de categorías jerárquicas."
     orientation="horizontal"
     variant="naked"
-    class="mb-2 mt-4 w-full lg:max-w-2xl mx-auto"
+    class="mb-2 mt-4 w-full min-w-0"
   >
     <ShortcutButton
       icon="i-heroicons-plus"
@@ -151,7 +151,7 @@ onMounted(() => {
     />
   </UPageCard>
 
-  <UPageCard variant="subtle" class="w-full lg:max-w-2xl mx-auto">
+  <UPageCard variant="subtle" class="w-full min-w-0">
     <CategoryTreeSortable
       :items="items"
       @add="openCreateChild"

@@ -94,7 +94,7 @@ function cancelCreate() {
 
     <UPage>
       <UPageBody>
-        <div class="max-w-2xl mx-auto space-y-6 py-6">
+        <div class="flex w-full min-w-0 flex-col gap-6 py-6">
           <!-- Indicador de pasos -->
           <div class="flex items-center gap-3 text-sm text-gray-500">
             <template v-for="(s, i) in stepLabels" :key="s.n">

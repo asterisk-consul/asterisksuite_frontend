@@ -201,7 +201,7 @@ onMounted(fetchData)
 <template>
   <UDashboardPanel id="ventas-pv-report" :ui="{ body: 'overflow-y-auto' }">
     <template #body>
-      <UPage class="mx-auto w-full max-w-[1600px] px-4 pb-8 sm:px-6">
+      <UPage class="w-full min-w-0 px-4 pb-8 sm:px-6">
         <div class="flex min-w-0 flex-col gap-4">
           <AppPageHeader title="Ventas por punto de venta" description="Analizá documentos e importes por punto de venta.">
             <template #links>

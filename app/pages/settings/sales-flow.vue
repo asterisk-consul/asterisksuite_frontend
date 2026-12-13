@@ -281,7 +281,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-4xl space-y-6 pb-24">
+  <div class="w-full min-w-0 space-y-6 pb-24">
     <AppPageHeader title="Circuito de ventas" description="Definí cuándo nace la deuda, dónde se registran los cobros y cuándo se habilita la entrega." />
 
     <UAlert

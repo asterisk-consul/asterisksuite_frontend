@@ -300,7 +300,7 @@ onMounted(fetchRules)
 </script>
 
 <template>
-  <div class="mx-auto w-full min-w-0 max-w-7xl space-y-6 overflow-hidden p-4 sm:p-6">
+  <div class="w-full min-w-0 space-y-6 overflow-hidden p-4 sm:p-6">
     <div class="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
       <div class="min-w-0">
         <h1 class="text-2xl font-bold">Reglas Fiscales</h1>

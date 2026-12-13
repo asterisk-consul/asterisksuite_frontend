@@ -71,10 +71,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="max-w-4xl mx-auto p-6">
-    <div class="flex items-center justify-between mb-6">
-      <h1 class="text-2xl font-bold">Configuración Fiscal</h1>
-      <div class="flex gap-2">
+  <div class="flex w-full min-w-0 flex-col gap-6 p-6">
+    <AppPageHeader title="Configuración fiscal">
+      <template #links>
         <UButton
           label="Reglas y alícuotas"
           variant="outline"
@@ -87,8 +86,8 @@ onMounted(() => {
           icon="i-lucide-receipt-text"
           to="/erp/fiscal/withholdings"
         />
-      </div>
-    </div>
+      </template>
+    </AppPageHeader>
 
     <div v-if="loading" class="text-center py-8 text-muted">
       Cargando configuración...

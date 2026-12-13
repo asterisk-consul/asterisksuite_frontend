@@ -51,13 +51,13 @@ const handleSubmit = async (formData: CashBoxFormData) => {
 </script>
 
 <template>
-  <UPage class="mx-auto w-full max-w-5xl space-y-6">
+  <UPage class="w-full min-w-0 space-y-6">
     <AppPageHeader
       title="Nueva caja"
       description="Configurá la moneda, el saldo inicial y quiénes podrán operar con ella."
     />
 
-    <div>
+    <div class="max-w-5xl">
       <CashBoxForm
         ref="formRef"
         :is-edit="false"

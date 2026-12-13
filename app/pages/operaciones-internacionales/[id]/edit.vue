@@ -56,7 +56,7 @@ const onSubmit = async (payload: CreateOperationInput) => {
 </script>
 
 <template>
-  <UPage class="space-y-6 max-w-3xl">
+  <UPage class="w-full min-w-0 space-y-6">
     <AppPageHeader title="Editar Operación" :description="operation?.number ?? 'Operación Internacional'">
       <template #links>
         <UButton label="Volver" variant="ghost" icon="i-lucide-arrow-left" :to="`/operaciones-internacionales/${id}`" />

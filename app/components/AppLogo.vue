@@ -15,16 +15,16 @@ withDefaults(
     class="flex min-w-0 items-center justify-center"
     aria-label="Ir al inicio de Asterisk Suite"
   >
-    <span v-if="compact" class="block size-9 shrink-0 overflow-hidden" aria-hidden="true">
+    <span v-if="compact" class="block size-9 shrink-0" aria-hidden="true">
       <img
-        src="/branding/logo-light.svg"
+        src="/branding/asterisk-mark-light.svg"
         alt=""
-        class="h-9 w-auto max-w-none dark:hidden"
+        class="size-9 dark:hidden"
       >
       <img
-        src="/branding/logo-dark.svg"
+        src="/branding/asterisk-mark-dark.svg"
         alt=""
-        class="hidden h-9 w-auto max-w-none dark:block"
+        class="hidden size-9 dark:block"
       >
     </span>
 

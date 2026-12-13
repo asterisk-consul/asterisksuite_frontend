@@ -52,7 +52,7 @@ const handleSubmit = async (form: FormType) => {
 </script>
 
 <template>
-  <div class="p-4 max-w-3xl mx-auto">
+  <div class="w-full min-w-0 p-4">
     <h1 class="text-xl font-semibold mb-4">Editar parte interesada</h1>
 
     <div v-if="loading">Cargando...</div>

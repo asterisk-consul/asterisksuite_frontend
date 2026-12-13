@@ -62,7 +62,7 @@ const onSubmit = async (payload: CreateContainerInput) => {
 </script>
 
 <template>
-  <UPage class="space-y-6 max-w-3xl">
+  <UPage class="w-full min-w-0 space-y-6">
     <AppPageHeader
       title="Editar Contenedor"
       :description="container?.container_number ?? 'Contenedor'"

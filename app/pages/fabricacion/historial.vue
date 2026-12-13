@@ -13,7 +13,7 @@ const dateFormatter = new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', ti
     <AppPageHeader title="Historial de fabricación" description="Productos ingresados y referencias de cada fabricación" show-module-toggle class="sticky top-0 z-20 border-b border-default bg-default px-4">
       <template #right><UButton label="Actualizar" icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="status === 'pending'" @click="() => { void refresh() }" /></template>
     </AppPageHeader>
-    <UPage><UPageBody class="mx-auto w-full max-w-6xl">
+    <UPage><UPageBody class="w-full min-w-0">
       <UCard>
         <div v-if="status === 'pending'" class="space-y-3"><USkeleton v-for="i in 5" :key="i" class="h-14 w-full" /></div>
         <div v-else-if="!productions.length" class="py-12 text-center"><UIcon name="i-lucide-history" class="mx-auto size-10 text-muted" /><p class="mt-3 font-medium">Todavía no hay fabricaciones</p><UButton class="mt-4" label="Registrar fabricación" to="/fabricacion/fabricar" /></div>
