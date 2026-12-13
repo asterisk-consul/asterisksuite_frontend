@@ -37,8 +37,8 @@ export const TaxesService = {
     return apiFetch<any>('/api/backend/tax-engine/company-settings', { method: 'PATCH', body })
   },
 
-  async calculatePreview(body: Record<string, unknown>) {
-    return apiFetch<any>('/api/backend/tax-engine/calculate-preview', { method: 'POST', body })
+  async calculatePreview(body: Record<string, unknown>, signal?: AbortSignal) {
+    return apiFetch<any>('/api/backend/tax-engine/calculate-preview', { method: 'POST', body, signal })
   },
 
   async getTaxCategories() {

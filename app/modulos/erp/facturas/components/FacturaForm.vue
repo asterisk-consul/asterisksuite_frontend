@@ -193,6 +193,8 @@ onBeforeUnmount(() => {
   partySearchController?.abort()
   if (productSearchTimer) clearTimeout(productSearchTimer)
   productSearchController?.abort()
+  previewDisposed = true
+  cancelPreview()
 })
 
 function handleSaveShortcut(event: KeyboardEvent) {
@@ -770,7 +772,6 @@ const sequencesRefreshFailed = ref(false)
 const selectedSequenceId = ref<string>('')
 watch(selectedSequenceId, () => {
   delete validationErrors.value.document_sequence_id
-  if (items.value.length && form.document_type_id) debouncedFetchPreview()
 })
 const sequencePreview = ref<{ formatted: string, source: 'SEQUENCE' | 'DOCUMENT_TYPE' } | null>(null)
 const sequencePreviewLoading = ref(false)
@@ -904,8 +905,13 @@ const iibbPerceptionRules = ref<TaxRule[]>([])
 const companyIibbJurisdictions = ref<CompanyTaxJurisdiction[]>([])
 const manualIibbAmount = ref<number | null>(null)
 const manualIibbReason = ref('')
-const previewLoading = ref(false)
-let isRecalculating = false
+let previewDisposed = false
+let previewController: AbortController | undefined
+let pendingPreview: Promise<boolean> | undefined
+let pendingKey = ''
+let appliedKey = ''
+const resolvingPrices = ref(0)
+let submittingPreview = false
 let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
 type DocumentDraft = {
@@ -997,42 +1003,68 @@ const draftSavedLabel = computed(() => draftSavedAt.value
   ? new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit' }).format(draftSavedAt.value)
   : '')
 
-async function fetchPreview() {
-  if (!items.value.length || !form.document_type_id) {
-    lastPreview.value = null
-    return
+// Observar únicamente lo que recibe el motor, nunca los totales que devuelve.
+const previewBody = computed(() => {
+  if (!items.value.length || !form.document_type_id) return null
+  const currentDocType = documentsTypes.value.find(d => d.id === form.document_type_id)
+  return {
+    issuerCompanyId: authStore.selectedCompany?.id ?? '',
+    partnerId: form.party_id || undefined,
+    partnerVatCondition: selectedParty.value?.vat_condition,
+    documentTypeId: form.document_type_id,
+    documentSequenceId: selectedSequenceId.value || undefined,
+    documentLetterType: currentDocType?.letter_type,
+    currency: form.currency_code,
+    date: form.date,
+    jurisdictionId: form.fiscal_jurisdiction_id || undefined,
+    operationType: props.moduleCode === 'SALES' ? 'SALE' : 'PURCHASE',
+    commercial_adjustments: validCommercialAdjustments().map((adjustment) => ({
+      concept: adjustment.concept.trim(),
+      value_type: adjustment.value_type,
+      basis: adjustment.basis,
+      value: Number(adjustment.value)
+    })),
+    items: items.value.map((i) => ({
+      productId: i.product_id || undefined,
+      quantity: Number(i.quantity),
+      unitPrice: moduleCode.value === 'PURCHASES' && i.net_subtotal_override != null && Number(i.quantity) > 0
+        ? Number(i.net_subtotal_override) / Number(i.quantity)
+        : Number(i.unit_price) * (1 - Math.min(100, Math.max(0, Number(i.discount_percentage || 0))) / 100)
+    }))
   }
+})
+const previewKey = computed(() => previewBody.value ? JSON.stringify(previewBody.value) : '')
 
-  previewLoading.value = true
-  isRecalculating = true
-  try {
-    const currentDocType = documentsTypes.value.find((d) => d.id === form.document_type_id)
-    const result = await TaxesService.calculatePreview({
-        issuerCompanyId: authStore.selectedCompany?.id ?? '',
-        partnerId: form.party_id || undefined,
-        partnerVatCondition: selectedParty.value?.vat_condition,
-        documentTypeId: form.document_type_id,
-        documentSequenceId: selectedSequenceId.value || undefined,
-        documentLetterType: currentDocType?.letter_type,
-        currency: form.currency_code,
-        date: form.date,
-        jurisdictionId: form.fiscal_jurisdiction_id || undefined,
-        operationType: props.moduleCode === 'SALES' ? 'SALE' : 'PURCHASE',
-        commercial_adjustments: validCommercialAdjustments().map((adjustment) => ({
-          concept: adjustment.concept.trim(),
-          value_type: adjustment.value_type,
-          basis: adjustment.basis,
-          value: Number(adjustment.value)
-        })),
-        items: items.value.map((i) => ({
-          productId: i.product_id || undefined,
-          quantity: Number(i.quantity),
-          unitPrice: moduleCode.value === 'PURCHASES' && i.net_subtotal_override != null && Number(i.quantity) > 0
-            ? Number(i.net_subtotal_override) / Number(i.quantity)
-            : Number(i.unit_price) * (1 - Math.min(100, Math.max(0, Number(i.discount_percentage || 0))) / 100)
-        }))
-    })
+function cancelPreview() {
+  if (previewDebounceTimer) clearTimeout(previewDebounceTimer)
+  previewDebounceTimer = null
+  previewController?.abort()
+  previewController = undefined
+  pendingPreview = undefined
+  pendingKey = ''
+}
+
+function fetchPreview(): Promise<boolean> {
+  if (previewDisposed || resolvingPrices.value) return Promise.resolve(false)
+  const key = previewKey.value
+  if (pendingPreview && pendingKey === key) return pendingPreview
+  cancelPreview()
+  if (!key || !previewBody.value) {
+    appliedKey = ''
+    lastPreview.value = null
+    return Promise.resolve(true)
+  }
+  if (key === appliedKey && lastPreview.value) return Promise.resolve(true)
+  const controller = new AbortController()
+  previewController = controller
+  pendingKey = key
+  pendingPreview = TaxesService.calculatePreview(previewBody.value, controller.signal).then(result => {
+    if (controller.signal.aborted || key !== previewKey.value) return false
+    if (!Array.isArray(result?.document?.items) || result.document.items.length !== items.value.length) {
+      throw new Error('El cálculo de impuestos no coincide con los renglones del comprobante.')
+    }
     lastPreview.value = result
+    appliedKey = key
 
     // Escribir impuestos por línea del backend de vuelta a items
     const previewItems = result.document?.items ?? []
@@ -1053,21 +1085,33 @@ async function fetchPreview() {
         items.value[idx].tax_preview_ready = true
       }
     })
-  } catch (e) {
+    return true
+  }).catch(e => {
+    if (controller.signal.aborted || key !== previewKey.value) return false
     console.error('Preview error:', e)
     lastPreview.value = null
-  } finally {
-    previewLoading.value = false
-    isRecalculating = false
-  }
+    appliedKey = ''
+    return false
+  }).finally(() => {
+    if (previewController === controller) {
+      pendingPreview = undefined
+      previewController = undefined
+      pendingKey = ''
+    }
+  })
+  return pendingPreview
 }
 
-function debouncedFetchPreview() {
-  if (previewDebounceTimer) clearTimeout(previewDebounceTimer)
-  previewDebounceTimer = setTimeout(() => {
-    fetchPreview()
-  }, 300)
-}
+watch([previewKey, resolvingPrices], ([key, resolving]) => {
+  if (pendingPreview && key === pendingKey && !resolving) return
+  cancelPreview()
+  if (!key) {
+    appliedKey = ''
+    lastPreview.value = null
+  } else if (!resolving && appliedKey !== key) {
+    previewDebounceTimer = setTimeout(() => void fetchPreview(), 300)
+  }
+})
 
 // Totales del preview
 const subtotal = computed(() => lastPreview.value?.document?.subtotal ?? 0)
@@ -1138,78 +1182,63 @@ const jurisdictionOptions = computed(() => partyIibbRegistrations.value
   })))
 const selectableJurisdictionOptions = computed(() => jurisdictionOptions.value.filter(j => !j.disabled))
 
-// Watch para recalcular cuando cambien precios o cantidades
-watch(
-  items,
-  () => {
-    if (isRecalculating) return
-    if (items.value.length > 0 && form.document_type_id) {
-      debouncedFetchPreview()
-    }
-  },
-  { deep: true }
-)
-
-watch(
-  commercialAdjustments,
-  () => {
-    if (isRecalculating) return
-    if (items.value.length > 0 && form.document_type_id) debouncedFetchPreview()
-  },
-  { deep: true }
-)
-
 // Watch para re-resolver precios cuando cambie la currency del documento
 watch(
   () => form.currency_code,
-  async (newCurrency, oldCurrency) => {
+  async (newCurrency, oldCurrency, onCleanup) => {
     if (!newCurrency || !oldCurrency || newCurrency === oldCurrency) return
     if (!items.value.length) return
     // Los renglones de una NC/ND vinculada deben conservar los precios de la factura origen.
     if (preservesReferencedNotePrices.value) return
 
-    await Promise.all(items.value.map(async (item) => {
-      const productId = item.product_id
-      if (!productId) return
-      const agreedPrice = await resolvePartyPrice(productId, newCurrency)
-      if (agreedPrice !== null) {
-        item.unit_price = agreedPrice
-        item.net_subtotal_override = null
-        item.subtotal_override = null
-        item.discount_amount_override = null
-        return
-      }
+    const partyId = form.party_id
+    let stale = false
+    onCleanup(() => { stale = true })
+    resolvingPrices.value++
+    try {
+      await mapPriceBatches(items.value, async (item) => {
+        const productId = item.product_id
+        if (!productId || stale || partyId !== form.party_id) return
+        const agreedPrice = await resolvePartyPrice(productId, newCurrency)
+        if (stale || form.currency_code !== newCurrency || form.party_id !== partyId || previewDisposed) return
+        if (agreedPrice !== null) {
+          item.unit_price = agreedPrice
+          item.net_subtotal_override = null
+          item.subtotal_override = null
+          item.discount_amount_override = null
+          return
+        }
 
-      // Buscar el producto en el store
-      const product = products.value.find(p => p.id === item.product_id)
-      if (!product) return
+        // Buscar el producto en el store
+        const product = products.value.find(p => p.id === item.product_id)
+        if (!product) return
 
-      // Buscar precio que coincida con la nueva currency
-      const priceRecord = (product.product_price ?? []).find(
-        (pp: any) => pp.currencies?.code === newCurrency
-      )
+        // Buscar precio que coincida con la nueva currency
+        const priceRecord = (product.product_price ?? []).find(
+          (pp: any) => pp.currencies?.code === newCurrency
+        )
 
-      if (priceRecord) {
-        item.unit_price = Number(priceRecord.price ?? 0)
-        item.net_subtotal_override = null
-        item.subtotal_override = null
-        item.discount_amount_override = null
-      } else {
-        // No hay precio para esa currency → precio 0
-        item.unit_price = 0
-        item.net_subtotal_override = null
-        item.subtotal_override = null
-        item.discount_amount_override = null
-        toast.add({
-          title: 'Precio no disponible',
-          description: `El producto "${item.product_name}" no tiene precio en ${newCurrency}. Ingresá el precio manualmente.`,
-          color: 'warning'
-        })
-      }
-    }))
-
-    // Re-calcular totales con el backend
-    fetchPreview()
+        if (priceRecord) {
+          item.unit_price = Number(priceRecord.price ?? 0)
+          item.net_subtotal_override = null
+          item.subtotal_override = null
+          item.discount_amount_override = null
+        } else {
+          // No hay precio para esa currency → precio 0
+          item.unit_price = 0
+          item.net_subtotal_override = null
+          item.subtotal_override = null
+          item.discount_amount_override = null
+          toast.add({
+            title: 'Precio no disponible',
+            description: `El producto "${item.product_name}" no tiene precio en ${newCurrency}. Ingresá el precio manualmente.`,
+            color: 'warning'
+          })
+        }
+      })
+    } finally {
+      resolvingPrices.value--
+    }
   }
 )
 
@@ -1270,7 +1299,7 @@ watch(
       ? subtotalAfterCommercialAdjustments / subtotalBeforeCommercialAdjustments
       : 1
     const mapNetSubtotalOverride = (item: any) => {
-      if (moduleCode.value !== 'PURCHASES') return item
+      if (moduleCode.value !== 'PURCHASES') return { ...item }
       const originalUnitPrice = Number(item.original_unit_price ?? item.unit_price ?? 0)
       const quantity = Number(item.quantity ?? 0)
       const discountPercentage = Number(item.discount_percentage ?? 0)
@@ -1444,7 +1473,7 @@ watch(selectedParty, (party) => {
   }
 })
 
-// Recalcular preview cuando cambia el tipo de documento
+// Validar el comprobante y proponer la secuencia al cambiar el tipo.
 watch(() => form.document_type_id, (newId) => {
   // Validar compatibilidad emisor ↔ comprobante
   const selectedDoc = documentsTypes.value.find((d) => d.id === newId)
@@ -1464,10 +1493,6 @@ watch(() => form.document_type_id, (newId) => {
         ? sequenceOptions.value[0]?.value ?? ''
         : ''
     }
-  }
-
-  if (items.value.length > 0) {
-    fetchPreview()
   }
 })
 
@@ -1534,7 +1559,6 @@ onMounted(() => {
 watch(() => form.fiscal_jurisdiction_id, () => {
   manualIibbAmount.value = null
   manualIibbReason.value = ''
-  if (items.value.length) fetchPreview()
 })
 
 // Restaurar secuencia cuando sequences se carga (edit mode)
@@ -1615,6 +1639,16 @@ const partyInfo = computed(() => {
   }
 })
 
+// Limitar las consultas simultáneas manteniendo el orden de los renglones.
+async function mapPriceBatches<T, R>(source: T[], resolve: (row: T) => Promise<R>) {
+  const rows = source.slice()
+  const results: R[] = []
+  for (let index = 0; index < rows.length && !previewDisposed; index += 4) {
+    results.push(...await Promise.all(rows.slice(index, index + 4).map(resolve)))
+  }
+  return results
+}
+
 async function resolvePartyPrice(productId: string, currencyCode = form.currency_code): Promise<number | null> {
   if (!form.party_id || !productId || !currencyCode) return null
 
@@ -1633,39 +1667,46 @@ async function resolvePartyPrice(productId: string, currencyCode = form.currency
 }
 watch(
   () => form.party_id,
-  async (newParty, oldParty) => {
-    partyIibbRegistrations.value = newParty
-      ? await fiscalService.getPartyIibbRegistrations(newParty)
-      : []
-    const currentJurisdictionExists = jurisdictionOptions.value.some(j => j.value === form.fiscal_jurisdiction_id)
-    if (!currentJurisdictionExists) {
-      form.fiscal_jurisdiction_id = selectableJurisdictionOptions.value.length === 1
-        ? selectableJurisdictionOptions.value[0]?.value ?? ''
-        : ''
-    }
-    manualIibbAmount.value = null
-    manualIibbReason.value = ''
-    if (preservesReferencedNotePrices.value) {
-      if (items.value.length) await fetchPreview()
-      return
-    }
-    if (!newParty || !oldParty || newParty === oldParty || !items.value.length) {
-      if (items.value.length) await fetchPreview()
-      return
-    }
-
-    await Promise.all(items.value.map(async (item) => {
-      const productId = item.product_id
-      if (!productId) return
-      const price = await resolvePartyPrice(productId)
-      if (price !== null) {
-        item.unit_price = price
-        item.net_subtotal_override = null
-        item.subtotal_override = null
-        item.discount_amount_override = null
+  async (newParty, oldParty, onCleanup) => {
+    let stale = false
+    onCleanup(() => { stale = true })
+    resolvingPrices.value++
+    try {
+      const registrations = newParty
+        ? await fiscalService.getPartyIibbRegistrations(newParty).catch(() => {
+            if (!stale && !previewDisposed) {
+              toast.add({ title: 'No se pudieron consultar las inscripciones de IIBB', description: 'Volvé a seleccionar el tercero y revisá la jurisdicción antes de guardar.', color: 'warning' })
+            }
+            return null
+          })
+        : []
+      if (stale) return
+      partyIibbRegistrations.value = registrations ?? []
+      const currentJurisdictionExists = jurisdictionOptions.value.some(j => j.value === form.fiscal_jurisdiction_id)
+      if (!currentJurisdictionExists && (registrations !== null || oldParty)) {
+        form.fiscal_jurisdiction_id = selectableJurisdictionOptions.value.length === 1
+          ? selectableJurisdictionOptions.value[0]?.value ?? ''
+          : ''
       }
-    }))
-    await fetchPreview()
+      manualIibbAmount.value = null
+      manualIibbReason.value = ''
+      if (preservesReferencedNotePrices.value || !newParty || !oldParty || newParty === oldParty || !items.value.length) return
+      const currency = form.currency_code
+      await mapPriceBatches(items.value, async (item) => {
+        const productId = item.product_id
+        if (!productId || stale || currency !== form.currency_code) return
+        const price = await resolvePartyPrice(productId)
+        if (stale || currency !== form.currency_code) return
+        if (price !== null) {
+          item.unit_price = price
+          item.net_subtotal_override = null
+          item.subtotal_override = null
+          item.discount_amount_override = null
+        }
+      })
+    } finally {
+      resolvingPrices.value--
+    }
   },
   { immediate: true }
 )
@@ -1674,46 +1715,50 @@ async function addItems(products: any[]) {
   if (addingProducts.value) return
   addingProducts.value = true
   try {
-    const additions = await Promise.all(products
-      .filter(prod => prod?.product_id)
-      .map(async (prod) => {
-        const quantity = 1
-        const matchingPrice = prod.prices?.find((price: any) => price.code === form.currency_code)
-        const partyPrice = await resolvePartyPrice(prod.product_id)
-        const unitPrice = partyPrice ?? matchingPrice?.amount ?? 0
-        const lacksCurrencyPrice = partyPrice === null && !matchingPrice && prod.prices?.length > 0
+    const party = form.party_id
+    const currency = form.currency_code
+    const additions = await mapPriceBatches(products.filter(prod => prod?.product_id), async (prod) => {
+      const quantity = 1
+      const matchingPrice = prod.prices?.find((price: any) => price.code === form.currency_code)
+      const partyPrice = await resolvePartyPrice(prod.product_id)
+      const unitPrice = partyPrice ?? matchingPrice?.amount ?? 0
+      const lacksCurrencyPrice = partyPrice === null && !matchingPrice && prod.prices?.length > 0
 
-        return {
-          lacksCurrencyPrice,
-          productName: prod.product_name,
-          item: {
-            product_id: prod.product_id,
-            warehouse_id: singleWarehouseForProduct(prod.product_id),
-            variant_id: prod.variant_id ?? null,
-            variant_name: prod.variant_name ?? null,
-            product_name: prod.product_name,
-            item_instructions: '',
-            instructions_expanded: false,
-            quantity,
-            purchase_unit_id: props.moduleCode === 'PURCHASES' ? (prod.purchase_unit_id ?? null) : null,
-            unit_conversion_factor: props.moduleCode === 'PURCHASES' ? Number(prod.purchase_to_stock_factor ?? 1) : 1,
-            stock_quantity: props.moduleCode === 'PURCHASES' ? quantity * Number(prod.purchase_to_stock_factor ?? 1) : quantity,
-            unit_price: unitPrice,
-            discount_percentage: 0,
-            net_subtotal_override: null,
-            subtotal_override: null,
-            discount_amount_override: null,
-            price: quantity * unitPrice,
-            subtotal: quantity * unitPrice,
-            taxes: [],
-            total_taxes: 0,
-            total: quantity * unitPrice,
-            tax_preview_ready: false
-          }
+      return {
+        lacksCurrencyPrice,
+        productName: prod.product_name,
+        item: {
+          product_id: prod.product_id,
+          warehouse_id: singleWarehouseForProduct(prod.product_id),
+          variant_id: prod.variant_id ?? null,
+          variant_name: prod.variant_name ?? null,
+          product_name: prod.product_name,
+          item_instructions: '',
+          instructions_expanded: false,
+          quantity,
+          purchase_unit_id: props.moduleCode === 'PURCHASES' ? (prod.purchase_unit_id ?? null) : null,
+          unit_conversion_factor: props.moduleCode === 'PURCHASES' ? Number(prod.purchase_to_stock_factor ?? 1) : 1,
+          stock_quantity: props.moduleCode === 'PURCHASES' ? quantity * Number(prod.purchase_to_stock_factor ?? 1) : quantity,
+          unit_price: unitPrice,
+          discount_percentage: 0,
+          net_subtotal_override: null,
+          subtotal_override: null,
+          discount_amount_override: null,
+          price: quantity * unitPrice,
+          subtotal: quantity * unitPrice,
+          taxes: [],
+          total_taxes: 0,
+          total: quantity * unitPrice,
+          tax_preview_ready: false
         }
-      }))
+      }
+    })
 
-    if (!additions.length) return
+    if (previewDisposed || !additions.length) return
+    if (party !== form.party_id || currency !== form.currency_code) {
+      toast.add({ title: 'Cambió el tercero o la moneda', description: 'Volvé a agregar los productos para usar los precios vigentes.', color: 'warning' })
+      return
+    }
 
     items.value.push(...additions.map(addition => addition.item))
     const productsWithoutCurrencyPrice = additions.filter(addition => addition.lacksCurrencyPrice)
@@ -1734,7 +1779,6 @@ async function addItems(products: any[]) {
 
 function removeItem(index: number) {
   items.value.splice(index, 1)
-  fetchPreview()
 }
 
 function updateItemWarehouse(index: number, warehouseId: string | null) {
@@ -1742,7 +1786,8 @@ function updateItemWarehouse(index: number, warehouseId: string | null) {
   if (item) item.warehouse_id = warehouseId
 }
 
-function submit() {
+async function submit(): Promise<void> {
+  if (props.loading || previewDisposed || submittingPreview) return
   if (addingProducts.value) {
     toast.add({ title: 'Agregando productos', description: 'Esperá a que terminen de cargarse antes de guardar.', color: 'info' })
     return
@@ -1806,6 +1851,22 @@ function submit() {
       color: 'warning'
     })
     return
+  }
+  if (resolvingPrices.value) {
+    toast.add({ title: 'Actualizando precios e impuestos', description: 'Esperá a que termine el cálculo antes de guardar.', color: 'info' })
+    return
+  }
+  const key = previewKey.value
+  if (key && key !== appliedKey) {
+    submittingPreview = true
+    const ready = await fetchPreview().finally(() => { submittingPreview = false })
+    if (previewDisposed || props.loading) return
+    if (!ready || key !== previewKey.value || resolvingPrices.value || addingProducts.value) {
+      toast.add({ title: 'No se pudo actualizar el cálculo', description: 'Revisá los importes y volvé a guardar.', color: 'warning' })
+      return
+    }
+    // Volver a validar también los campos que no intervienen en el cálculo.
+    return submit()
   }
   // Usar el payload del último preview para enviar al backend
   const previewPayload = lastPreview.value?.document
