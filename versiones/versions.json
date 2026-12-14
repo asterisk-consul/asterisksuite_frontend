@@ -1,5 +1,24 @@
 [
  {
+  "version": "0.196.1-alpha",
+  "date": "2026-12-14",
+  "stage": "alpha",
+  "notes": "Reducir las consultas repetidas al crear y editar facturas y el consumo de memoria al revisar temporizadores de CRM. El tiempo registrado en cada tarea excluye la espera entre el vencimiento y el cierre automático.",
+  "changes": [
+   { "type": "perf", "scope": "invoices", "title": "Evitar cálculos de impuestos repetidos y limitar las consultas simultáneas de precios en facturas de venta y compra" },
+   { "type": "fix", "scope": "invoices", "title": "Descartar resultados anteriores al cambiar los importes y esperar el cálculo vigente antes de guardar" },
+   { "type": "perf", "scope": "crm", "title": "Revisar los temporizadores cada cinco minutos por defecto solo en empresas con CRM habilitado para escritura y crear un cliente Prisma temporal únicamente si hay vencimientos" },
+   { "type": "fix", "scope": "crm", "title": "Registrar el tiempo hasta el tope o el vencimiento del aviso de continuidad sin sumar la demora de la revisión automática" },
+   { "type": "perf", "scope": "treasury", "title": "Ejecutar los recordatorios de anticipos en un proceso separado y escalonar las revisiones de saldos, cheques y autorizaciones fiscales" },
+   { "type": "perf", "scope": "media", "title": "Leer los archivos por bloques al comprobar si un adjunto ya existe" },
+   { "type": "perf", "scope": "backend", "title": "Acotar la caché de empresas y asegurar el cierre de las conexiones temporales incluso si falla la desconexión de Prisma" },
+   { "type": "chore", "scope": "backend", "title": "Ampliar el diagnóstico de memoria con métricas de solicitudes, tareas programadas y clientes temporales, y alertar ante aumentos sostenidos del RSS" },
+   { "type": "docs", "scope": "erp", "title": "Actualizar las guías de facturación, temporizadores de tareas, notificaciones y diagnóstico de memoria" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Optimizar la carga de facturas y el uso de memoria en tareas programadas"
+ },
+ {
   "version": "0.196.0-alpha",
   "date": "2026-12-12",
   "stage": "alpha",
