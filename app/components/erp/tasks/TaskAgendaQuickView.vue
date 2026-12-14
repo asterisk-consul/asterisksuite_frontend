@@ -2,6 +2,7 @@
 import { useTasksService, type TaskComment, type TaskRecord } from '~/modulos/erp/tasks/tasks.service'
 import { taskRelationLabel } from '~/modulos/erp/tasks/task-display.utils'
 import { usePhotosService } from '~/modulos/logistica/media/photos/photos.service'
+import TaskLinkedText from './TaskLinkedText.vue'
 import type { MediaAttachment } from '~/modulos/logistica/media/photos/photos.types'
 
 const props = defineProps<{ task: TaskRecord }>()
@@ -138,7 +139,7 @@ onScopeDispose(() => controller?.abort())
                 <time :datetime="comment.created_at" class="text-xs text-muted">{{ commentDateFormatter.format(new Date(comment.created_at)) }}</time>
                 <span v-if="comment.edited_at" class="text-xs text-muted">Editado</span>
               </div>
-              <p class="mt-1 whitespace-pre-wrap text-sm wrap-anywhere">{{ comment.content }}</p>
+              <TaskLinkedText :text="comment.content" class="mt-1" />
             </div>
           </li>
         </ul>

@@ -43,6 +43,9 @@ const loading = ref(true)
 const factura = computed(() => documentsPurchasesStore.current)
 const company = computed(() => companiesStore.current)
 const category = computed(() => factura.value?.document_types?.category)
+const isOwnerOrAdmin = computed(() => ['OWNER', 'ADMIN'].includes(String(auth.selectedCompany?.role ?? '').toUpperCase()))
+const canReadAttachments = computed(() => isOwnerOrAdmin.value || hasPermission('media.read'))
+const canManageAttachments = computed(() => canReadAttachments.value && (isOwnerOrAdmin.value || hasPermission('media.upload')))
 const canCreatePayment = computed(() => auth.selectedCompany?.role === 'OWNER' || hasPermission('payments.create'))
 const canUpdatePayments = computed(() => auth.selectedCompany?.role === 'OWNER' || hasPermission('payments.update'))
 const canApplyOpeningBalanceCredit = computed(() => Boolean(
@@ -242,11 +245,12 @@ const { shortcutKeys } = useDocumentDetailShortcuts(primaryActions, [
             @changed="documentsPurchasesStore.fetchOne(route.params.id as string)"
           />
           <UiAttachmentManager
-            v-if="factura"
+            v-if="factura && canReadAttachments"
             class="mt-4"
             entity-type="document"
             :entity-id="factura.id"
-            :readonly="!isDraft"
+            :readonly="!canManageAttachments"
+            :allow-upload="canManageAttachments"
           />
           <div v-else-if="loading" class="p-10 text-center">Cargando...</div>
         </UPageBody>

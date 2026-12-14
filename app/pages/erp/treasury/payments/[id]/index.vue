@@ -11,6 +11,7 @@ import type { Payment } from '~/modulos/erp/payments/types/payments.types'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useDocumentDetailShortcuts } from '~/modulos/erp/documents/composables/useDocumentDetailShortcuts'
+import TaskFollowUpButton from '~/components/erp/tasks/TaskFollowUpButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -679,6 +680,15 @@ const confirmRemoveApplication = async () => {
       :description="paymentPageDescription"
     >
       <template #links>
+        <TaskFollowUpButton
+          v-if="currentPayment"
+          type="PAYMENT"
+          :record-id="currentPayment.id"
+          :record-title="`${currentPayment.type === 'COLLECTION' ? 'Cobro' : currentPayment.type === 'EXPENSE' ? 'Egreso' : 'Pago'} N.º ${currentPayment.number}`"
+          :party-id="currentPayment.party_id"
+          :party-name="currentPayment.party?.name"
+          :record-date="currentPayment.date"
+        />
         <PaymentStatusIndicator
           v-if="currentPayment"
           :status="currentPayment.status"

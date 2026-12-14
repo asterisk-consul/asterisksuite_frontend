@@ -3,6 +3,7 @@ import DocumentAssignment from './DocumentAssignment.vue'
 import DocumentAuditorAssignment from './DocumentAuditorAssignment.vue'
 import DocumentActivityTimeline from './DocumentActivityTimeline.vue'
 import DocumentReference from './DocumentReference.vue'
+import TaskFollowUpButton from '~/components/erp/tasks/TaskFollowUpButton.vue'
 import { getStatusLabel, getStatusColor, getStatusDescription, type BadgeColor } from '~/modulos/erp/documents/types/document-statuses'
 import { useDocumentPermissions } from '~/modulos/erp/documents/composables/useDocumentPermissions'
 import { useAuthStore } from '~/modulos/auth/auth.store'
@@ -87,16 +88,27 @@ function resolveDocLink(doc: any): string {
           :reference="document.descrip?.trim() || document.ref"
         />
       </div>
-      <UPopover v-if="statusDescription" :ui="{ content: 'w-72' }">
-        <UBadge :label="statusLabel" :color="statusColor" variant="subtle" size="lg" class="cursor-help" />
-        <template #content>
-          <div class="p-3">
-            <p class="text-sm font-semibold">{{ statusLabel }}</p>
-            <p class="text-xs text-muted mt-1">{{ statusDescription }}</p>
-          </div>
-        </template>
-      </UPopover>
-      <UBadge v-else :label="statusLabel" :color="statusColor" variant="subtle" size="lg" />
+      <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <TaskFollowUpButton
+          v-if="document.id && document.document_types?.direction === 1 && ['ORDER', 'INVOICE'].includes(category ?? '')"
+          :type="category === 'ORDER' ? 'SALES_ORDER' : 'SALES_INVOICE'"
+          :record-id="document.id"
+          :record-title="`${document.document_types?.description ?? (category === 'ORDER' ? 'Orden de venta' : 'Factura')} #${docNumber}`"
+          :party-id="document.party_id"
+          :party-name="document.business_parties?.name"
+          :record-date="document.date"
+        />
+        <UPopover v-if="statusDescription" :ui="{ content: 'w-72' }">
+          <UBadge :label="statusLabel" :color="statusColor" variant="subtle" size="lg" class="cursor-help" />
+          <template #content>
+            <div class="p-3">
+              <p class="text-sm font-semibold">{{ statusLabel }}</p>
+              <p class="text-xs text-muted mt-1">{{ statusDescription }}</p>
+            </div>
+          </template>
+        </UPopover>
+        <UBadge v-else :label="statusLabel" :color="statusColor" variant="subtle" size="lg" />
+      </div>
     </div>
 
     <DocumentAssignment :key="document.id" :document-id="document.id" :assigned-to="document.assigned_to" />

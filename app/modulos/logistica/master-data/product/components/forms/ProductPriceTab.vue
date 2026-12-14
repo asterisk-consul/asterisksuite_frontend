@@ -1059,7 +1059,7 @@ watch(
             <UFormField label="Precio" required>
               <UTooltip text="Precio de venta del producto en esta moneda">
                 <template #text>Monto que el cliente paga por unidad</template>
-                <UInputNumber v-model="productPriceForm.price" placeholder="0.00" :min="0" />
+                <UInputNumber v-model="productPriceForm.price" placeholder="0.00" :min="0" :step="0.01" />
               </UTooltip>
             </UFormField>
 

@@ -12,9 +12,11 @@ import ProductPickerField from '~/components/erp/products/ProductPickerField.vue
 import { useCategoriesStore } from '~/modulos/almacen/categories/store/categories.store'
 import { useTagsStore } from '~/modulos/almacen/tags/store/tags.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
+import { useSupplierAccess } from '~/modulos/access-control/composables/useSupplierAccess'
 import { useCompanyRole } from '~/composables/useCompanyRole'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import QuoteAssignmentFields from './QuoteAssignmentFields.vue'
+import BusinessPartyModal from '~/modulos/logistica/master-data/bussiness-parties/components/BusinnesPartyModal.vue'
 import type { QuoteAssignmentInput } from '~/modulos/international-operations/types/international-operations.types'
 
 interface Props {
@@ -40,6 +42,7 @@ const categoriesStore = useCategoriesStore()
 const tagsStore = useTagsStore()
 const { hasPermission, fetchMyPermissionsIfNeeded } = useRoles()
 const { isOwnerOrAdmin } = useCompanyRole()
+const { canCreateSupplier } = useSupplierAccess()
 const auth = useAuthStore()
 const docTypes = useDocumentTypes()
 const { init: initCurrencies, codeSelectItems: currencyOptions } = useCurrencies()
@@ -52,6 +55,7 @@ const remoteParties = ref<BusinessParty[]>([])
 const selectedPartyFallback = ref<BusinessParty | null>(null)
 const partySearch = ref('')
 const partySearching = ref(false)
+const showCreateSupplierModal = ref(false)
 let partySearchTimer: ReturnType<typeof setTimeout> | undefined
 let partySearchController: AbortController | undefined
 let partySearchRequestId = 0
@@ -230,8 +234,20 @@ async function loadProductTaxonomies() {
 }
 
 function updateProductTaxonomyFilters(filters: { categoryIds: string[], tagIds: string[], query: string }) {
-  productTaxonomyFilters.value = { categoryIds: filters.categoryIds, tagIds: filters.tagIds }
+  // ProductPickerField ya actualiza categoryIds/tagIds mediante v-model.
+  // Reemplazar el objeto acá vuelve a disparar su watcher profundo en bucle.
   searchProducts(filters.query, true)
+}
+
+function handleSupplierCreated(party: BusinessParty) {
+  partySearchRequestId += 1
+  if (partySearchTimer) clearTimeout(partySearchTimer)
+  partySearchController?.abort()
+  partySearching.value = false
+  remoteParties.value = [party, ...remoteParties.value.filter(current => current.id !== party.id)]
+  selectedPartyFallback.value = party
+  form.party_id = party.id
+  partySearch.value = ''
 }
 
 watch(partySearch, value => searchParties(value))
@@ -375,16 +391,28 @@ const handleSubmit = async () => {
 
           <div class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
             <UFormField label="Proveedor" required class="min-w-0 md:col-span-2">
-              <USelectMenu
-                v-model="selectedParty"
-                :items="partyOptions"
-                v-model:search-term="partySearch"
-                placeholder="Buscar proveedor por nombre o CUIT..."
-                :loading="partySearching"
-                searchable
-                class="w-full min-w-0"
-                :disabled="loading"
-              />
+              <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
+                <USelectMenu
+                  v-model="selectedParty"
+                  :items="partyOptions"
+                  v-model:search-term="partySearch"
+                  placeholder="Buscar proveedor por nombre o CUIT..."
+                  :loading="partySearching"
+                  searchable
+                  class="w-full min-w-0 flex-1"
+                  :disabled="loading"
+                />
+                <UButton
+                  v-if="canCreateSupplier"
+                  label="Nuevo proveedor"
+                  icon="i-lucide-user-plus"
+                  color="neutral"
+                  variant="outline"
+                  class="justify-center sm:shrink-0"
+                  :disabled="loading"
+                  @click="showCreateSupplierModal = true"
+                />
+              </div>
             </UFormField>
 
             <UFormField label="Tipo de documento" required class="min-w-0">
@@ -531,4 +559,11 @@ const handleSubmit = async () => {
       </div>
     </template>
   </UModal>
+
+  <BusinessPartyModal
+    v-model:open="showCreateSupplierModal"
+    :allowed-types="['SUPPLIER']"
+    header-title="Nuevo proveedor"
+    @success="handleSupplierCreated"
+  />
 </template>

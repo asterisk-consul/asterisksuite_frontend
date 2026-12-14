@@ -33,6 +33,9 @@ const canReadPaymentDetails = computed(() =>
   ['OWNER', 'ADMIN'].includes(String(auth.selectedCompany?.role ?? '').toUpperCase())
   || hasPermission('payments.read'),
 )
+const isOwnerOrAdmin = computed(() =>
+  ['OWNER', 'ADMIN'].includes(String(auth.selectedCompany?.role ?? '').toUpperCase()),
+)
 
 const {
   current: operation,
@@ -324,13 +327,13 @@ const canEditQuoteDocument = (quote: OperationQuoteRelation) =>
   && [0, 1].includes(Number(quote.document?.status))
   && canDocument('purchases', 'QUOTE', 'update')
 const canReadQuoteAttachments = computed(() =>
-  String(auth.selectedCompany?.role ?? '').toUpperCase() === 'OWNER'
+  isOwnerOrAdmin.value
   || hasPermission('media.read'),
 )
-const canUploadQuoteAttachments = (quote: OperationQuoteRelation) =>
+const canManageQuoteAttachments = computed(() =>
   canReadQuoteAttachments.value
-  && canEditQuoteDocument(quote)
-  && (String(auth.selectedCompany?.role ?? '').toUpperCase() === 'OWNER' || hasPermission('media.upload'))
+  && (isOwnerOrAdmin.value || hasPermission('media.upload')),
+)
 const toggleQuoteAttachments = (quoteId: string) => {
   quoteAttachmentsOpenId.value = quoteAttachmentsOpenId.value === quoteId ? null : quoteId
 }
@@ -2155,9 +2158,9 @@ const scrollTo = (sectionId: string) => {
                 entity-type="document"
                 :entity-id="quote.document_id"
                 heading="Archivos del presupuesto"
-                hint="Adjuntá imágenes o PDF a esta propuesta de compra."
-                :readonly="!canUploadQuoteAttachments(quote)"
-                :allow-upload="canUploadQuoteAttachments(quote)"
+                hint="Adjuntá o quitá imágenes y PDF. Los archivos no modifican los importes del presupuesto."
+                :readonly="!canManageQuoteAttachments"
+                :allow-upload="canManageQuoteAttachments"
                 :default-expanded="true"
               />
             </div>

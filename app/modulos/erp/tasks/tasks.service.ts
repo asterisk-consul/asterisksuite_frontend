@@ -36,6 +36,41 @@ export interface TaskCategory extends Omit<TaskLabel, 'name'> {
 
 export type TaskPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
 
+export type TaskErpRecordType = 'SALES_ORDER' | 'SALES_INVOICE' | 'PAYMENT' | 'CHECK'
+
+export interface TaskErpRecord {
+  id: string
+  type: TaskErpRecordType
+  title: string
+  status: string
+  date: string | null
+  href: string | null
+  party_id: string | null
+  party_name: string | null
+  amount?: string | null
+  paid_amount?: string | null
+  currency_code?: string | null
+  linked_tasks?: TaskErpLinkedTask[]
+  already_linked_to_current_task?: boolean
+}
+
+export interface TaskErpLink extends TaskErpRecord {
+  link_id: string
+  linked_at: string
+}
+
+export interface TaskErpLinkedTask {
+  id: string
+  title: string
+  task_number: number
+  task_key: string
+  board_id: string
+  board_name: string
+  column_name: string
+  completed: boolean
+  linked_at: string
+}
+
 export interface TaskRelatedRecord {
   id: string
   task_number: number
@@ -382,6 +417,11 @@ export const useTasksService = () => ({
   convertChecklistItemToTask: (id: string) => $fetch<{ id: string }>(`/api/backend/erp/tasks/checklist-items/${id}/convert-to-task`, { method: 'POST' }),
   createSubtask: (taskId: string, body: { title: string; category_id?: string | null }) => $fetch<{ id: string; title: string; board_id: string; column_id: string; parent_task_id: string; task_number: number; completed_at: string | null }>(`/api/backend/erp/tasks/${taskId}/subtasks`, { method: 'POST', body }),
   getTaskRelationCandidates: (taskId: string, search = '') => $fetch<TaskRelationCandidate[]>(`/api/backend/erp/tasks/${taskId}/relations/candidates`, { query: search ? { search } : undefined }),
+  getTaskErpLinks: (taskId: string) => $fetch<TaskErpLink[]>(`/api/backend/erp/tasks/${taskId}/erp-links`),
+  getTasksForErpRecord: (type: TaskErpRecordType, recordId: string) => $fetch<TaskErpLinkedTask[]>(`/api/backend/erp/tasks/erp-links/record/${type}/${recordId}/tasks`),
+  getTaskErpLinkCandidates: (taskId: string, type: TaskErpRecordType, search = '') => $fetch<TaskErpRecord[]>(`/api/backend/erp/tasks/${taskId}/erp-links/candidates`, { query: { type, ...(search ? { search } : {}) } }),
+  createTaskErpLink: (taskId: string, type: TaskErpRecordType, record_id: string) => $fetch<TaskErpLink>(`/api/backend/erp/tasks/${taskId}/erp-links`, { method: 'POST', body: { type, record_id } }),
+  deleteTaskErpLink: (taskId: string, linkId: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/${taskId}/erp-links/${linkId}`, { method: 'DELETE' }),
   createTaskRelation: (taskId: string, related_task_id: string, relation_type: TaskRelationInputType) => $fetch(`/api/backend/erp/tasks/${taskId}/relations`, { method: 'POST', body: { related_task_id, relation_type } }),
   deleteTaskRelation: (taskId: string, relatedTaskId: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/${taskId}/relations/${relatedTaskId}`, { method: 'DELETE' }),
   getByParty: (partyId: string, limit = 100) => $fetch<TaskRecord[]>(`/api/backend/erp/tasks/by-party/${partyId}`, { query: { limit } }),

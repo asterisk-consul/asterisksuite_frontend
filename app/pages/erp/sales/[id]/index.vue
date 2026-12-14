@@ -36,7 +36,7 @@ import { getOrderFlowPresentation } from '~/modulos/erp/documents/orden-venta/or
 const store = useDocumentsSalesStore()
 const companiesStore = useCompaniesStore()
 const auth = useAuthStore()
-const { fetchMyPermissionsIfNeeded } = useRoles()
+const { hasPermission, fetchMyPermissionsIfNeeded } = useRoles()
 const route = useRoute()
 const router = useRouter()
 const { printElement } = usePrint()
@@ -74,6 +74,9 @@ const assigneeOptions = computed(() => [
 ])
 const doc = computed(() => store.current)
 const company = computed(() => companiesStore.current)
+const isOwnerOrAdmin = computed(() => ['OWNER', 'ADMIN'].includes(String(auth.selectedCompany?.role ?? '').toUpperCase()))
+const canReadAttachments = computed(() => isOwnerOrAdmin.value || hasPermission('media.read'))
+const canManageAttachments = computed(() => canReadAttachments.value && (isOwnerOrAdmin.value || hasPermission('media.upload')))
 const category = computed(() => doc.value?.document_types?.category ?? undefined)
 const isSalesOrder = computed(() => category.value === 'ORDER' || doc.value?.document_types?.code === 'OV')
 const isSalesInvoice = computed(() => category.value === 'INVOICE')
@@ -437,10 +440,11 @@ watch(confirmModalOpen, async (open) => {
           description="En este estado podés consultar la información operativa de la orden, pero no sus precios, totales ni comisiones."
         />
         <UiAttachmentManager
-          v-if="doc"
+          v-if="doc && canReadAttachments"
           entity-type="document"
           :entity-id="doc.id"
-          :readonly="Number(doc.status) !== 0"
+          :readonly="!canManageAttachments"
+          :allow-upload="canManageAttachments"
         />
       </div>
   </UPage>

@@ -1,17 +1,6 @@
 <script setup lang="ts">
 import { usePhotosService } from '~/modulos/logistica/media/photos/photos.service'
-interface Photo {
-  id: string
-  photo_type: string
-  file_id: string
-  url: string
-  thumb_url: string
-  medium_url: string
-  download_url?: string
-  file_name: string
-  file_size: number
-  mime_type?: string
-}
+import type { MediaPhoto } from '~/modulos/logistica/media/photos/photos.types'
 
 interface Props {
   entityType: string
@@ -28,26 +17,34 @@ const emit = defineEmits<{
   deleted: [photoId: string]
 }>()
 
-const photos = ref<Photo[]>([])
+const photos = ref<MediaPhoto[]>([])
 const photosService = usePhotosService()
+const toast = useToast()
 const loading = ref(false)
-const selectedPhoto = ref<Photo | null>(null)
+const deletingPhotoId = ref<string | null>(null)
+const selectedPhoto = ref<MediaPhoto | null>(null)
 const previewUrl = ref<string | null>(null)
 const previewLoading = ref(false)
 const previewError = ref('')
 const thumbnailUrls = ref<Record<string, string>>({})
+let thumbnailLoad = 0
 
 function clearThumbnailUrls() {
+  thumbnailLoad++
   Object.values(thumbnailUrls.value).forEach(url => URL.revokeObjectURL(url))
   thumbnailUrls.value = {}
 }
 
-async function loadThumbnails(items: Photo[]) {
+async function loadThumbnails(items: MediaPhoto[]) {
   clearThumbnailUrls()
+  const currentLoad = thumbnailLoad
   await Promise.all(items.filter(isImage).map(async (photo) => {
     try {
-      const blob = await photosService.getMediaBlob(photo.thumb_url || photo.url)
-      if (blob.size) thumbnailUrls.value[photo.id] = URL.createObjectURL(blob)
+      const originalUrl = `/api/media/files/${photo.file_id}/view`
+      const blob = photo.thumb_url
+        ? await photosService.getMediaBlob(photo.thumb_url).catch(() => photosService.getMediaBlob(originalUrl))
+        : await photosService.getMediaBlob(originalUrl)
+      if (currentLoad === thumbnailLoad && blob.size) thumbnailUrls.value[photo.id] = URL.createObjectURL(blob)
     } catch {
       // Se conserva el icono del archivo si no puede generarse la miniatura.
     }
@@ -70,13 +67,16 @@ const previewOpen = computed({
   },
 })
 
-async function openPreview(photo: Photo) {
+async function openPreview(photo: MediaPhoto) {
   selectedPhoto.value = photo
   previewLoading.value = true
   previewError.value = ''
   clearPreviewUrl()
   try {
-    const blob = await photosService.getMediaBlob(photo.medium_url || photo.url || `/api/media/files/${photo.file_id}/view`)
+    const originalUrl = `/api/media/files/${photo.file_id}/view`
+    const blob = photo.medium_url
+      ? await photosService.getMediaBlob(photo.medium_url).catch(() => photosService.getMediaBlob(originalUrl))
+      : await photosService.getMediaBlob(originalUrl)
     if (!blob.size) throw new Error('El servidor devolvió un archivo vacío')
     if (!Number(photo.file_size)) photo.file_size = blob.size
     if (blob.type && (!photo.mime_type || photo.mime_type === 'application/octet-stream')) {
@@ -90,11 +90,17 @@ async function openPreview(photo: Photo) {
   }
 }
 
+async function refreshPhotos() {
+  const items = await photosService.findMediaByEntity(props.entityType, props.entityId)
+  photos.value = items
+  void loadThumbnails(items)
+  return items
+}
+
 async function loadPhotos() {
   loading.value = true
   try {
-    photos.value = await photosService.findMediaByEntity(props.entityType, props.entityId)
-    await loadThumbnails(photos.value)
+    await refreshPhotos()
   } catch (e) {
     console.error(e)
   } finally {
@@ -108,16 +114,40 @@ onBeforeUnmount(() => {
   clearThumbnailUrls()
 })
 
-async function handleDelete(photoId: string) {
+async function handleDelete(photo: MediaPhoto) {
+  if (deletingPhotoId.value) return
+  const associationId = photo.photo_id || photo.id
+  deletingPhotoId.value = associationId
+  let deleteError: { data?: { message?: string }; message?: string } | undefined
   try {
-    await photosService.remove(photoId)
-    photos.value = photos.value.filter((p) => p.id !== photoId)
-    emit('deleted', photoId)
-    if (selectedPhoto.value?.id === photoId) {
-      selectedPhoto.value = null
+    await photosService.remove(associationId)
+  } catch (error) {
+    deleteError = error as typeof deleteError
+  }
+
+  try {
+    const refreshedPhotos = await refreshPhotos()
+    const stillAttached = refreshedPhotos.some(item => item.id === associationId || item.file_id === photo.file_id)
+    if (stillAttached) {
+      toast.add({
+        title: 'No se pudo quitar el adjunto',
+        description: deleteError?.data?.message || deleteError?.message || 'El archivo sigue vinculado. Volvé a intentar.',
+        color: 'error'
+      })
+      return
     }
-  } catch (e) {
-    console.error(e)
+
+    emit('deleted', associationId)
+    if (selectedPhoto.value?.file_id === photo.file_id) previewOpen.value = false
+    toast.add({ title: deleteError ? 'El adjunto ya no está en la lista' : 'Adjunto eliminado', color: 'success' })
+  } catch {
+    toast.add({
+      title: deleteError ? 'No se pudo quitar el adjunto' : 'No se pudo actualizar la lista de adjuntos',
+      description: deleteError?.data?.message || deleteError?.message || 'Volvé a abrir la galería para actualizarla.',
+      color: 'error'
+    })
+  } finally {
+    deletingPhotoId.value = null
   }
 }
 
@@ -129,9 +159,8 @@ function formatSize(value: number | string | null | undefined) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-const canAdd = computed(() => photos.value.length < props.maxFiles)
-const isImage = (photo: Photo) => photo.mime_type?.startsWith('image/') === true || /\.(jpe?g|png|webp|gif)$/i.test(photo.file_name || '')
-const isPdf = (photo: Photo) => photo.mime_type === 'application/pdf' || /\.pdf$/i.test(photo.file_name || '')
+const isImage = (photo: MediaPhoto) => photo.mime_type?.startsWith('image/') === true || /\.(jpe?g|png|webp|gif)$/i.test(photo.file_name || '')
+const isPdf = (photo: MediaPhoto) => photo.mime_type === 'application/pdf' || /\.pdf$/i.test(photo.file_name || '')
 
 defineExpose({ loadPhotos })
 </script>
@@ -156,21 +185,26 @@ defineExpose({ loadPhotos })
         :key="photo.id"
         class="flex items-center gap-3 rounded-lg border border-default bg-default p-3"
       >
-        <button class="size-16 shrink-0 overflow-hidden rounded-md bg-muted/40" type="button" @click="openPreview(photo)">
+        <button
+          class="size-16 shrink-0 overflow-hidden rounded-md bg-muted/40 text-muted hover:text-primary"
+          type="button"
+          :aria-label="`Vista previa de ${photo.file_name || 'archivo adjunto'}`"
+          @click="openPreview(photo)"
+        >
           <img v-if="isImage(photo) && thumbnailUrls[photo.id]"
           :src="thumbnailUrls[photo.id]"
           :alt="photo.file_name"
           class="w-full h-full object-cover"
           loading="lazy"
           />
-          <span v-else class="w-full h-full flex items-center justify-center text-error">
-            <UIcon name="i-lucide-file-text" class="size-8" />
+          <span v-else class="flex size-full items-center justify-center">
+            <UIcon :name="isImage(photo) ? 'i-lucide-image' : isPdf(photo) ? 'i-lucide-file-text' : 'i-lucide-file'" class="size-7" />
           </span>
         </button>
         <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-medium" :title="photo.file_name">{{ photo.file_name }}</p>
+          <p class="truncate text-sm font-medium" :title="photo.file_name">{{ photo.file_name || 'Archivo adjunto' }}</p>
           <p class="mt-1 text-xs text-muted">
-            {{ photo.mime_type === 'application/pdf' ? 'Documento PDF' : 'Imagen' }} · {{ formatSize(photo.file_size) }}
+            {{ isImage(photo) ? 'Imagen' : isPdf(photo) ? 'Documento PDF' : 'Archivo' }} · {{ formatSize(photo.file_size) }}
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-1">
@@ -196,7 +230,10 @@ defineExpose({ loadPhotos })
             size="xs"
             color="error"
             variant="ghost"
-            @click="handleDelete(photo.id)"
+            aria-label="Quitar adjunto"
+            :loading="deletingPhotoId === (photo.photo_id || photo.id)"
+            :disabled="deletingPhotoId !== null"
+            @click="handleDelete(photo)"
           />
         </div>
       </div>

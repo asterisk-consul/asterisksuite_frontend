@@ -15,11 +15,14 @@ import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-mod
 import { useTaskTimerStore } from '~/modulos/erp/tasks/task-timer.store'
 import { usePhotosService } from '~/modulos/logistica/media/photos/photos.service'
 import TaskDescriptionEditor from '~/components/erp/tasks/TaskDescriptionEditor.vue'
+import TaskCommentInput from '~/components/erp/tasks/TaskCommentInput.vue'
+import TaskLinkedText from '~/components/erp/tasks/TaskLinkedText.vue'
 import TaskHistoryPanel from '~/components/erp/tasks/TaskHistoryPanel.vue'
 import TaskTimerBoardPanel from '~/components/erp/tasks/TaskTimerBoardPanel.vue'
 import TaskDailyOverview from '~/components/erp/tasks/TaskDailyOverview.vue'
 import TaskNavigationDock from '~/components/erp/tasks/TaskNavigationDock.vue'
 import TaskWorkspaceHeader from '~/components/erp/tasks/TaskWorkspaceHeader.vue'
+import TaskErpLinks from '~/components/erp/tasks/TaskErpLinks.vue'
 
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Tareas | AsteriskSuite' })
@@ -250,6 +253,7 @@ const editingLabelColor = ref('warning')
 const commentDraft = ref('')
 const showBoardModal = ref(false)
 const showTaskModal = ref(false)
+const erpLinksPickerOpen = ref(false)
 const showDeleteModal = ref(false)
 const selectedTask = ref<TaskRecord | null>(null)
 const commentToDelete = ref<TaskComment | null>(null)
@@ -3589,6 +3593,7 @@ onBeforeUnmount(() => {
 
           <div v-if="canEditTask" class="flex flex-wrap gap-2">
             <UButton label="Cliente" icon="i-lucide-building-2" color="neutral" variant="outline" @click="toggleActionPanel('client')" />
+            <UButton v-if="selectedTask" label="Vincular ERP" icon="i-lucide-link-2" color="neutral" variant="outline" @click="erpLinksPickerOpen = true" />
             <UButton label="Añadir" icon="i-lucide-plus" color="neutral" variant="outline" @click="toggleActionPanel('add')" />
             <UButton v-if="!selectedTaskLabels.length" label="Etiquetas" icon="i-lucide-tag" color="neutral" variant="outline" @click="toggleActionPanel('labels')" />
             <UButton v-if="selectedTask" label="Checklist" icon="i-lucide-list-checks" color="neutral" variant="outline" @click="toggleActionPanel('checklist')" />
@@ -3656,6 +3661,8 @@ onBeforeUnmount(() => {
             </UPopover>
           </div>
           <p v-if="selectedBoardParty" class="text-xs text-muted">El cliente está fijado por este tablero.</p>
+
+          <TaskErpLinks v-if="selectedTask" v-model:open="erpLinksPickerOpen" :task-id="selectedTask.id" :can-edit="canEditTask" />
 
           <UModal :open="actionModalOpen" :title="actionPanelTitle" :ui="{ overlay: 'z-[10010]', content: activeActionPanel === 'labels' ? 'z-[10011] sm:max-w-sm' : ['category', 'priority', 'start', 'due'].includes(activeActionPanel ?? '') ? 'z-[10011] sm:max-w-md' : 'z-[10011] sm:max-w-2xl' }" @update:open="open => { if (!open) closeActionPanel() }">
             <template #header>
@@ -3998,7 +4005,7 @@ onBeforeUnmount(() => {
             <template #comments>
               <div class="flex min-w-0 flex-col gap-3 pt-3">
                 <template v-if="selectedTask && hasTaskPermission('tasks.comment')">
-                  <UTextarea v-model="commentDraft" :rows="3" maxlength="5000" placeholder="Escribí un comentario…" />
+                  <TaskCommentInput v-model="commentDraft" :rows="3" placeholder="Escribí un comentario…" />
                   <div class="flex justify-end"><UButton label="Publicar comentario" icon="i-lucide-send" size="sm" :loading="commentSaving" :disabled="!commentDraft.trim()" @click="addComment" /></div>
                 </template>
                 <p v-else-if="!selectedTask" class="rounded-lg bg-elevated/40 p-3 text-sm text-muted">Guardá la tarea para iniciar la conversación.</p>
@@ -4032,10 +4039,10 @@ onBeforeUnmount(() => {
                         </div>
                       </div>
                       <template v-if="editingCommentId === comment.id">
-                        <UTextarea v-model="commentEditDraft" :rows="4" maxlength="5000" :ui="{ root: 'w-full min-w-0', base: 'block w-full min-w-0 resize-y' }" aria-label="Editar comentario" />
+                        <TaskCommentInput v-model="commentEditDraft" :rows="4" label="Editar comentario" />
                         <div class="mt-2 flex justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="ghost" size="xs" :disabled="commentEditSaving" @click="cancelCommentEdit"/><UButton label="Guardar" icon="i-lucide-check" size="xs" :loading="commentEditSaving" :disabled="!commentEditDraft.trim()" @click="saveCommentEdit(comment)"/></div>
                       </template>
-                      <p v-else class="whitespace-pre-wrap break-words text-sm">{{ comment.content }}</p>
+                      <TaskLinkedText v-else :text="comment.content" />
                       <div v-if="comment.reactions?.length" class="mt-2 flex flex-wrap items-center gap-1.5">
                         <UTooltip v-for="reaction in comment.reactions ?? []" :key="reaction.emoji" :text="commentReactionTooltipText(comment.id, reaction.emoji, reaction.count)" :content="{ side: 'top', align: 'center', sideOffset: 6 }" :ui="{ content: 'max-w-72 whitespace-pre-line break-words text-left leading-5' }">
                           <button type="button" class="inline-flex h-7 items-center gap-1 rounded-full border px-2 text-sm transition-colors" :class="reaction.reacted_by_me ? 'border-primary/60 bg-primary/15 text-primary' : 'border-default bg-default/40 hover:bg-elevated'" :aria-label="`${reaction.emoji} ${reaction.count} reacciones${reaction.reacted_by_me ? ', tu reacción' : ''}`" :aria-pressed="reaction.reacted_by_me" :disabled="!!commentReactionSavingKey" @mouseenter="loadCommentReactionUsers(comment.id, reaction.emoji)" @focus="loadCommentReactionUsers(comment.id, reaction.emoji)" @click="toggleCommentReaction(comment, reaction.emoji)"><span>{{ reaction.emoji }}</span><span class="text-xs font-medium">{{ reaction.count }}</span></button>

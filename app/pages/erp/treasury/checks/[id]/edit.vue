@@ -10,6 +10,7 @@ import CheckForm from '~/modulos/erp/checks/components/CheckForm.vue'
 import type { BankAccountItem } from '~/modulos/erp/checks/components/CheckForm.vue'
 import { useIntercompanyTreasuryService } from '~/modulos/erp/treasury/intercompany-treasury.service'
 import type { Check, CheckRelatedPayment } from '~/modulos/erp/checks/types/checks.types'
+import TaskFollowUpButton from '~/components/erp/tasks/TaskFollowUpButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -33,6 +34,8 @@ const associatedPayments = computed(() => {
     .filter((payment): payment is CheckRelatedPayment => Boolean(payment))
   return [...new Map(payments.map(payment => [payment.id, payment])).values()]
 })
+const checkParty = computed(() => associatedPayments.value.find(payment => payment.party_id || payment.party)?.party ?? null)
+const checkPartyId = computed(() => associatedPayments.value.find(payment => payment.party_id || payment.party)?.party_id ?? checkParty.value?.id ?? null)
 const isAssociatedToPayment = computed(() => Boolean(check.value?.payment_id) || (check.value?.payment_allocations?.length ?? 0) > 0)
 const isReadOnly = computed(() => isAssociatedToPayment.value || check.value?.status === 'CLEARED')
 const readOnlyReason = computed(() => {
@@ -167,7 +170,19 @@ const handleSubmit = async (formData: CheckFormData) => {
     <AppPageHeader
       :title="isReadOnly ? 'Consultar cheque' : 'Editar cheque'"
       :description="isReadOnly ? 'Datos registrados del cheque' : 'Revisá la identificación bancaria, el importe, el emisor y el vencimiento'"
-    />
+    >
+      <template #links>
+        <TaskFollowUpButton
+          v-if="check"
+          type="CHECK"
+          :record-id="check.id"
+          :record-title="`Cheque N.º ${check.check_number} · ${check.bank_name}`"
+          :party-id="checkPartyId"
+          :party-name="checkParty?.name ?? check.issuer_name"
+          :record-date="check.due_date"
+        />
+      </template>
+    </AppPageHeader>
 
     <div v-if="loadingData" class="flex justify-center py-12">
       <ULoader />

@@ -1,5 +1,25 @@
 [
  {
+  "version": "0.197.0-alpha",
+  "date": "2026-12-14",
+  "stage": "alpha",
+  "notes": "Vinculá tareas del CRM con órdenes, facturas, pagos y cheques, consultá sus seguimientos sin duplicarlos y abrí cada vínculo desde su tarea o documento. Mejorá el historial de comentarios, los enlaces y bloques de código de las tareas, los adjuntos de comprobantes, los presupuestos internacionales y la carga de precios con centavos.",
+  "changes": [
+   { "type": "feat", "scope": "international-operations", "title": "Crear un proveedor desde Nuevo presupuesto y seleccionarlo al guardar" },
+   { "type": "fix", "scope": "international-operations", "title": "Evitar que el selector de productos se bloquee al cambiar categorías o etiquetas" },
+   { "type": "fix", "scope": "products", "title": "Conservar los centavos al cargar el precio de venta en la ficha del producto" },
+   { "type": "fix", "scope": "media", "title": "Excluir los adjuntos borrados al recargar y mostrar el nombre y la miniatura de los archivos activos" },
+   { "type": "feat", "scope": "media", "title": "Agregar o quitar adjuntos en comprobantes de compra y venta, incluidas órdenes de venta y cotizaciones confirmadas, según los permisos de archivos" },
+   { "type": "feat", "scope": "crm-erp", "title": "Vincular órdenes de venta, facturas, pagos y cheques con tareas desde ambos módulos y mostrar sus seguimientos existentes" },
+   { "type": "fix", "scope": "crm", "title": "Evitar vínculos duplicados y relacionar tareas de otros tableros de la misma empresa" },
+   { "type": "feat", "scope": "crm", "title": "Editar y eliminar comentarios propios, reaccionar con emojis y registrar esas acciones en el historial" },
+   { "type": "feat", "scope": "crm", "title": "Abrir tareas y documentos vinculados desde sus filas y reconocer enlaces, nombres visibles y bloques de código en las tareas" },
+   { "type": "docs", "scope": "crm-erp", "title": "Documentar el seguimiento CRM-ERP, las relaciones entre tareas, el historial, los bloques de código, los filtros de presupuestos, los precios con centavos y los adjuntos" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Integrar el seguimiento CRM con el ERP y mejorar adjuntos y presupuestos"
+ },
+ {
   "version": "0.196.1-alpha",
   "date": "2026-12-14",
   "stage": "alpha",
