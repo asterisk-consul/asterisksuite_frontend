@@ -26,7 +26,8 @@ const groups = computed(() => {
           : entry.permission === 'trash.read'
             ? isOwner.value || hasPermission(entry.permission)
             : !entry.permission || isOwnerOrAdmin.value || hasPermission(entry.permission)
-        const allowed = hasEntryPermission && (!entry.ownerOrAdminOnly || isOwnerOrAdmin.value)
+        const hasAnyEntryPermission = !entry.anyPermissions || isOwnerOrAdmin.value || entry.anyPermissions.some(hasPermission)
+        const allowed = hasEntryPermission && hasAnyEntryPermission && (!entry.ownerOrAdminOnly || isOwnerOrAdmin.value)
         const moduleAvailable = !entry.moduleCode
           || !activeCompanyId.value
           || platformModules.loadedCompanyId !== activeCompanyId.value

@@ -12,6 +12,7 @@ import { useAuthStore } from '~/modulos/auth/auth.store'
 definePageMeta({ middleware: ['auth'] })
 
 const auth = useAuthStore()
+const route = useRoute()
 if (!['PLATFORM_OWNER', 'PLATFORM_ADMIN'].includes(auth.user?.role ?? '')) {
   throw createError({ statusCode: 403, statusMessage: 'Acceso exclusivo para administradores de la plataforma' })
 }
@@ -25,6 +26,11 @@ const toast = useToast()
 const loading = ref(true)
 const saving = ref(false)
 const catalog = ref<Awaited<ReturnType<typeof api.catalog>>>([])
+const companyModules = computed(() => {
+  const optional = catalog.value.filter(module => !module.is_core)
+  const focused = optional.find(module => module.code === route.query.module)
+  return focused ? [focused, ...optional.filter(module => module !== focused)] : optional
+})
 const plans = ref<PlatformPlan[]>([])
 const companies = ref<PlatformCompanySubscription[]>([])
 const administrators = ref<PlatformAdministrator[]>([])
@@ -138,7 +144,12 @@ function hydrate() {
     }
   }
   if (!selectedPlanId.value) selectedPlanId.value = plans.value[0]?.id ?? null
-  if (!selectedCompanyId.value) selectedCompanyId.value = companies.value[0]?.id
+  if (!companies.value.some(company => company.id === selectedCompanyId.value)) {
+    const requestedCompanyId = route.query.company
+    selectedCompanyId.value = typeof requestedCompanyId === 'string' && requestedCompanyId
+      ? companies.value.find(company => company.id === requestedCompanyId)?.id
+      : companies.value[0]?.id
+  }
   if (!companyForm.planId) companyForm.planId = planOptions.value[0]?.value ?? ''
 }
 
@@ -686,6 +697,13 @@ onMounted(load)
                 />
               </div>
             </template>
+            <UAlert
+              v-if="route.query.company && !selectedCompany"
+              color="warning"
+              variant="subtle"
+              title="La empresa solicitada no está disponible"
+              description="Elegí una empresa de la lista para administrar sus módulos."
+            />
             <div v-if="selectedCompany" class="mb-4 flex flex-wrap items-center gap-2">
               <span class="font-medium">{{ selectedCompany.name }}</span>
               <UBadge :label="selectedCompany.subscription?.plan.name ?? 'Sin plan asignado'" color="neutral" variant="subtle" />
@@ -693,9 +711,10 @@ onMounted(load)
             </div>
             <div v-if="selectedCompany" class="grid gap-3 md:grid-cols-2">
               <div
-                v-for="module in catalog.filter((item) => !item.is_core)"
+                v-for="module in companyModules"
                 :key="module.code"
                 class="flex flex-col justify-between gap-3 rounded-lg border border-default p-4 sm:flex-row sm:items-center"
+                :class="{ 'border-primary bg-primary/5': module.code === route.query.module }"
               >
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">

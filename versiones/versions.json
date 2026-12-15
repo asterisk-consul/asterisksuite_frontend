@@ -1,5 +1,21 @@
 [
  {
+  "version": "0.198.0-alpha",
+  "date": "2026-12-15",
+  "stage": "alpha",
+  "notes": "Organizar la configuración de ARCA por empresa con acceso a la conexión de homologación, VEP registrados y permisos por rol. Facilitar la activación del módulo desde Planes y módulos.",
+  "changes": [
+   { "type": "feat", "scope": "arca", "title": "Reunir conexión de homologación, puntos de venta, VEP registrados y accesos en el centro de configuración de ARCA" },
+   { "type": "feat", "scope": "arca", "title": "Cambiar entre empresas con acceso existente y consultar el estado de ARCA de cada una" },
+   { "type": "feat", "scope": "arca", "title": "Asignar permisos independientes para consultar ARCA y administrar credenciales desde Roles y permisos" },
+   { "type": "fix", "scope": "arca", "title": "Respetar el modo solo lectura en la configuración y facilitar la activación del módulo por empresa" },
+   { "type": "fix", "scope": "navigation", "title": "Mostrar Conexión con ARCA en el submenú Fiscal e impuestos y abrir los VEP desde su pestaña" },
+   { "type": "docs", "scope": "arca", "title": "Actualizar la guía de activación, conexión y permisos de ARCA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Organizar ARCA por empresa con permisos y acceso a VEP"
+ },
+ {
   "version": "0.197.1-alpha",
   "date": "2026-12-15",
   "stage": "alpha",

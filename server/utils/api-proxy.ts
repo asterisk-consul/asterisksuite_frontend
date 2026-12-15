@@ -107,7 +107,7 @@ export async function apiProxy(
           Authorization: `Bearer ${token}`
         }),
         ...(options.contentType && { 'Content-Type': options.contentType }),
-        'x-tenant': tenant
+        ...(tenant !== 'public' && { 'x-tenant': tenant })
       }
     }
 

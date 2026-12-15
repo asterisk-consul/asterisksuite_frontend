@@ -19,6 +19,8 @@ export function resolveTenant(host: string | undefined, baseDomain: string | und
     // `dev` y los hosts comunes no identifican una empresa activa. En cambio,
     // empresa1.asterisksuite.localhost y sus equivalentes son contextos aislados.
     if (hostTenant && !['www', 'app', 'api', 'dev'].includes(hostTenant)) return hostTenant
+    // El host compartido puede abrirse sin una empresa seleccionada durante OAuth.
+    if (hostTenant === 'app' || hostTenant === 'dev') return cookieTenant || 'public'
   }
 
   // En desarrollo se puede abrir cada tenant en una pestaña aislada usando

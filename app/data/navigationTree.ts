@@ -833,7 +833,17 @@ export const navigationTree: DrilldownNode[] = [
         label: 'Fiscal e impuestos',
         icon: 'i-lucide-percent',
         to: '/settings/fiscal-config',
-        permission: 'companies.read'
+        permissions: ['companies.read', 'arca.read', 'arca.connections.manage'],
+        children: [
+          { label: 'Configuración fiscal', icon: 'i-lucide-landmark', to: '/settings/fiscal-config', permission: 'companies.read' },
+          {
+            label: 'Conexión con ARCA',
+            icon: 'i-lucide-badge-check',
+            to: '/settings/arca',
+            moduleCode: 'ARCA',
+            permissions: ['arca.read', 'arca.connections.manage']
+          }
+        ]
       },
       { label: 'Usuarios', icon: 'i-lucide-users', to: '/settings/users', permission: 'roles.read' },
       { label: 'Roles y permisos', icon: 'i-lucide-shield', to: '/settings/roles', permission: 'roles.read' },

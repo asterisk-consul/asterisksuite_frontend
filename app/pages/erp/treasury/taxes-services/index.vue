@@ -44,7 +44,7 @@ function clearDashboardDueFilter() {
   void router.replace({ query })
 }
 const activeView = ref<View>(initialView === 'recurring' || initialView === 'reports' ? initialView : 'pending')
-const pendingSection = ref<'obligations' | 'vep'>('obligations')
+const pendingSection = ref<'obligations' | 'vep'>(route.query.section === 'vep' ? 'vep' : 'obligations')
 const loading = ref(false)
 const saving = ref(false)
 const obligationsTableTarget = ref<HTMLElement | null>(null)
