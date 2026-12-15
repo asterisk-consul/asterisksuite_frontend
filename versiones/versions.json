@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.197.1-alpha",
+  "date": "2026-12-15",
+  "stage": "alpha",
+  "notes": "Ordenar el histórico de caja por fecha de impacto y mostrar el detalle de conciliación entre el saldo de sesión y el saldo de caja. Corregir el recálculo de cajas antiguas para conservar la apertura inicial sin duplicarla.",
+  "changes": [
+   { "type": "fix", "scope": "treasury", "title": "Ordenar el histórico de caja por fecha de impacto y reconstruir los saldos en esa secuencia" },
+   { "type": "fix", "scope": "treasury", "title": "Aclarar diferencias entre caja y sesión con el detalle de apertura, ingresos y egresos" },
+   { "type": "fix", "scope": "treasury", "title": "Conservar la apertura de la primera sesión al recalcular cajas antiguas y evitar duplicar saldos iniciales registrados" },
+   { "type": "docs", "scope": "treasury", "title": "Documentar el histórico, la conciliación y la apertura al recalcular cajas" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Corregir el histórico y la conciliación de saldos de caja"
+ },
+ {
   "version": "0.197.0-alpha",
   "date": "2026-12-14",
   "stage": "alpha",

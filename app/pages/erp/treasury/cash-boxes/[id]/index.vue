@@ -7,6 +7,7 @@ import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vu
 import { useCashBoxes } from '~/modulos/erp/cash-boxes/composables/useCashBoxes'
 import { useCashBoxMovements } from '~/modulos/erp/cash-box-movements/composables/useCashBoxMovements'
 import { cashBoxMovementColumns, getCashBoxMovementBadge } from '~/modulos/erp/cash-box-movements/movement-columns'
+import { buildCashBoxHistory, summarizeCashBoxSession, cashBoxDifference, movementDeltaInCents } from '~/modulos/erp/cash-box-movements/cash-box-history'
 import { useChecksService } from '~/modulos/erp/checks/service/checks.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useCompanyRole } from '~/composables/useCompanyRole'
@@ -53,7 +54,8 @@ useBreadcrumbEntityLabel(
   computed(() => box.value?.name)
 )
 
-const sorting = ref<SortingState>([])
+const sorting = ref<SortingState>([{ id: 'date', desc: true }])
+const activityLoaded = ref(false)
 const sessionUserNames = ref<Map<string, string>>(new Map())
 
 onMounted(async () => {
@@ -73,6 +75,7 @@ onMounted(async () => {
       fetchSessions(boxId),
       fetchMovements({ cash_box_id: boxId })
     ])
+    activityLoaded.value = true
   } catch (e) {
     console.error('[CashBoxDetail] Error fetching data:', e)
   }
@@ -200,7 +203,7 @@ const handleSession = async () => {
       toast.add({ title: 'Sesión cerrada', color: 'success' })
     }
     sessionModalOpen.value = false
-    await Promise.all([fetchOne(boxId), fetchCurrentSession(boxId), fetchSessions(boxId)])
+    await Promise.all([fetchOne(boxId), refreshCashBoxActivity(), fetchSessions(boxId)])
   } catch (e: any) {
     console.error('[CashBox] Error:', JSON.stringify(e?.data || e?.response?._data || e, null, 2))
     toast.add({
@@ -246,7 +249,11 @@ async function openMovementDetails(movement: CashBoxMovement) {
   movementDetailsLoading.value = true
   selectedMovementDetails.value = null
   try {
-    selectedMovementDetails.value = await getMovementDetails(boxId, movement.id)
+    const detail = await getMovementDetails(boxId, movement.id)
+    const balance = historyBalances.value.get(movement.id)
+    selectedMovementDetails.value = balance
+      ? { ...detail, balance_before: balance.before, balance_after: balance.after }
+      : detail
   } catch (error: any) {
     movementDetailsOpen.value = false
     toast.add({ title: 'No se pudo cargar el movimiento', description: error?.data?.message || error?.message, color: 'error' })
@@ -308,10 +315,15 @@ const cancelledMovements = computed(() => movementVisibility.value.cancelled)
 const visibleMovements = computed(() => showCancelledMovements.value
   ? movements.value
   : movementVisibility.value.active)
+const historyBalances = computed(() => buildCashBoxHistory(movements.value, balances.value))
+const displayedMovements = computed(() => visibleMovements.value.map(movement => {
+  const balance = historyBalances.value.get(movement.id)
+  return balance ? { ...movement, balance_before: balance.before, balance_after: balance.after } : movement
+}))
 
 const todayMovements = computed(() => {
   const todayDate = today()
-  return visibleMovements.value.filter((m) => {
+  return displayedMovements.value.filter((m) => {
     const moveDate = m.date?.split('T')[0]
     return moveDate === todayDate
   })
@@ -325,8 +337,28 @@ const sessionMovements = computed(() =>
   movements.value.filter(m => m.session_id === currentSession.value?.id)
 )
 
-const sessionIncome = computed(() => Number(currentSession.value?.total_income ?? 0))
-const sessionExpenses = computed(() => Number(currentSession.value?.total_expenses ?? 0))
+const sessionTotals = computed(() => currentSession.value && activityLoaded.value
+  ? summarizeCashBoxSession(movements.value, currentSession.value.id, box.value?.currency_code || 'ARS')
+  : { income: Number(currentSession.value?.total_income ?? 0), expenses: Number(currentSession.value?.total_expenses ?? 0) })
+const sessionIncome = computed(() => sessionTotals.value.income)
+const sessionExpenses = computed(() => sessionTotals.value.expenses)
+const sessionBalance = computed(() => cashBoxDifference(
+  Number(currentSession.value?.opening_balance ?? 0) + sessionIncome.value, sessionExpenses.value))
+const sessionReconciliation = computed(() => {
+  if (!activityLoaded.value || !currentSession.value) return null
+  const storedIncome = Number(currentSession.value.total_income)
+  const storedExpenses = Number(currentSession.value.total_expenses)
+  const difference = cashBoxDifference(currentCashBalance.value, sessionBalance.value)
+  const totalsDiffer = cashBoxDifference(storedIncome, sessionIncome.value) !== 0
+    || cashBoxDifference(storedExpenses, sessionExpenses.value) !== 0
+  const openedAt = new Date(currentSession.value.opened_at).getTime()
+  const otherMovements = movements.value.filter(movement =>
+    !movement.deleted_at && movement.currency_code === (box.value?.currency_code || 'ARS')
+    && movement.session_id !== currentSession.value?.id && movement.created_at
+    && new Date(movement.created_at).getTime() >= openedAt)
+  const otherNet = otherMovements.reduce((sum, movement) => sum + movementDeltaInCents(movement), 0) / 100
+  return { difference, totalsDiffer, storedIncome, storedExpenses, otherCount: otherMovements.length, otherNet }
+})
 
 type MovementOperation = 'MANUAL_CREDIT' | 'MANUAL_DEBIT' | 'CHECK_TO_CASH' | 'CASH_TO_OWN_CHECK'
 const movementModalOpen = ref(false)
@@ -422,11 +454,13 @@ watch(() => movementForm.operation, async (operation) => {
 })
 
 async function refreshCashBoxActivity() {
+  activityLoaded.value = false
   await Promise.all([
     fetchBalances(boxId),
     fetchCurrentSession(boxId),
     fetchMovements({ cash_box_id: boxId })
   ])
+  activityLoaded.value = true
 }
 
 async function saveMovement() {
@@ -590,15 +624,15 @@ const links = computed(() => [
         </div>
         <div>
           <p class="text-xs text-muted font-medium uppercase">Saldo apertura</p>
-          <p class="text-sm font-semibold">{{ formatCurrency(currentSession?.opening_balance ?? 0) }}</p>
+          <p class="text-sm font-semibold">{{ formatCurrency(currentSession?.opening_balance ?? 0, box.currency_code || 'ARS') }}</p>
         </div>
         <div>
           <p class="text-xs text-muted font-medium uppercase">Ingresos</p>
-          <p class="text-sm font-semibold text-success">+{{ formatCurrency(sessionIncome) }}</p>
+          <p class="text-sm font-semibold text-success">+{{ formatCurrency(sessionIncome, box.currency_code || 'ARS') }}</p>
         </div>
         <div>
           <p class="text-xs text-muted font-medium uppercase">Egresos</p>
-          <p class="text-sm font-semibold text-error">-{{ formatCurrency(sessionExpenses) }}</p>
+          <p class="text-sm font-semibold text-error">-{{ formatCurrency(sessionExpenses, box.currency_code || 'ARS') }}</p>
         </div>
       </div>
 
@@ -639,28 +673,54 @@ const links = computed(() => [
       <div class="p-4 rounded-xl border border-default bg-default">
         <p class="text-xs text-muted font-medium uppercase">Saldo apertura</p>
         <p class="text-xl font-bold mt-1">
-          {{ formatCurrency(currentSession?.opening_balance ?? box.opening_balance ?? 0) }}
+          {{ formatCurrency(currentSession?.opening_balance ?? box.opening_balance ?? 0, box.currency_code || 'ARS') }}
         </p>
       </div>
       <div class="p-4 rounded-xl border border-default bg-default">
         <p class="text-xs text-muted font-medium uppercase">Ingresos sesión</p>
-        <p class="text-xl font-bold mt-1 text-success">+{{ formatCurrency(sessionIncome) }}</p>
+        <p class="text-xl font-bold mt-1 text-success">+{{ formatCurrency(sessionIncome, box.currency_code || 'ARS') }}</p>
       </div>
       <div class="p-4 rounded-xl border border-default bg-default">
         <p class="text-xs text-muted font-medium uppercase">Egresos sesión</p>
-        <p class="text-xl font-bold mt-1 text-error">-{{ formatCurrency(sessionExpenses) }}</p>
+        <p class="text-xl font-bold mt-1 text-error">-{{ formatCurrency(sessionExpenses, box.currency_code || 'ARS') }}</p>
       </div>
       <div class="p-4 rounded-xl border border-default bg-default">
         <p class="text-xs text-muted font-medium uppercase">Saldo sesión</p>
         <p class="text-xl font-bold mt-1 text-primary">
           {{
-            formatCurrency(
-              Number(currentSession?.opening_balance ?? box.opening_balance ?? 0) +
-                sessionIncome -
-                sessionExpenses
-            )
+            formatCurrency(sessionBalance, box.currency_code || 'ARS')
           }}
         </p>
+      </div>
+    </div>
+
+    <div v-if="sessionReconciliation && (sessionReconciliation.difference !== 0 || sessionReconciliation.totalsDiffer)" class="rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-start gap-2">
+          <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-5 shrink-0 text-warning" />
+          <div>
+            <p class="font-semibold text-warning">Revisar conciliación de la sesión</p>
+            <p class="text-muted">
+              <template v-if="sessionReconciliation.difference !== 0">La caja y la sesión difieren en {{ formatCurrency(sessionReconciliation.difference, box?.currency_code || 'ARS') }}.</template>
+              <template v-else>Los totales guardados de la sesión difieren de sus movimientos.</template>
+            </p>
+          </div>
+        </div>
+        <UPopover>
+          <UButton label="Ver cálculo" icon="i-lucide-info" color="neutral" variant="outline" size="xs" />
+          <template #content>
+            <div class="max-w-sm space-y-2 p-4 text-sm">
+              <p class="font-semibold">Conciliación</p>
+              <p>Saldo de caja: {{ formatCurrency(currentCashBalance, box?.currency_code || 'ARS') }}</p>
+              <p>Saldo de apertura: {{ formatCurrency(currentSession?.opening_balance, box?.currency_code || 'ARS') }}</p>
+              <p>Saldo de sesión por movimientos: {{ formatCurrency(sessionBalance, box?.currency_code || 'ARS') }}</p>
+              <p>Ingresos y egresos guardados: {{ formatCurrency(sessionReconciliation.storedIncome, box?.currency_code || 'ARS') }} / {{ formatCurrency(sessionReconciliation.storedExpenses, box?.currency_code || 'ARS') }}</p>
+              <p>Ingresos y egresos por movimientos: {{ formatCurrency(sessionIncome, box?.currency_code || 'ARS') }} / {{ formatCurrency(sessionExpenses, box?.currency_code || 'ARS') }}</p>
+              <p>Movimientos cargados desde la apertura fuera de esta sesión: {{ sessionReconciliation.otherCount }} · Neto {{ formatCurrency(sessionReconciliation.otherNet, box?.currency_code || 'ARS') }}</p>
+              <p class="text-muted">Revisá el saldo de apertura y los movimientos vinculados a la sesión. Esta consulta no modifica los saldos guardados.</p>
+            </div>
+          </template>
+        </UPopover>
       </div>
     </div>
 
@@ -722,6 +782,7 @@ const links = computed(() => [
               />
             </div>
           </template>
+          <p class="mb-3 text-xs text-muted">Ordenado por fecha de impacto. Los saldos se muestran en esa secuencia.</p>
           <div v-if="visibleMovements.length === 0" class="text-center py-8 text-muted text-sm">
             <UIcon name="i-lucide-inbox" class="size-8 mx-auto mb-2 opacity-30" />
             {{ cancelledMovements.length ? 'No hay movimientos vigentes. Los anulados están ocultos.' : 'No hay movimientos registrados' }}
@@ -729,7 +790,7 @@ const links = computed(() => [
           <div v-else class="overflow-x-auto">
             <LogisticaTable
               :loading="false"
-              :data="visibleMovements"
+              :data="displayedMovements"
               :columns="columns"
               :filter-fields="filterFields"
               :sort-fields="sortFields"
