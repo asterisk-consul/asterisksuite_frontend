@@ -1,5 +1,42 @@
 [
  {
+  "version": "0.199.0-alpha",
+  "date": "2026-12-16",
+  "stage": "alpha",
+  "notes": "Administrar grupos de vendedores por empresa y usarlos en Comisiones de venta. Recordar la decisión sobre el recorrido de interfaz y abrir el menú lateral en modo Normal por defecto.",
+  "changes": [
+   {
+    "type": "feat",
+    "scope": "sales",
+    "title": "Crear y editar grupos de vendedores empleados o socios por empresa"
+   },
+   {
+    "type": "feat",
+    "scope": "reports",
+    "title": "Mostrar y filtrar los grupos configurados en Comisiones de venta multiempresa"
+   },
+   {
+    "type": "fix",
+    "scope": "interface",
+    "title": "Guardar por usuario el descarte o la apertura del recorrido de interfaz para evitar invitaciones repetidas"
+   },
+   {
+    "type": "fix",
+    "scope": "interface",
+    "title": "Usar el menú lateral Normal como valor inicial y actualizar la preferencia anterior por defecto"
+   },
+   {
+    "type": "docs",
+    "scope": "interface",
+    "title": "Documentar los grupos de vendedores, su uso en reportes y las preferencias de navegación"
+   }
+  ],
+  "contributors": [
+   "agustin"
+  ],
+  "message": "Configurar grupos de vendedores y recordar las preferencias de interfaz"
+ },
+ {
   "version": "0.198.0-alpha",
   "date": "2026-12-15",
   "stage": "alpha",

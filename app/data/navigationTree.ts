@@ -530,6 +530,7 @@ export const navigationTree: DrilldownNode[] = [
       { label: 'Resumen', icon: 'i-lucide-layout-dashboard', to: '/erp/rrhh', permission: 'employees.read' },
       { label: 'Empleados', icon: 'i-lucide-user', to: '/erp/rrhh/employees', permission: 'employees.read' },
       { label: 'Socios', icon: 'i-lucide-users', to: '/erp/rrhh/partners', permission: 'partners.read' },
+      { label: 'Grupos de vendedores', icon: 'i-lucide-users-round', to: '/erp/rrhh/seller-groups', permission: 'employees.read' },
       { label: 'Vales', icon: 'i-lucide-receipt', to: '/erp/rrhh/vales', permission: 'vales.read' },
       {
         label: 'Comisiones',

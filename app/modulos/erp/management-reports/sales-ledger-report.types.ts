@@ -66,7 +66,8 @@ export interface SalesLedgerRow {
   point_of_sale: string | null
   date: string
   seller_name: string
-  seller_group: 'SILLAS_HOTELERAS' | 'DISMO' | 'MERCADO_LIBRE' | null
+  seller_group: string | null
+  seller_group_name: string | null
   customer_name: string
   status: number
   currency_code: string
@@ -90,6 +91,7 @@ export interface SalesLedgerReport {
   total_rows: number
   available_rows: number
   metadata?: {
+    seller_group_labels: Record<string, string>
     covered_rows: number
     complete: boolean
     totals: Array<{ currency_code: string; total_amount: number; paid_amount: number }>

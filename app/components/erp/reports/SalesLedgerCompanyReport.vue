@@ -44,11 +44,6 @@ const viewExpanded = ref(false)
 const viewExpandLabel = computed(() => viewExpanded.value ? 'Salir de la vista expandida' : 'Expandir Comisiones de venta')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 const toast = useToast()
-const sellerGroupOptions = [
-  { label: 'Sillas hoteleras', value: 'SILLAS_HOTELERAS' },
-  { label: 'Dismo', value: 'DISMO' },
-  { label: 'Mercado Libre', value: 'MERCADO_LIBRE' },
-]
 const badgePalette = [
   { backgroundColor: '#205db3', color: '#deebff' },
   { backgroundColor: '#216b52', color: '#d5f3e6' },
@@ -64,14 +59,7 @@ function companyBadgeStyle(name: string) {
 }
 
 function groupBadgeStyle(group: SalesLedgerRow['seller_group']) {
-  return group === 'SILLAS_HOTELERAS' ? badgePalette[2]!
-    : group === 'DISMO' ? badgePalette[0]!
-      : group === 'MERCADO_LIBRE' ? badgePalette[3]!
-        : { backgroundColor: '#555b66', color: '#f0f1f3' }
-}
-
-function sellerGroupLabel(value: SalesLedgerRow['seller_group']) {
-  return sellerGroupOptions.find(option => option.value === value)?.label ?? 'Sin grupo'
+  return group ? companyBadgeStyle(group) : { backgroundColor: '#555b66', color: '#f0f1f3' }
 }
 
 function optionsFor(column: string) {
@@ -83,7 +71,8 @@ function optionsFor(column: string) {
 function groupFilterOptions() {
   const available = metadata.value?.filter_options.seller_group ?? []
   const selected = getTableFilterValue('seller_group')
-  return sellerGroupOptions.filter(option => available.includes(option.value) || option.value === selected)
+  const values = [...new Set([...available, ...(typeof selected === 'string' ? [selected] : [])])]
+  return values.map(value => ({ value, label: metadata.value?.seller_group_labels?.[value] ?? value }))
 }
 
 const exportOptions = computed(() => [
@@ -120,7 +109,7 @@ function getTableFilterQuery() {
     document_reference: getTableFilterValues('document_reference'),
     product_name: getTableFilterValues('product_names'),
     seller: getTableFilterValues('seller_name'),
-    seller_group: sellerGroupOptions.some(option => option.value === sellerGroup) ? sellerGroup as 'SILLAS_HOTELERAS' | 'DISMO' | 'MERCADO_LIBRE' : undefined,
+    seller_group: typeof sellerGroup === 'string' ? sellerGroup : undefined,
     customer: getTableFilterValues('customer_name'),
     status_search: getTableFilterValues('status_label'),
     category: category === 'ORDER' || category === 'INVOICE' ? category : undefined,
@@ -200,7 +189,7 @@ const columns = computed<ExtendedColumn<SalesLedgerRow>[]>(() => [
   { accessorKey: 'category', header: 'Documento', meta: { label: 'Documento', filter: { type: 'select', options: [{ label: 'Orden de venta', value: 'ORDER' }, { label: 'Factura sin OV', value: 'INVOICE' }] } }, cell: ({ row }: any) => row.original.category === 'ORDER' ? 'OV' : 'Factura sin OV' },
   { accessorKey: 'date', header: 'Fecha del documento', meta: { label: 'Fecha del documento', filter: false }, cell: ({ row }: any) => formatDate(row.original.date) },
   { accessorKey: 'seller_name', header: 'Vendedor', meta: { label: 'Vendedor', filter: { type: 'select', options: optionsFor('seller_name') } } },
-  { accessorKey: 'seller_group', header: 'Grupo', meta: { label: 'Grupo', filter: { type: 'select', options: groupFilterOptions() } }, cell: ({ row }: any) => h(UBadge, { variant: 'subtle', size: 'xs', class: 'max-w-40 truncate font-semibold', style: groupBadgeStyle(row.original.seller_group) }, () => sellerGroupLabel(row.original.seller_group)) },
+  { accessorKey: 'seller_group', header: 'Grupo', meta: { label: 'Grupo', filter: { type: 'select', options: groupFilterOptions() } }, cell: ({ row }: any) => h(UBadge, { variant: 'subtle', size: 'xs', class: 'max-w-40 truncate font-semibold', style: groupBadgeStyle(row.original.seller_group) }, () => row.original.seller_group_name ?? 'Sin grupo') },
   { accessorKey: 'customer_name', header: 'Cliente', meta: { label: 'Cliente', filter: { type: 'select', options: optionsFor('customer_name') } } },
   { id: 'status_label', accessorFn: (row: SalesLedgerRow) => getStatusLabel(row.category, row.status), header: 'Estado', meta: { label: 'Estado', filter: { type: 'select', options: optionsFor('status_label') } }, cell: ({ row }: any) => getStatusLabel(row.original.category, row.original.status) },
   {

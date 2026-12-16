@@ -57,10 +57,11 @@ const defaultPreferences: InterfacePreferences = {
   neutralColor: 'zinc',
   cardStyle: 'bordered',
   contentWidth: 'wide',
-  sidebarMode: 'collapsed',
+  sidebarMode: 'expanded',
 }
 type StoredInterfacePreferences = Omit<Partial<InterfacePreferences>, 'sidebarMode'> & {
   sidebarMode?: SidebarDisplayMode | 'fixed'
+  sidebarDefaultVersion?: number
 }
 const validFontSizes = new Set<InterfaceFontSize>(['XS', 'S', 'M', 'L', 'XL'])
 const validColorModes = new Set<InterfaceColorMode>(['dark', 'light'])
@@ -166,7 +167,7 @@ export function useInterfacePreferences() {
   function persistPreferences() {
     if (!import.meta.client || !auth.user?.id || loadedUserId.value !== auth.user.id) return
     try {
-      localStorage.setItem(storageKey.value, JSON.stringify(preferences.value))
+      localStorage.setItem(storageKey.value, JSON.stringify({ ...preferences.value, sidebarDefaultVersion: 2 }))
     } catch {
       // The current session still uses the selected values when storage is unavailable.
     }
@@ -201,7 +202,9 @@ export function useInterfacePreferences() {
       neutralColor: validNeutralColors.has(saved.neutralColor as string) ? saved.neutralColor as string : defaultPreferences.neutralColor,
       cardStyle: validCardStyles.has(saved.cardStyle as InterfaceCardStyle) ? saved.cardStyle as InterfaceCardStyle : defaultPreferences.cardStyle,
       contentWidth: validContentWidths.has(saved.contentWidth as InterfaceContentWidth) ? saved.contentWidth as InterfaceContentWidth : defaultPreferences.contentWidth,
-      sidebarMode: validSidebarModes.has(saved.sidebarMode as SidebarDisplayMode)
+      sidebarMode: saved.sidebarMode === 'collapsed' && saved.sidebarDefaultVersion !== 2
+        ? 'expanded'
+        : validSidebarModes.has(saved.sidebarMode as SidebarDisplayMode)
         ? saved.sidebarMode as SidebarDisplayMode
         : saved.sidebarMode === 'fixed' ? 'expanded' : defaultPreferences.sidebarMode,
     }

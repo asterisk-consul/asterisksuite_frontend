@@ -267,11 +267,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateOverviewScrollS
       variant="subtle"
       orientation="horizontal"
       :ui="{ root: 'flex-wrap items-start sm:items-center', actions: 'w-full sm:w-auto' }"
-      :actions="[
-        { label: 'Ver recorrido', size: 'sm', to: { path: '/settings/profile', query: { recorrido: 'interfaz' } } },
-        { label: 'Descartar', size: 'sm', color: 'neutral', variant: 'ghost', onClick: () => resolveGuide('dismissed') },
-      ]"
-    />
+    >
+      <template #actions>
+        <UButton label="Ver recorrido" size="sm" :to="{ path: '/settings/profile', query: { recorrido: 'interfaz' } }" @click="resolveGuide('dismissed')" />
+        <UButton label="Descartar" size="sm" color="neutral" variant="ghost" @click="resolveGuide('dismissed')" />
+      </template>
+    </UAlert>
 
     <section v-if="!initialLoading" class="overflow-hidden rounded-2xl border border-default bg-gradient-to-br from-primary/10 via-default to-default shadow-sm">
       <div class="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">

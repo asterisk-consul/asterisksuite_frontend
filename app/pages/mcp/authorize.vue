@@ -41,6 +41,7 @@ const companies = computed(() => auth.companies.map((company) => ({ label: compa
 const scopeLabels: Record<string, string> = {
   'erp:read': 'Consultar datos según tus permisos de ERP.',
   'intake:files.read': 'Leer facturas que cargues en tus capturas de Asterisk Suite.',
+  'sales:drafts.write': 'Crear borradores de órdenes de venta para que los revises.',
   'purchases:drafts.write': 'Crear borradores de facturas de compra para que los revises.',
 }
 const requestedScopes = computed(() => request.value?.scopes.map((scope) => scopeLabels[scope] || `Permiso solicitado: ${scope}`) ?? [])
