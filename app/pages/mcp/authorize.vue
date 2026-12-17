@@ -92,37 +92,39 @@ async function deny() {
 </script>
 
 <template>
-  <main class="flex min-h-screen items-center justify-center bg-neutral-950 px-4 py-10">
-    <UCard class="w-full max-w-xl border border-default bg-default shadow-xl">
-      <template #header>
-        <div class="flex items-center gap-3">
-          <div class="rounded-xl bg-primary/10 p-3 text-primary"><UIcon name="i-lucide-plug-zap" class="size-6" /></div>
+  <main class="flex min-h-screen items-center justify-center bg-[#101113] px-4 py-8 text-[#e8e9ed] sm:py-12">
+    <section class="w-full max-w-lg overflow-hidden rounded-2xl border border-[#34363b] bg-[#1b1d21] shadow-2xl">
+      <header class="flex items-center gap-3 border-b border-[#34363b] px-5 py-5 sm:px-7">
+          <div class="rounded-xl bg-[#103a30] p-3 text-[#00d99a]"><UIcon name="i-lucide-plug-zap" class="size-6" /></div>
           <div>
-            <p class="text-xs font-semibold uppercase tracking-wide text-primary">Conexión segura</p>
-            <h1 class="text-xl font-semibold">Conectar con una IA</h1>
+            <p class="text-xs font-medium text-[#00d99a]">Conexión segura</p>
+            <h1 class="text-xl font-semibold">Autorizar conexión</h1>
           </div>
-        </div>
-      </template>
+      </header>
 
-      <div v-if="errorMessage" class="space-y-4">
+      <div v-if="errorMessage" class="space-y-4 p-6">
         <UAlert color="error" icon="i-lucide-circle-alert" title="No se puede autorizar" :description="errorMessage" />
         <UButton label="Volver al inicio" to="/" color="neutral" variant="outline" />
       </div>
 
-      <div v-else-if="request" class="space-y-6">
-        <div>
-          <p class="text-sm text-muted">La aplicación</p>
-          <p class="mt-1 text-lg font-semibold">{{ request.clientName }}</p>
-          <p class="mt-2 text-sm text-muted">solicita acceso a Asterisk Suite. Elegí a qué empresa darle acceso.</p>
+      <div v-else-if="request" class="flex flex-col gap-5 px-5 py-6 sm:px-7">
+        <div class="flex items-center gap-3 rounded-xl border border-[#383b42] bg-[#24272d] p-4">
+          <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#343840] text-[#c7cbd4]">
+            <UIcon name="i-lucide-box" class="size-5" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-[#a6aab5]">Aplicación que solicita acceso</p>
+            <p class="break-words text-lg font-semibold">{{ request.clientName }}</p>
+          </div>
         </div>
 
-        <UFormField label="Empresa" description="La conexión queda limitada a una empresa. Para otra, autorizala por separado.">
+        <UFormField label="Empresa" description="Cada conexión tiene acceso a una empresa.">
           <USelect v-model="selectedCompanyId" :items="companies" value-key="value" class="w-full" :disabled="companies.length < 2" />
         </UFormField>
 
-        <div class="rounded-lg border border-default bg-elevated/40 p-4">
-          <UFormField label="Acceso solicitado" description="Elegí qué autorizar. Asterisk Suite verifica también tus permisos en la empresa.">
-            <UCheckboxGroup v-model="selectedScopes" :items="requestedScopes" class="mt-3" />
+        <div class="rounded-xl border border-[#383b42] bg-[#222429] p-4">
+          <UFormField label="Permisos" description="Seleccioná los accesos que querés conceder.">
+            <UCheckboxGroup v-model="selectedScopes" :items="requestedScopes" class="mt-4 space-y-3" />
           </UFormField>
           <p v-if="missingActionLabels.length" class="mt-3 text-xs text-muted">
             Esta solicitud no incluye permisos para {{ missingActionLabels.join(' ni ') }}. Podés autorizarlos cuando la aplicación los solicite.
@@ -130,11 +132,11 @@ async function deny() {
           <p class="mt-3 text-xs text-muted">Podés revocar el acceso en Configuración → Conexiones de IA.</p>
         </div>
 
-        <div class="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+        <div class="flex flex-col-reverse justify-end gap-2 border-t border-[#34363b] pt-4 sm:flex-row">
           <UButton label="Rechazar" color="neutral" variant="outline" :loading="loading" @click="() => { void (deny()) }" />
           <UButton label="Autorizar conexión" icon="i-lucide-shield-check" :disabled="!selectedCompanyId || !selectedScopes.length" :loading="loading" @click="approve" />
         </div>
       </div>
-    </UCard>
+    </section>
   </main>
 </template>
