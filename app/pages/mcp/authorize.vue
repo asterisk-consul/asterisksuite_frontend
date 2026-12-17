@@ -17,6 +17,7 @@ const toast = useToast()
 const authorizationService = useMcpAuthorizationService()
 const request = ref<AuthorizationRequest | null>(null)
 const selectedCompanyId = ref('')
+const selectedScopes = ref<string[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const requestId = typeof route.query.request_id === 'string' ? route.query.request_id : ''
@@ -30,7 +31,9 @@ if (!auth.isLogged) {
   errorMessage.value = 'La solicitud de conexión no contiene un identificador válido.'
 } else {
   try {
-    request.value = await authorizationService.getRequest(requestId) as AuthorizationRequest
+    const pending = await authorizationService.getRequest(requestId)
+    request.value = pending
+    selectedScopes.value = [...pending.scopes]
     selectedCompanyId.value = auth.selectedCompany?.id || auth.companies[0]?.id || ''
   } catch (error: any) {
     errorMessage.value = error?.data?.message || error?.statusMessage || 'La solicitud venció o ya fue utilizada.'
@@ -43,18 +46,22 @@ const scopeLabels: Record<string, string> = {
   'intake:files.read': 'Leer facturas que cargues en tus capturas de Asterisk Suite.',
   'sales:drafts.write': 'Crear borradores de órdenes de venta para que los revises.',
   'purchases:drafts.write': 'Crear borradores de facturas de compra para que los revises.',
+  'crm:tasks.write': 'Crear, editar y mover tareas en el CRM según tus permisos.',
 }
-const requestedScopes = computed(() => request.value?.scopes.map((scope) => scopeLabels[scope] || `Permiso solicitado: ${scope}`) ?? [])
+const requestedScopes = computed(() => request.value?.scopes.map(scope => ({
+  value: scope,
+  label: scopeLabels[scope] || scope,
+})) ?? [])
 
 async function continueToClient(response: { redirect_url: string }) {
   await navigateTo(response.redirect_url, { external: true, replace: true })
 }
 
 async function approve() {
-  if (!requestId || !selectedCompanyId.value) return
+  if (!requestId || !selectedCompanyId.value || !selectedScopes.value.length) return
   loading.value = true
   try {
-    const result = await authorizationService.approve(requestId, selectedCompanyId.value)
+    const result = await authorizationService.approve(requestId, selectedCompanyId.value, selectedScopes.value)
     await continueToClient(result)
   } catch (error: any) {
     toast.add({ title: 'No se pudo autorizar', description: error?.data?.message || error?.statusMessage || 'Intentá de nuevo.', color: 'error' })
@@ -107,16 +114,15 @@ async function deny() {
         </UFormField>
 
         <div class="rounded-lg border border-default bg-elevated/40 p-4">
-          <p class="text-sm font-medium">Acceso solicitado</p>
-          <ul class="mt-2 list-inside list-disc space-y-1 text-sm text-muted">
-            <li v-for="scope in requestedScopes" :key="scope">{{ scope }}</li>
-          </ul>
-          <p class="mt-3 text-xs text-muted">La IA no puede confirmar documentos ni ejecutar pagos desde esta conexión. Podés revocarla en Configuración → Conexiones de IA.</p>
+          <UFormField label="Acceso solicitado" description="Elegí qué autorizar. Asterisk Suite verifica también tus permisos en la empresa.">
+            <UCheckboxGroup v-model="selectedScopes" :items="requestedScopes" class="mt-3" />
+          </UFormField>
+          <p class="mt-3 text-xs text-muted">Podés revocar el acceso en Configuración → Conexiones de IA.</p>
         </div>
 
         <div class="flex flex-col-reverse justify-end gap-2 sm:flex-row">
           <UButton label="Rechazar" color="neutral" variant="outline" :loading="loading" @click="() => { void (deny()) }" />
-          <UButton label="Autorizar conexión" icon="i-lucide-shield-check" :disabled="!selectedCompanyId" :loading="loading" @click="approve" />
+          <UButton label="Autorizar conexión" icon="i-lucide-shield-check" :disabled="!selectedCompanyId || !selectedScopes.length" :loading="loading" @click="approve" />
         </div>
       </div>
     </UCard>

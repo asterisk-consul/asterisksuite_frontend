@@ -13,7 +13,9 @@ const revokingId = ref<string | null>(null)
 const descriptions: Record<string, string> = {
   'erp:read': 'Consulta datos que también podés consultar con tus permisos en Asterisk Suite.',
   'intake:files.read': 'Puede leer archivos adjuntos a capturas propias o asignadas.',
-  'purchases:drafts.write': 'Puede crear borradores de facturas de compra. No puede confirmarlos ni pagar.',
+  'purchases:drafts.write': 'Crear borradores de facturas de compra.',
+  'sales:drafts.write': 'Crear borradores de órdenes de venta.',
+  'crm:tasks.write': 'Crear, editar y mover tareas del CRM.',
 }
 
 async function loadConnections() {
@@ -47,7 +49,7 @@ onMounted(loadConnections)
   <UPage class="space-y-6 px-4 pb-10">
     <AppPageHeader title="Conexiones de IA" description="Revisá qué aplicaciones externas tienen acceso y a qué empresa las autorizaste." />
 
-    <UAlert color="info" icon="i-lucide-shield-check" title="Acceso por empresa y por permiso" description="Cada conexión queda limitada a una sola empresa. Además, Asterisk Suite revisa tus permisos en cada consulta. Revocar una conexión invalida sus tokens." />
+    <UAlert color="info" icon="i-lucide-shield-check" title="Acceso por empresa y por permiso" description="Los permisos autorizados se combinan con los de tu usuario. Administrá los permisos del usuario en Roles y permisos. Para cambiar el acceso de una conexión, revocala y autorizala de nuevo." />
 
     <section class="space-y-3">
       <div class="flex items-center justify-between gap-3">

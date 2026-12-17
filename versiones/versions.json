@@ -1,5 +1,22 @@
 [
  {
+  "version": "0.200.0-alpha",
+  "date": "2026-12-17",
+  "stage": "alpha",
+  "notes": "Gestioná tareas del CRM y creá órdenes de venta y facturas de compra en borrador desde una IA conectada. Elegí los accesos al autorizar la conexión y consultá qué permisos faltan cuando una acción no está disponible.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Crear órdenes de venta en borrador con productos, precios y datos de entrega" },
+   { "type": "feat", "scope": "mcp", "title": "Cargar facturas de compra manualmente en borrador sin una captura previa" },
+   { "type": "feat", "scope": "mcp", "title": "Buscar, crear, editar y mover tareas del CRM según los permisos del usuario" },
+   { "type": "feat", "scope": "mcp", "title": "Elegir los accesos OAuth al conectar una IA y revisarlos desde Conexiones de IA" },
+   { "type": "feat", "scope": "mcp", "title": "Consultar si una acción requiere habilitar un módulo, autorizar un alcance OAuth o conceder un permiso al usuario" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar en las consultas de ventas las restricciones de visibilidad de importes de las órdenes" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar las nuevas operaciones y cómo actualizar y volver a autorizar la conexión" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar tareas del CRM y crear borradores de ventas y compras desde una IA"
+ },
+ {
   "version": "0.199.0-alpha",
   "date": "2026-12-16",
   "stage": "alpha",
