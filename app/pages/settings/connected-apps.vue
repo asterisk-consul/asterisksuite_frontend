@@ -49,7 +49,7 @@ onMounted(loadConnections)
   <UPage class="space-y-6 px-4 pb-10">
     <AppPageHeader title="Conexiones de IA" description="Revisá qué aplicaciones externas tienen acceso y a qué empresa las autorizaste." />
 
-    <UAlert color="info" icon="i-lucide-shield-check" title="Acceso por empresa y por permiso" description="Los permisos autorizados se combinan con los de tu usuario. Administrá los permisos del usuario en Roles y permisos. Para cambiar el acceso de una conexión, revocala y autorizala de nuevo." />
+    <UAlert color="info" icon="i-lucide-shield-check" title="Acceso por empresa y por permiso" description="Administrá los permisos del usuario en Roles y permisos. Si falta autorizar una acción, intentá usarla desde la aplicación conectada para que pueda pedirte acceso. Podés revocar una conexión desde esta pantalla." />
 
     <section class="space-y-3">
       <div class="flex items-center justify-between gap-3">

@@ -52,6 +52,13 @@ const requestedScopes = computed(() => request.value?.scopes.map(scope => ({
   value: scope,
   label: scopeLabels[scope] || scope,
 })) ?? [])
+const missingActionLabels = computed(() => {
+  const scopes = request.value?.scopes ?? []
+  return [
+    { scope: 'sales:drafts.write', label: 'crear órdenes de venta' },
+    { scope: 'crm:tasks.write', label: 'gestionar tareas del CRM' },
+  ].filter(({ scope }) => !scopes.includes(scope)).map(({ label }) => label)
+})
 
 async function continueToClient(response: { redirect_url: string }) {
   await navigateTo(response.redirect_url, { external: true, replace: true })
@@ -117,6 +124,9 @@ async function deny() {
           <UFormField label="Acceso solicitado" description="Elegí qué autorizar. Asterisk Suite verifica también tus permisos en la empresa.">
             <UCheckboxGroup v-model="selectedScopes" :items="requestedScopes" class="mt-3" />
           </UFormField>
+          <p v-if="missingActionLabels.length" class="mt-3 text-xs text-muted">
+            Esta solicitud no incluye permisos para {{ missingActionLabels.join(' ni ') }}. Podés autorizarlos cuando la aplicación los solicite.
+          </p>
           <p class="mt-3 text-xs text-muted">Podés revocar el acceso en Configuración → Conexiones de IA.</p>
         </div>
 
