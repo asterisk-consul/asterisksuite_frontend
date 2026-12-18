@@ -834,7 +834,29 @@ watch(
       const allPending = [...(props.pendingPurchaseDocuments ?? []), ...(props.pendingSalesDocuments ?? [])]
       selectedDocs.value.clear()
       for (const docData of val.documents ?? []) {
-        const pendingDoc = allPending.find(d => d.id === docData.document_id)
+        const saved = docData.document
+        // Una factura guardada puede haber sido saldada por otro pago mientras
+        // este movimiento estaba anulado. Conservá el vínculo en el borrador.
+        const pendingDoc = allPending.find(d => d.id === docData.document_id) ?? (saved ? {
+          id: docData.document_id,
+          number: saved.number,
+          date: saved.date,
+          total: Number(saved.total ?? 0),
+          paid_amount: Number(saved.paid_amount ?? 0),
+          pending_amount: 0,
+          currency_code: saved.currency_code ?? form.currency_code,
+          exchange_rate: saved.exchange_rate == null ? null : Number(saved.exchange_rate),
+          rate_type: saved.rate_type ?? null,
+          party_id: saved.party_id ?? null,
+          party_name: saved.business_parties?.name ?? null,
+          reference: saved.ref ?? null,
+          party_type: null,
+          document_type_code: saved.document_types?.code ?? null,
+          document_type_description: saved.document_types?.description ?? null,
+          document_type_category: saved.document_types?.category ?? null,
+          source_type: 'DOCUMENT' as const,
+          saved_unavailable: true,
+        } satisfies PendingDocument : undefined)
         if (pendingDoc) {
           selectedDocs.value.set(docData.document_id, {
             doc: pendingDoc,
@@ -1303,9 +1325,14 @@ const readonlyDocsList = computed(() => {
 })
 
 const filteredDocs = computed(() => {
-  const docs = isCollection.value
+  const pending = isCollection.value
     ? (props.pendingSalesDocuments ?? [])
     : (props.pendingPurchaseDocuments ?? [])
+  const pendingIds = new Set(pending.map(doc => doc.id))
+  const saved = Array.from(selectedDocs.value.values())
+    .map(entry => entry.doc)
+    .filter(doc => doc.saved_unavailable && !pendingIds.has(doc.id))
+  const docs = [...pending, ...saved]
   const q = docSearch.value.toLowerCase().trim()
   if (!q) return docs
   return docs.filter(

@@ -33,6 +33,7 @@ export interface PendingDocument {
   document_type_category: string | null
   source_type?: 'DOCUMENT' | 'TREASURY_OBLIGATION'
   obligation_id?: string
+  saved_unavailable?: boolean
 }
 
 export interface AvailableCheck {

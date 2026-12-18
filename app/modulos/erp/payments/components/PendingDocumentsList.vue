@@ -216,6 +216,9 @@ function documentTypeBadgeClass(doc: PendingDocument) {
           >
             <span class="text-muted">Ref.:</span> {{ doc.reference }}
           </p>
+          <p v-if="doc.saved_unavailable" class="text-xs text-warning">
+            Asociación guardada. El comprobante no figura entre los pendientes actuales. Revisá su saldo antes de confirmar.
+          </p>
           <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
             <span>{{ formatDate(doc.date) }}</span>
             <span>{{ doc.source_type === 'TREASURY_OBLIGATION' ? `Período ${doc.number}` : doc.document_type_code }}</span>
@@ -242,6 +245,7 @@ function documentTypeBadgeClass(doc: PendingDocument) {
             <label class="mb-1 block text-xs font-medium text-muted">Importe a aplicar</label>
             <UInput
               :model-value="selectedDocs.get(doc.id)?.amount ?? 0"
+              :disabled="doc.saved_unavailable"
               type="number"
               min="0.01"
               :max="getMaxAmount(doc)"

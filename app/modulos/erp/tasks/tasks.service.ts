@@ -36,7 +36,7 @@ export interface TaskCategory extends Omit<TaskLabel, 'name'> {
 
 export type TaskPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
 
-export type TaskErpRecordType = 'SALES_ORDER' | 'SALES_INVOICE' | 'PAYMENT' | 'CHECK'
+export type TaskErpRecordType = 'SALES_QUOTE' | 'SALES_ORDER' | 'SALES_INVOICE' | 'PAYMENT' | 'CHECK'
 
 export interface TaskErpRecord {
   id: string
@@ -49,6 +49,7 @@ export interface TaskErpRecord {
   party_name: string | null
   amount?: string | null
   paid_amount?: string | null
+  delivery_date?: string | null
   currency_code?: string | null
   linked_tasks?: TaskErpLinkedTask[]
   already_linked_to_current_task?: boolean
@@ -102,6 +103,7 @@ export interface TaskComment {
 
 export interface TaskRecord {
   id: string
+  sales_stage?: import('./task-sales.service').SalesStage | null
   task_number?: number
   board_id?: string
   column_id?: string
@@ -318,6 +320,7 @@ export interface TaskActiveTimer {
 }
 
 export interface SaveTaskInput {
+  sales_stage?: import('./task-sales.service').SalesStage
   title?: string
   description?: string | null
   column_id?: string

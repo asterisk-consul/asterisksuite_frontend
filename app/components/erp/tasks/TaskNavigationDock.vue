@@ -2,7 +2,7 @@
 import { useCompanyRole } from '~/composables/useCompanyRole'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 
-const props = withDefaults(defineProps<{ active: 'home' | 'mine' | 'shared' | 'projects' | 'followup' }>(), { active: 'home' })
+const props = withDefaults(defineProps<{ active: 'home' | 'mine' | 'shared' | 'projects' | 'followup' | 'sales' }>(), { active: 'home' })
 const route = useRoute()
 const { canReadCrmTasks, hasSharedTasks } = useDrilldownNavigation()
 const { isOwner } = useCompanyRole()
@@ -14,6 +14,7 @@ const links = [
   { id: 'shared', label: 'Compartidas', to: '/erp/tasks/shared', icon: 'i-lucide-mail', color: 'from-sky-400 to-blue-700' },
   { id: 'projects', label: 'Proyectos', to: '/erp/tasks?view=projects', icon: 'i-lucide-folder-kanban', color: 'from-amber-300 to-orange-500' },
   { id: 'followup', label: 'Seguimiento', to: '/erp/tasks/follow-up', icon: 'i-lucide-list-todo', color: 'from-rose-400 to-red-600' },
+  { id: 'sales', label: 'Ventas', to: '/erp/tasks/sales', icon: 'i-lucide-chart-no-axes-combined', color: 'from-cyan-400 to-teal-700' },
 ] as const
 
 const visibleLinks = computed(() => {
@@ -46,11 +47,11 @@ const visibleLinks = computed(() => {
       :aria-label="link.label"
       :title="link.label"
       :aria-current="active === link.id ? 'page' : undefined"
-      class="dock-link relative grid h-9 w-11 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-8 sm:w-10"
+      class="dock-link relative grid h-9 w-9 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-8 sm:w-10"
     >
       <span
         aria-hidden="true"
-        class="dock-icon pointer-events-none grid h-7 w-9 origin-bottom place-items-center rounded-lg bg-linear-to-br text-white shadow-sm sm:w-8"
+        class="dock-icon pointer-events-none grid h-7 w-8 origin-bottom place-items-center rounded-lg bg-linear-to-br text-white shadow-sm"
         :class="[link.color, active === link.id ? 'ring-2 ring-white/90' : 'opacity-90']"
       >
         <UIcon :name="link.icon" class="size-[18px]" />

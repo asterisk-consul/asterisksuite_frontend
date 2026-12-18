@@ -23,6 +23,7 @@ import TaskDailyOverview from '~/components/erp/tasks/TaskDailyOverview.vue'
 import TaskNavigationDock from '~/components/erp/tasks/TaskNavigationDock.vue'
 import TaskWorkspaceHeader from '~/components/erp/tasks/TaskWorkspaceHeader.vue'
 import TaskErpLinks from '~/components/erp/tasks/TaskErpLinks.vue'
+import TaskSalesOpportunityAction from '~/components/erp/tasks/TaskSalesOpportunityAction.vue'
 
 definePageMeta({ middleware: ['auth'] })
 useHead({ title: 'Tareas | AsteriskSuite' })
@@ -3594,6 +3595,7 @@ onBeforeUnmount(() => {
           <div v-if="canEditTask" class="flex flex-wrap gap-2">
             <UButton label="Cliente" icon="i-lucide-building-2" color="neutral" variant="outline" @click="toggleActionPanel('client')" />
             <UButton v-if="selectedTask" label="Vincular ERP" icon="i-lucide-link-2" color="neutral" variant="outline" @click="erpLinksPickerOpen = true" />
+            <TaskSalesOpportunityAction v-if="selectedTask" :task-id="selectedTask.id" :can-edit="canEditTask" />
             <UButton label="Añadir" icon="i-lucide-plus" color="neutral" variant="outline" @click="toggleActionPanel('add')" />
             <UButton v-if="!selectedTaskLabels.length" label="Etiquetas" icon="i-lucide-tag" color="neutral" variant="outline" @click="toggleActionPanel('labels')" />
             <UButton v-if="selectedTask" label="Checklist" icon="i-lucide-list-checks" color="neutral" variant="outline" @click="toggleActionPanel('checklist')" />

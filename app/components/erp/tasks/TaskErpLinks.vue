@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useTasksService, type TaskErpLink, type TaskErpLinkedTask, type TaskErpRecord, type TaskErpRecordType } from '~/modulos/erp/tasks/tasks.service'
 
-const props = defineProps<{ taskId: string; canEdit: boolean }>()
+const props = defineProps<{ taskId: string; canEdit: boolean; compact?: boolean }>()
 const modalOpen = defineModel<boolean>('open', { default: false })
 const service = useTasksService()
 const toast = useToast()
 
 const typeOptions: Array<{ label: string; value: TaskErpRecordType; icon: string }> = [
+  { label: 'Presupuestos', value: 'SALES_QUOTE', icon: 'i-lucide-file-text' },
   { label: 'Órdenes de venta', value: 'SALES_ORDER', icon: 'i-lucide-file-check-2' },
   { label: 'Facturas', value: 'SALES_INVOICE', icon: 'i-lucide-receipt' },
   { label: 'Pagos, cobros y egresos', value: 'PAYMENT', icon: 'i-lucide-wallet' },
@@ -15,7 +16,7 @@ const typeOptions: Array<{ label: string; value: TaskErpRecordType; icon: string
 
 const links = ref<TaskErpLink[]>([])
 const candidates = ref<TaskErpRecord[]>([])
-const type = ref<TaskErpRecordType>('SALES_ORDER')
+const type = ref<TaskErpRecordType>(props.compact ? 'SALES_QUOTE' : 'SALES_ORDER')
 const search = ref('')
 const selectedId = ref('')
 const confirmAdditionalLink = ref(false)
@@ -139,7 +140,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="loadingLinks || links.length" class="min-w-0 space-y-3 border-t border-default pt-4">
+  <section v-if="loadingLinks || links.length || compact" class="min-w-0 space-y-3 border-t border-default pt-4">
     <div class="flex flex-wrap items-center gap-2">
       <UIcon name="i-lucide-network" class="size-5 text-muted" />
       <h3 class="font-semibold">Registros del ERP</h3>
@@ -148,6 +149,23 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="loadingLinks" class="flex items-center gap-2 rounded-lg border border-default p-3 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Cargando registros vinculados…</div>
+    <p v-else-if="compact && !links.length" class="text-sm text-muted">Todavía no hay registros del ERP vinculados a esta oportunidad.</p>
+    <div v-else-if="compact" class="flex flex-col gap-2">
+      <div v-for="link in links" :key="link.link_id" class="flex min-w-0 items-start gap-2 rounded-lg border border-default p-3">
+        <div class="min-w-0 flex-1">
+          <p class="text-xs text-muted">{{ typeOptions.find(option => option.value === link.type)?.label }}</p>
+          <NuxtLink v-if="link.href" :to="link.href" class="text-sm font-semibold text-primary hover:underline">{{ link.title }}</NuxtLink>
+          <p v-else class="text-sm font-semibold">{{ link.title }}</p>
+          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+            <span>{{ link.status }}</span><span>{{ formatDate(link.date) }}</span>
+            <span v-if="link.delivery_date">Entrega {{ formatDate(link.delivery_date) }}</span>
+            <span v-if="formatAmount(link.amount, link.currency_code)">{{ formatAmount(link.amount, link.currency_code) }}</span>
+            <span v-if="formatAmount(link.paid_amount, link.currency_code)">Cobrado {{ formatAmount(link.paid_amount, link.currency_code) }}</span>
+          </div>
+        </div>
+        <UButton v-if="canEdit" icon="i-lucide-unlink" color="neutral" variant="ghost" size="xs" :loading="removingId === link.link_id" :aria-label="`Quitar vínculo con ${link.title}`" @click="removeLink(link)" />
+      </div>
+    </div>
     <div v-else class="overflow-x-auto rounded-lg border border-default">
       <div class="min-w-[60rem]">
         <div class="grid grid-cols-[11rem_minmax(18rem,1fr)_9rem_8rem_10rem_2.5rem] border-b border-default bg-elevated/30 px-3 py-2 text-xs font-semibold text-muted">
@@ -161,7 +179,7 @@ onBeforeUnmount(() => {
             <span class="block truncate text-xs text-muted">{{ link.party_name ?? 'Sin cliente asociado' }}</span>
           </span>
           <span><UBadge color="neutral" variant="subtle" size="xs">{{ link.status }}</UBadge></span>
-          <span class="text-sm text-muted">{{ formatDate(link.date) }}</span>
+          <span class="text-sm text-muted">{{ formatDate(link.date) }}<span v-if="link.delivery_date" class="block text-xs">Entrega {{ formatDate(link.delivery_date) }}</span></span>
           <span class="text-sm tabular-nums">{{ formatAmount(link.amount, link.currency_code) ?? '—' }}<span v-if="formatAmount(link.paid_amount, link.currency_code)" class="mt-0.5 block text-xs text-muted">Pagado {{ formatAmount(link.paid_amount, link.currency_code) }}</span></span>
           <span class="flex justify-end"><UButton v-if="canEdit" icon="i-lucide-unlink" color="neutral" variant="ghost" size="xs" :loading="removingId === link.link_id" :disabled="!!removingId" :aria-label="`Quitar vínculo con ${link.title}`" title="Quitar vínculo" @click="removeLink(link)" /></span>
         </div>

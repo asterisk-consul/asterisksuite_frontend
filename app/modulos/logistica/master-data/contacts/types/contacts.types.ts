@@ -32,4 +32,8 @@ export type CreatePartyContactDto = Omit<
   'id' | 'created_at' | 'updated_at' | 'business_parties'
 >
 
-export type UpdatePartyContactDto = Partial<CreatePartyContactDto>
+export type UpdatePartyContactDto = Omit<Partial<CreatePartyContactDto>, 'role' | 'phone' | 'email'> & {
+  role?: string | null
+  phone?: string | null
+  email?: string | null
+}

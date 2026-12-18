@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.200.1-alpha",
+  "date": "2026-12-18",
+  "stage": "alpha",
+  "notes": "Actualizar dependencias de frontend y backend, retirar documentación antigua de corredores y versionado, y ajustar el ejemplo HTTP de vehículos.",
+  "changes": [
+   { "type": "chore", "scope": "frontend", "title": "Actualizar el archivo de bloqueo de dependencias" },
+   { "type": "chore", "scope": "backend", "title": "Agregar @nuxthub/core y actualizar el archivo de bloqueo de dependencias" },
+   { "type": "docs", "scope": "docs", "title": "Retirar las guías antiguas de corredores y la política de versionado anterior" },
+   { "type": "chore", "scope": "backend", "title": "Ajustar el ejemplo HTTP de vehículos" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Actualizar dependencias y limpiar documentación antigua"
+ },
+ {
   "version": "0.200.0-alpha",
   "date": "2026-12-17",
   "stage": "alpha",
