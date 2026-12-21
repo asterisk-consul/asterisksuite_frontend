@@ -8,6 +8,7 @@ import { useCashBoxes } from '~/modulos/erp/cash-boxes/composables/useCashBoxes'
 import { useCashBoxMovements } from '~/modulos/erp/cash-box-movements/composables/useCashBoxMovements'
 import { cashBoxMovementColumns, getCashBoxMovementBadge } from '~/modulos/erp/cash-box-movements/movement-columns'
 import { buildCashBoxHistory, summarizeCashBoxSession, cashBoxDifference, movementDeltaInCents } from '~/modulos/erp/cash-box-movements/cash-box-history'
+import { exportCashBoxMovements } from '~/modulos/erp/cash-box-movements/movement-spreadsheet'
 import { useChecksService } from '~/modulos/erp/checks/service/checks.service'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useCompanyRole } from '~/composables/useCompanyRole'
@@ -333,6 +334,31 @@ const todayCancelledMovementCount = computed(() => {
   return cancelledMovements.value.filter(movement => movement.date?.split('T')[0] === todayDate).length
 })
 
+const exportingMovements = ref(false)
+const exportRows = computed(() => movementsTab.value === 'today' ? todayMovements.value : displayedMovements.value)
+const exportActions = computed(() => [
+  { label: 'Exportar Excel (.xlsx)', icon: 'i-lucide-file-spreadsheet', onSelect: () => exportMovements('xlsx') },
+  { label: 'Exportar CSV', icon: 'i-lucide-file-text', onSelect: () => exportMovements('csv') }
+])
+
+async function exportMovements(format: 'xlsx' | 'csv') {
+  if (!box.value || exportingMovements.value || !exportRows.value.length) return
+  exportingMovements.value = true
+  try {
+    await exportCashBoxMovements(
+      box.value.name,
+      exportRows.value,
+      new Set(cancelledMovements.value.map(movement => movement.id)),
+      movementsTab.value === 'today' ? 'today' : 'history',
+      format
+    )
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo exportar el historial', description: error?.message || 'Intentá nuevamente.', color: 'error' })
+  } finally {
+    exportingMovements.value = false
+  }
+}
+
 const sessionMovements = computed(() =>
   movements.value.filter(m => m.session_id === currentSession.value?.id)
 )
@@ -558,8 +584,19 @@ const links = computed(() => [
       :links="links"
     />
 
-    <div class="flex justify-end">
+    <div class="flex flex-wrap justify-end gap-2">
       <IntercompanyTreasuryShareButton fund-type="CASH_BOX" :fund-id="box.id" :fund-name="box.name" />
+      <UDropdownMenu :items="exportActions">
+        <UButton
+          :label="movementsTab === 'today' ? 'Exportar movimientos de hoy' : 'Exportar histórico'"
+          icon="i-lucide-download"
+          trailing-icon="i-lucide-chevron-down"
+          color="neutral"
+          variant="outline"
+          :loading="exportingMovements"
+          :disabled="!activityLoaded || !exportRows.length"
+        />
+      </UDropdownMenu>
     </div>
 
     <UAlert

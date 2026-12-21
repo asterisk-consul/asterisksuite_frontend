@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.201.0-alpha",
+  "date": "2026-12-21",
+  "stage": "alpha",
+  "notes": "Descargá los movimientos de cada caja en Excel o CSV desde Hoy o Histórico, con opción de incluir anulados.",
+  "changes": [
+   { "type": "feat", "scope": "treasury", "title": "Exportar movimientos de caja a Excel y CSV con importes, moneda, saldos y estado" },
+   { "type": "docs", "scope": "treasury", "title": "Documentar la descarga de movimientos de caja y el alcance de los anulados" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Exportar movimientos de caja a Excel y CSV"
+ },
+ {
   "version": "0.200.1-alpha",
   "date": "2026-12-18",
   "stage": "alpha",
