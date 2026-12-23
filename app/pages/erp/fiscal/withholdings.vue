@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, h, resolveComponent } from 'vue'
+import { getArgentinaDateKey } from '~/modulos/erp/checks/utils/check-dates'
+import { useAuthStore } from '~/modulos/auth/auth.store'
+import { canAssociateVep, type VepDraft } from '~/modulos/erp/fiscal/arca-vep'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
 import type { FilterField, SortField } from '~/components/Tablas/TableToolbar.vue'
@@ -71,6 +74,9 @@ interface WithholdingGroupRow extends Record<string, any> {
 }
 
 const route = useRoute()
+const auth = useAuthStore()
+const vepDraft = useState<VepDraft | null>('arca-vep-draft', () => null)
+const fromArca = ref(false)
 const toast = useToast()
 const activeView = ref<'payable' | 'paid' | 'suffered'>(route.query.view === 'suffered' ? 'suffered' : route.query.view === 'paid' ? 'paid' : 'payable')
 const items = ref<WithholdingRow[]>([])
@@ -297,7 +303,7 @@ const selectedCurrency = computed(() => selectedItems.value[0]?.currency_code ??
 const firstSelected = computed(() => selectedItems.value[0])
 const selectableItems = computed(() => {
   const first = firstSelected.value
-  if (!first) return eligibleItems.value
+  if (!first) return fromArca.value ? eligibleItems.value.filter(item => item.currency_code === 'ARS') : eligibleItems.value
   return eligibleItems.value.filter(item => item.tax_type === first.tax_type && item.jurisdiction?.id === first.jurisdiction?.id && item.currency_code === first.currency_code && periodKey(item.date) === periodKey(first.date))
 })
 const toggleSelected = (id: string, checked: boolean | 'indeterminate') => {
@@ -309,6 +315,7 @@ const toggleSelected = (id: string, checked: boolean | 'indeterminate') => {
 const vepAdditionalAmount = computed(() => Math.max(0, Number(vepAmount.value || 0) - selectedTotal.value))
 watch(selectedTotal, total => { if (!vepAmountEdited.value) vepAmount.value = Number(total.toFixed(2)) })
 const openRemittanceModal = () => {
+  fromArca.value = false
   selectedIds.value = []
   vepNumber.value = ''
   regimeCode.value = ''
@@ -397,7 +404,23 @@ const reverseTaxApplication = async () => {
   } finally { savingReverseApplication.value = false }
 }
 
-onMounted(fetchWithholdings)
+onMounted(async () => {
+  const draft = vepDraft.value
+  vepDraft.value = null
+  await fetchWithholdings()
+  if (route.query.from !== 'arca' || !draft || draft.userId !== auth.user?.id ||
+      draft.companyId !== auth.selectedCompany?.id || !canAssociateVep(draft.row, getArgentinaDateKey())) return
+  if (!eligibleItems.value.some(item => item.currency_code === 'ARS')) {
+    toast.add({ title: 'No hay retenciones en pesos disponibles para asociar', color: 'warning' })
+    return
+  }
+  openRemittanceModal()
+  fromArca.value = true
+  vepNumber.value = draft.row.id
+  vepAmountEdited.value = true
+  vepAmount.value = draft.row.amount
+  dueDate.value = draft.row.dueDate
+})
 </script>
 
 <template>

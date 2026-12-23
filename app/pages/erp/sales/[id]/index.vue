@@ -10,6 +10,8 @@ definePageMeta({ middleware: ['auth'] })
 
 import { useDocumentsSalesStore } from '~/modulos/erp/sales/stores/sales.store'
 import { useCompaniesStore } from '~/modulos/companies/store/company.store'
+import ArcaInvoicePanel from '~/components/erp/ArcaInvoicePanel.vue'
+import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-modules.store'
 import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useDocumentActions } from '~/modulos/erp/documents/composables/useDocumentActions'
@@ -75,6 +77,9 @@ const assigneeOptions = computed(() => [
 const doc = computed(() => store.current)
 const company = computed(() => companiesStore.current)
 const isOwnerOrAdmin = computed(() => ['OWNER', 'ADMIN'].includes(String(auth.selectedCompany?.role ?? '').toUpperCase()))
+const modules = usePlatformModulesStore()
+const canTestInvoice = computed(() => modules.loadedCompanyId === auth.selectedCompany?.id
+  && ['ENABLED', 'READ_ONLY'].includes(modules.moduleState('ARCA')) && (isOwnerOrAdmin.value || (hasPermission('sales.read') && hasPermission('arca.invoices.authorize'))))
 const canReadAttachments = computed(() => isOwnerOrAdmin.value || hasPermission('media.read'))
 const canManageAttachments = computed(() => canReadAttachments.value && (isOwnerOrAdmin.value || hasPermission('media.upload')))
 const category = computed(() => doc.value?.document_types?.category ?? undefined)
@@ -390,6 +395,11 @@ watch(confirmModalOpen, async (open) => {
           :status-description="orderFlowStatus?.description"
           :show-title="false"
           :show-reference="false"
+        />
+        <ArcaInvoicePanel
+          v-if="doc && category === 'INVOICE' && Number(doc.status) === 2 && canTestInvoice"
+          :key="auth.selectedCompany?.id + ':' + doc.id" :document-id="doc.id"
+          :read-only="modules.moduleState('ARCA') !== 'ENABLED'"
         />
         <UAlert
           v-if="doc && category === 'INVOICE' && Number(doc.status) === 3 && Number(doc._count?.child_documents ?? doc.child_documents?.length ?? 0) > 0"
