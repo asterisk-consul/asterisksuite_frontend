@@ -53,6 +53,7 @@ export const settingsCatalog: SettingsGroup[] = [
   {
     id: 'treasury', label: 'Tesorería', description: 'Parámetros para fondos, bancos y medios de pago.', icon: 'i-lucide-wallet-cards', order: 40,
     entries: [
+      { label: 'Regularizar pagos anulados', description: 'Revisá diferencias históricas en importes pagados.', icon: 'i-lucide-wrench', to: '/settings/payment-maintenance', ownerOrAdminOnly: true, advanced: true },
       { label: 'Conceptos bancarios', description: 'Clasificación de movimientos bancarios.', icon: 'i-lucide-landmark', to: '/erp/treasury/bank-concepts', permission: 'bank_accounts.read' },
       { label: 'Cajas', description: 'Crear cajas y definir monedas y responsables.', icon: 'i-lucide-wallet', to: '/erp/treasury/cash-boxes', permission: 'cash_boxes.read' },
       { label: 'Cuentas bancarias', description: 'Bancos, monedas y saldos iniciales.', icon: 'i-lucide-building-2', to: '/erp/treasury/bank-accounts', permission: 'bank_accounts.read' },

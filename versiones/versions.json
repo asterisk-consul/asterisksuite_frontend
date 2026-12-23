@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.202.0-alpha",
+  "date": "2026-12-15",
+  "stage": "alpha",
+  "notes": "Corregí el cálculo de importes pagados al anular pagos y regularizá diferencias históricas desde Ajustes de Tesorería.",
+  "changes": [
+   { "type": "fix", "scope": "payments", "title": "Recalcular los importes pagados de los comprobantes al anular o revertir pagos" },
+   { "type": "feat", "scope": "treasury", "title": "Agregar una herramienta avanzada para revisar y regularizar pagos anulados con diferencias justificadas y auditoría" },
+   { "type": "fix", "scope": "payments", "title": "Mostrar en la vista previa solo comprobantes corregibles y avisar los casos que requieren revisión manual" },
+   { "type": "docs", "scope": "treasury", "title": "Documentar la regularización de pagos anulados desde Ajustes" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Regularizar pagos anulados y corregir importes pagados"
+ },
+ {
   "version": "0.201.0-alpha",
   "date": "2026-12-21",
   "stage": "alpha",
