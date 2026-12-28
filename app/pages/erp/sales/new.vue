@@ -127,6 +127,7 @@ const initialValues = computed(() => {
 
       return {
         product_id: item.product_id,
+        variant_id: item.variant_id ?? null,
         ...(isRemito ? { item_instructions: item.item_instructions ?? '' } : {}),
         quantity: Number(item.quantity) - processedQuantity,
         unit_price: Number(item.original_unit_price ?? item.unit_price),

@@ -70,7 +70,7 @@ const statementPaymentMode = computed(() => route.query.payment_mode === 'ADVANC
 const statementDate = computed(() => (route.query.date as string) || today())
 
 const initialValues = ref<PaymentFormData | undefined>(
-  partyId.value || checkId.value || obligationId.value || withholdingRemittanceId.value || statementReconciliation.value
+  paymentType.value === 'COLLECTION' || partyId.value || checkId.value || obligationId.value || withholdingRemittanceId.value || statementReconciliation.value
     ? ({
         type: paymentType.value,
         payment_mode: statementReconciliation.value ? statementPaymentMode.value : 'NORMAL',
@@ -356,6 +356,7 @@ const handleSubmit = async (formData: PaymentFormData) => {
       <PaymentForm
         ref="paymentFormRef"
         action-bar-target="#payment-form-actions"
+        :allow-creditor-creation="!statementReconciliation && !intakeId"
         :model-value="initialValues"
         :pending-sales-documents="pendingSalesDocuments"
         :pending-purchase-documents="pendingPurchaseDocuments"

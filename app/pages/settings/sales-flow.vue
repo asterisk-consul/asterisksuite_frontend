@@ -296,7 +296,7 @@ onMounted(load)
     <template v-else-if="settings">
       <UPageCard title="Cuenta corriente y cobros" description="Al guardar, también se sincronizan los indicadores de las OV y facturas de venta.">
         <div class="grid gap-5 md:grid-cols-2">
-          <UFormField label="La deuda se registra desde" help="En el modo combinado, la factura reemplaza el importe provisorio de la OV.">
+          <UFormField label="La deuda se registra desde" help="En el modo combinado, la factura reemplaza la deuda provisoria de su OV. Una factura directa genera deuda por su importe completo.">
             <USelect v-model="settings.accounting_basis" :items="accountingOptions" value-key="value" label-key="label" class="w-full" />
           </UFormField>
           <UFormField label="El cobro se puede aplicar a">

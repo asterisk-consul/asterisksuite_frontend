@@ -1,5 +1,23 @@
 [
  {
+  "version": "0.203.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Con Acreedores activo, podés pagar cuotas y registrar ingresos de préstamos desde Nuevo pago/cobro. También corregimos cómo se registra la deuda de las facturas directas y de las vinculadas a órdenes de venta.",
+  "changes": [
+   { "type": "feat", "scope": "treasury", "title": "Alternar entre Documentos y Acreedores en pagos y cobros normales cuando la empresa tenga el módulo activo y el usuario tenga permiso de consulta" },
+   { "type": "feat", "scope": "creditors", "title": "Buscar préstamos por acreedor o descripción, consultar saldos y aplicar pagos totales o parciales a capital e intereses" },
+   { "type": "feat", "scope": "creditors", "title": "Registrar desde Cobros el ingreso pendiente de un préstamo en caja o banco" },
+   { "type": "fix", "scope": "sales", "title": "Registrar el importe completo de las facturas directas y limitar el reemplazo de deuda al saldo provisorio de la OV vinculada" },
+   { "type": "fix", "scope": "sales", "title": "Recalcular las cantidades facturadas por producto y variante al editar facturas, anularlas o eliminar borradores de una OV" },
+   { "type": "fix", "scope": "sales", "title": "Contar solo facturas confirmadas para habilitar la entrega e impedir que se anule una OV con facturas confirmadas" },
+   { "type": "fix", "scope": "current-accounts", "title": "Mantener visibles los movimientos de las OV listas para despacho y excluir los comprobantes anulados según su tipo, también en la vista en USD" },
+   { "type": "docs", "scope": "docs", "title": "Actualizar las guías de pagos, cobros, acreedores, facturación y cuentas corrientes" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Integrar Acreedores en pagos y cobros y corregir la facturación de órdenes de venta"
+ },
+ {
   "version": "0.202.0-alpha",
   "date": "2026-12-15",
   "stage": "alpha",

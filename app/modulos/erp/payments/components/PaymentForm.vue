@@ -12,6 +12,7 @@ import type { CheckFormData } from '~/modulos/erp/checks/components/CheckForm.vu
 import CheckForm from '~/modulos/erp/checks/components/CheckForm.vue'
 import CheckModal from '~/modulos/erp/checks/components/CheckModal.vue'
 import PendingDocumentsList from '~/modulos/erp/payments/components/PendingDocumentsList.vue'
+import CreditorTreasuryFlow from '~/modulos/erp/creditors/components/CreditorTreasuryFlow.vue'
 import CreateInvoiceModal from '~/modulos/erp/payments/components/CreateInvoiceModal.vue'
 import CreateValeModal from '~/modulos/erp/hr/components/CreateValeModal.vue'
 import { useFiscalService } from '~/modulos/erp/fiscal/service/fiscal.service'
@@ -22,6 +23,7 @@ import { useCompanyRole } from '~/composables/useCompanyRole'
 import type { WithholdingProposal, PaymentWithholdingPayload } from '~/modulos/erp/fiscal/types/fiscal.types'
 import { useBankAccountsService } from '~/modulos/erp/bank-accounts/service/bank-accounts.service'
 import { useAuthStore } from '~/modulos/auth/auth.store'
+import { usePlatformModulesStore } from '~/modulos/platform-modules/platform-modules.store'
 import { useIntercompanyTreasuryService, type IntercompanyFundOption } from '~/modulos/erp/treasury/intercompany-treasury.service'
 import AdvanceAvailabilityNotice from './AdvanceAvailabilityNotice.vue'
 
@@ -94,6 +96,7 @@ export interface PaymentFormData {
 
 const props = defineProps<{
   modelValue?: PaymentFormData
+  allowCreditorCreation?: boolean
   creditorLoanPayment?: { purpose: string; loan?: { name?: string } }
   saveDraft?: (data: PaymentFormData) => Promise<boolean>
   pendingSalesDocuments?: PendingDocument[]
@@ -141,7 +144,8 @@ const authStore = useAuthStore()
 const intercompanyTreasuryService = useIntercompanyTreasuryService()
 const cardService = useCreditCardsService()
 const { hasPermission, fetchMyPermissionsIfNeeded } = useRoles()
-const { isOwnerOrAdmin } = useCompanyRole()
+const { isOwnerOrAdmin, isOwner } = useCompanyRole()
+const platformModules = usePlatformModulesStore()
 const isCreditorLoanMovement = computed(() => ['DISBURSEMENT', 'REPAYMENT'].includes(props.creditorLoanPayment?.purpose ?? ''))
 const cardOptions = ref<any[]>([])
 const intercompanyFunds = ref<IntercompanyFundOption[]>([])
@@ -523,6 +527,28 @@ const defaultForm: PaymentFormData = {
 
 const form = reactive<PaymentFormData>({ ...defaultForm })
 
+const pendingTabs = [
+  { label: 'Documentos', value: 'documents', icon: 'i-lucide-files' },
+  { label: 'Acreedores', value: 'creditors', icon: 'i-lucide-landmark' }
+]
+const pendingTab = ref('documents')
+const creditorModule = computed(() => {
+  const companyId = authStore.selectedCompany?.id
+  if (!companyId || platformModules.loadedCompanyId !== companyId || platformModules.error) return
+  return platformModules.modules.find(item => item.code === 'CREDITORS' && item.enabled)
+})
+const showPendingTabs = computed(() => props.allowCreditorCreation && Boolean(creditorModule.value)
+  && (isOwner.value || hasPermission('creditors.read'))
+  && !props.readonly && !isCreditorLoanMovement.value && !form.withholding_remittance_id
+  && form.payment_mode === 'NORMAL' && (form.type === 'PAYMENT' || form.type === 'COLLECTION'))
+const viewingCreditors = computed(() => showPendingTabs.value && pendingTab.value === 'creditors')
+const canCreateLoanMovement = computed(() => creditorModule.value?.state === 'ENABLED'
+  && platformModules.moduleState('TREASURY') === 'ENABLED'
+  && (isOwner.value || (hasPermission('creditors.pay') && hasPermission('payments.create'))))
+watch([showPendingTabs, () => authStore.selectedCompany?.id], () => {
+  pendingTab.value = 'documents'
+})
+
 async function loadIntercompanyFunds() {
   const request = ++intercompanyFundsRequest
   const use = form.type === 'COLLECTION' ? 'COLLECTION' : 'PAYMENT'
@@ -750,7 +776,7 @@ onMounted(async () => {
     console.error('Error loading cash boxes:', error)
   })
   void loadIntercompanyFunds()
-  await fetchMyPermissionsIfNeeded()
+  await fetchMyPermissionsIfNeeded(authStore.selectedCompany?.id, authStore.user?.id)
   try { cardOptions.value = await cardService.findAll() } catch {}
   try {
     allParties.value = await partiesService.findAll()
@@ -2116,6 +2142,7 @@ function handlePaymentFormShortcut(event: KeyboardEvent) {
 }
 
 const handleSubmit = async (): Promise<boolean> => {
+  if (viewingCreditors.value) return false
   instrumentValidationAttempted.value = true
   if (invalidDraftExchangeRate.value) {
     await focusExchangeRateField()
@@ -2589,7 +2616,10 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           ? 'gap-2 py-1 sm:flex-row sm:items-center sm:justify-between'
           : 'gap-3 rounded-xl border border-primary/20 bg-elevated/30 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between'"
       >
-        <div class="space-y-0.5 text-sm">
+        <div v-if="viewingCreditors" class="text-sm font-medium">
+          {{ isCollection ? 'Ingreso de préstamo' : 'Pago de cuotas a un acreedor' }}
+        </div>
+        <div v-else class="space-y-0.5 text-sm">
           <p class="text-xs font-medium uppercase text-muted">Total de la operación</p>
           <p class="text-xl font-bold text-highlighted">
             {{ formatCurrency(displayedPaymentAmount, form.currency_code) }}
@@ -2623,7 +2653,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             @click="emit('cancel')"
           />
           <ShortcutButton
-            v-if="!props.saveOnlyWhenDirty || hasDraftChanges"
+            v-if="!viewingCreditors && (!props.saveOnlyWhenDirty || hasDraftChanges)"
             :label="props.loading ? 'Guardando…' : (props.submitLabel ?? 'Guardar')"
             :shortcut-keys="props.actionBarTarget ? ['Ctrl', 'S'] : []"
             type="button"
@@ -2729,7 +2759,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">2</span>
         <div>
           <h3 class="font-semibold">{{ isCreditorLoanMovement ? (props.creditorLoanPayment?.purpose === 'DISBURSEMENT' ? 'Ingreso del préstamo' : 'Devolución del préstamo') : '¿Qué vas a pagar o cobrar?' }}</h3>
-          <p class="text-sm text-muted">{{ isCreditorLoanMovement ? 'El movimiento se aplica al préstamo desde Acreedores; no requiere asociar facturas ni comprobantes comerciales.' : 'Elegí el tercero y los comprobantes, o ingresá el importe del movimiento.' }}</p>
+          <p v-if="!showPendingTabs" class="text-sm text-muted">{{ isCreditorLoanMovement ? 'El movimiento se aplica al préstamo desde Acreedores; no requiere asociar facturas ni comprobantes comerciales.' : 'Elegí el tercero y los comprobantes, o ingresá el importe del movimiento.' }}</p>
         </div>
       </div>
 
@@ -2750,8 +2780,17 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
 
       <AdvanceAvailabilityNotice v-if="form.payment_mode === 'ADVANCE' && form.party_id" :party-id="form.party_id" :type="form.type === 'COLLECTION' ? 'COLLECTION' : 'PAYMENT'" payment-draft preview-only />
 
+      <UTabs
+        v-if="showPendingTabs"
+        v-model="pendingTab"
+        :items="pendingTabs"
+        :content="false"
+        variant="link"
+        class="w-full"
+      />
+
       <UAlert
-        v-if="requiresUsdConversion"
+        v-if="!viewingCreditors && requiresUsdConversion"
         :color="usdRateIsMissing ? 'warning' : 'info'"
         variant="subtle"
         :icon="usdRateIsMissing ? 'i-lucide-circle-alert' : 'i-lucide-refresh-cw'"
@@ -2774,6 +2813,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
 
       <PendingDocumentsList
         v-else-if="form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'"
+        v-show="!viewingCreditors"
         :documents="filteredDocs"
         :selected-docs="selectedDocs"
         :currency-code="form.currency_code"
@@ -2786,8 +2826,18 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         @create-invoice="openInvoiceModal"
         @create-vale="openValeModal"
       />
+      <CreditorTreasuryFlow
+        v-if="viewingCreditors"
+        :key="form.type"
+        :operation-type="isCollection ? 'COLLECTION' : 'PAYMENT'"
+        :can-create-movement="canCreateLoanMovement && !props.loading"
+        :date="form.date"
+        :currency-code="form.currency_code"
+        :account-id="form.account_id"
+        :exchange-rate="form.exchange_rate"
+      />
 
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div v-if="!viewingCreditors" class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <UFormField v-if="selectedDocs.size === 0 && selectedChecks.size === 0" label="Monto" name="amount" required>
           <UInput
             v-model.number="form.amount"
@@ -2804,7 +2854,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           <UInput v-model="form.reference" placeholder="Número de operación, recibo o referencia interna" size="lg" class="w-full" />
         </UFormField>
       </div>
-      <UFormField label="Descripción" name="description" :required="form.type === 'EXPENSE'">
+      <UFormField v-if="!viewingCreditors" label="Descripción" name="description" :required="form.type === 'EXPENSE'">
         <UTextarea
           v-model="form.description"
           :placeholder="form.type === 'EXPENSE' ? 'Describí el motivo y detalle del gasto' : 'Agregá una observación opcional'"
@@ -2816,7 +2866,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </UFormField>
     </section>
 
-    <section class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
+    <section v-if="!viewingCreditors" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
       <div class="flex items-start gap-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">3</span>
         <div>
@@ -3281,7 +3331,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
     </section>
 
     <!-- RETENCIONES (motor fiscal) -->
-    <div v-if="form.party_id" class="border border-default rounded-lg p-4 space-y-3">
+    <div v-if="!viewingCreditors && form.party_id" class="border border-default rounded-lg p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h4 class="text-sm font-medium">Retenciones</h4>
         <div class="flex gap-2">

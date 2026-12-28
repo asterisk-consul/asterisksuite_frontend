@@ -105,7 +105,7 @@ export function useDocumentActions(config: DocumentActionsConfig) {
 
   const invoiceState = computed(() => {
     const children = doc.value?.child_documents ?? []
-    const invoices = children.filter((c: any) => c.document_types?.category === 'INVOICE' && c.status >= 1)
+    const invoices = children.filter((c: any) => c.document_types?.category === 'INVOICE' && [1, 2].includes(Number(c.status)))
     if (!invoices.length) return null
     const hasDraft = invoices.some((c: any) => c.status < 2)
     if (hasDraft) return 'partial'
