@@ -55,8 +55,35 @@ const partySearch = ref('')
 const parties = ref<any[]>([])
 const partyOptions = computed(() => parties.value.map(p => ({ label: `${p.name}${p.type === 'PARTNER' ? ' · Socio' : ''}${(p.roles ?? []).some((r: any) => r.role === 'CREDITOR') ? ' · Acreedor' : ''}`, value: p.id })))
 const preview = ref<any>(null)
-const form = reactive({ party_id: '', name: '', capital_amount: 0, currency_code: 'ARS', start_date: new Date().toLocaleDateString('en-CA'), first_due_date: new Date().toLocaleDateString('en-CA'), installments: 1, interval_months: 1, interest_mode: 'NONE', interest_value: 0, origin: 'EXISTING_DEBT', notes: '' })
-const modes = [{ label: 'Sin intereses / definir después', value: 'NONE' }, { label: 'Importe total pactado', value: 'FIXED' }, { label: 'Tasa mensual sobre capital original', value: 'ORIGINAL_CAPITAL' }, { label: 'Tasa mensual sobre capital pendiente', value: 'OUTSTANDING_CAPITAL' }]
+const form = reactive({ party_id: '', name: '', capital_amount: 0, currency_code: 'ARS', start_date: new Date().toLocaleDateString('en-CA'), first_due_date: new Date().toLocaleDateString('en-CA'), installments: 1, interval_months: 1, interest_mode: 'NONE', interest_value: 0, interest_frequency: 'MONTHLY', origin: 'EXISTING_DEBT', notes: '' })
+const modes = [{ label: 'Sin intereses / definir después', value: 'NONE' }, { label: 'Importe total pactado', value: 'FIXED' }, { label: 'Tasa por período sobre capital original', value: 'ORIGINAL_CAPITAL' }, { label: 'Tasa por período sobre capital pendiente', value: 'OUTSTANDING_CAPITAL' }]
+const interestFrequencyItems = [{ label: 'Mensual', value: 'MONTHLY' }, { label: 'Bimestral (cada 2 meses)', value: 'BIMONTHLY' }, { label: 'Anual', value: 'ANNUAL' }]
+const estimatedInterest = computed(() => {
+  const capital = Number(form.capital_amount)
+  const installments = Number(form.installments)
+  const rate = Number(form.interest_value)
+  if (!Number.isFinite(capital) || capital <= 0 || !Number.isInteger(installments) || installments < 1) return 0
+  if (form.interest_mode === 'NONE') return 0
+  if (form.interest_mode === 'FIXED') return Math.round((Number(form.interest_value) + Number.EPSILON) * 100) / 100
+  if (!Number.isFinite(rate) || rate < 0) return 0
+  const [startYear, startMonth] = form.start_date.slice(0, 7).split('-').map(Number)
+  const [dueYear, dueMonth] = form.first_due_date.slice(0, 7).split('-').map(Number)
+  const firstMonths = Math.max(0, (dueYear - startYear) * 12 + dueMonth - startMonth)
+  const periodMonths = form.interest_frequency === 'ANNUAL' ? 12 : form.interest_frequency === 'BIMONTHLY' ? 2 : 1
+  const cents = Math.round(capital * 100)
+  const capitalBase = Math.floor(cents / installments)
+  const remainder = cents - capitalBase * installments
+  let balance = Math.round(capital * 100) / 100
+  let total = 0
+  for (let index = 0; index < installments; index++) {
+    const capitalPart = (capitalBase + (index < remainder ? 1 : 0)) / 100
+    const base = form.interest_mode === 'ORIGINAL_CAPITAL' ? capital : balance
+    const elapsedMonths = index === 0 ? firstMonths : Number(form.interval_months)
+    total += Math.round((base * rate / 100 * elapsedMonths / periodMonths + Number.EPSILON) * 100) / 100
+    balance = Math.round((balance - capitalPart + Number.EPSILON) * 100) / 100
+  }
+  return Math.round((total + Number.EPSILON) * 100) / 100
+})
 function openLoanModal(mode: 'simulate' | 'direct') {
   modalMode.value = mode
   priorPaymentsExist.value = false
@@ -66,7 +93,7 @@ function openLoanModal(mode: 'simulate' | 'direct') {
 const columns = computed<ExtendedColumn<any>[]>(() => [
   { accessorKey: 'name', header: 'Préstamo / propuesta', meta: { label: 'Descripción' } },
   { id: 'party_id', header: 'Acreedor', accessorFn: row => row.party.id, cell: ({ row }) => row.original.party.name, meta: { label: 'Acreedor', filter: { type: 'select', operators: ['equals'], options: partyOptions.value } } },
-  { accessorKey: 'capital_amount', header: 'Capital original', cell: ({ row }) => money(row.original.capital_amount, row.original.currency_code), meta: { label: 'Capital original' } },
+  { accessorKey: 'capital_amount', header: 'Capital vigente', cell: ({ row }) => money(row.original.capital_amount, row.original.currency_code), meta: { label: 'Capital vigente' } },
   { accessorKey: 'debt_total', header: 'Deuda total', cell: ({ row }) => moneyIfAvailable(row.original.debt_total, row.original.currency_code), meta: { label: 'Deuda total' } },
   { accessorKey: 'paid_amount', header: 'Pagado', cell: ({ row }) => moneyIfAvailable(row.original.paid_amount, row.original.currency_code), meta: { label: 'Pagado' } },
   { accessorKey: 'pending_amount', header: 'Saldo pendiente', cell: ({ row }) => moneyIfAvailable(row.original.pending_amount, row.original.currency_code), meta: { label: 'Saldo pendiente' } },
@@ -89,6 +116,7 @@ const columns = computed<ExtendedColumn<any>[]>(() => [
         actions.push({ label: loan.origin === 'NEW_FUNDS' ? 'Registrar ingreso / pagar cuotas' : 'Pagar cuotas', icon: 'i-lucide-hand-coins', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'pay' } }) } })
       }
       if (loan.status === 'ACTIVE' && can('creditors.interest')) {
+        actions.push({ label: 'Agregar deuda', icon: 'i-lucide-circle-plus', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'debt' } }) } })
         actions.push({ label: 'Ajustar intereses', icon: 'i-lucide-percent', onSelect: () => { void router.push({ path: `/erp/treasury/creditors/${loan.id}`, query: { action: 'interest' } }) } })
       }
       return h('div', { class: 'flex justify-end gap-1', onClick: (event: Event) => event.stopPropagation() }, [
@@ -143,7 +171,7 @@ watch(form, () => { preview.value = null }, { deep: true })
 async function simulate() {
   if (saving.value) return
   saving.value = true
-  try { preview.value = await service.simulate({ capital_amount: form.capital_amount, first_due_date: form.first_due_date, installments: form.installments, interval_months: form.interval_months, interest_mode: form.interest_mode, interest_value: form.interest_mode === 'NONE' ? 0 : form.interest_value }) }
+  try { preview.value = await service.simulate({ capital_amount: form.capital_amount, start_date: form.start_date, first_due_date: form.first_due_date, installments: form.installments, interval_months: form.interval_months, interest_mode: form.interest_mode, interest_value: form.interest_mode === 'NONE' ? 0 : form.interest_value, interest_frequency: form.interest_frequency }) }
   catch (e: any) { toast.add({ title: 'Revisá la simulación', description: e?.data?.message, color: 'error' }) }
   finally { saving.value = false }
 }
@@ -246,12 +274,14 @@ onMounted(async () => {
             <UFormField label="Fecha de inicio"><UInput v-model="form.start_date" type="date" class="w-full" required /></UFormField>
             <UFormField label="Primer vencimiento"><UInput v-model="form.first_due_date" type="date" :min="form.start_date" class="w-full" required /></UFormField>
             <UFormField label="Cantidad de cuotas"><UInput v-model.number="form.installments" type="number" min="1" max="360" class="w-full" required /></UFormField>
-            <UFormField label="Frecuencia"><USelect v-model="form.interval_months" :items="[{ label: 'Mensual', value: 1 }, { label: 'Bimestral', value: 2 }, { label: 'Trimestral', value: 3 }, { label: 'Semestral', value: 6 }, { label: 'Anual', value: 12 }]" value-key="value" class="w-full" /></UFormField>
-            <UFormField label="Intereses"><USelect v-model="form.interest_mode" :items="modes" value-key="value" class="w-full" /></UFormField>
-            <UFormField v-if="form.interest_mode !== 'NONE'" :label="form.interest_mode === 'FIXED' ? 'Importe total de intereses' : 'Tasa mensual (%)'"><UInput v-model.number="form.interest_value" type="number" min="0" step="0.01" class="w-full" /></UFormField>
+            <UFormField label="Frecuencia de cuotas"><USelect v-model="form.interval_months" :items="[{ label: 'Mensual', value: 1 }, { label: 'Bimestral', value: 2 }, { label: 'Trimestral', value: 3 }, { label: 'Semestral', value: 6 }, { label: 'Anual', value: 12 }]" value-key="value" class="w-full" /></UFormField>
+            <UFormField label="Intereses"><div class="flex items-center gap-1"><USelect v-model="form.interest_mode" :items="modes" value-key="value" class="min-w-0 flex-1" /><UPopover :ui="{ content: 'w-80' }"><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" size="xs" aria-label="Cómo se calculan los intereses" /><template #content><div class="flex flex-col gap-2 p-3 text-sm"><p>La tasa ingresada corresponde a la frecuencia elegida: mensual, bimestral o anual.</p><p>El interés simple de cada cuota se calcula sobre el capital base × tasa por período ÷ 100 × períodos transcurridos. Los períodos se prorratean según la fecha de vencimiento y la frecuencia. No hay capitalización.</p><p>Ejemplo: $100.000 al 10% anual con vencimiento dentro de un año suma $10.000 de interés. Si configurás una sola cuota anual, devuelve el capital más ese interés en la fecha indicada.</p></div></template></UPopover></div></UFormField>
+            <UFormField v-if="form.interest_mode !== 'NONE'" :label="form.interest_mode === 'FIXED' ? 'Importe total de intereses' : 'Tasa por período (%)'"><UInput v-model.number="form.interest_value" type="number" min="0" step="0.01" class="w-full" /></UFormField>
+            <UFormField v-if="['ORIGINAL_CAPITAL', 'OUTSTANDING_CAPITAL'].includes(form.interest_mode)" label="Frecuencia de la tasa"><USelect v-model="form.interest_frequency" :items="interestFrequencyItems" value-key="value" class="w-full" /></UFormField>
             <UFormField label="Notas"><UTextarea v-model="form.notes" maxlength="2000" class="w-full" /></UFormField>
           </div>
-          <p class="text-xs text-muted">Amortización de capital en partes iguales. La tasa mensual se multiplica por los meses entre cuotas. Sin capitalización automática. Al activar, los intereses iniciales pasan a formar parte de la deuda acordada.</p>
+          <div v-if="form.interest_mode !== 'NONE'" class="rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm"><p>Interés {{ form.interest_mode === 'FIXED' ? 'pactado' : 'estimado' }}: <strong>{{ money(estimatedInterest, form.currency_code) }}</strong></p><p>Capital más intereses: <strong>{{ money(Number(form.capital_amount) + estimatedInterest, form.currency_code) }}</strong></p><p v-if="['ORIGINAL_CAPITAL', 'OUTSTANDING_CAPITAL'].includes(form.interest_mode)" class="mt-1 text-xs text-muted">La tasa {{ form.interest_frequency === 'ANNUAL' ? 'anual' : form.interest_frequency === 'BIMONTHLY' ? 'bimestral' : 'mensual' }} se prorratea por el tiempo hasta cada vencimiento. El primer período se calcula desde la fecha de inicio hasta el primer vencimiento.</p></div>
+          <p class="text-xs text-muted">El capital se amortiza en partes iguales. El interés es simple, sin capitalización automática. Al activar, los intereses iniciales pasan a formar parte de la deuda acordada.</p>
           <template v-if="modalMode === 'simulate'">
             <UButton label="Calcular proyección" icon="i-lucide-calculator" variant="outline" :loading="saving" class="self-start" @click="simulate" />
             <template v-if="preview"><p class="font-semibold">Capital {{ money(preview.capital, form.currency_code) }} + intereses {{ money(preview.interest, form.currency_code) }} = {{ money(preview.total, form.currency_code) }}</p><AsteriskTable :data="preview.installments" :columns="previewColumns" :page-size="12" storage-key="creditor-simulation" /></template>

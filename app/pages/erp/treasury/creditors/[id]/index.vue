@@ -70,14 +70,15 @@ const detailTab = ref('installments')
 const detailTabs = [
   { label: 'Cuotas y saldos', value: 'installments', icon: 'i-lucide-list-ordered' },
   { label: 'Movimientos', value: 'movements', icon: 'i-lucide-arrow-left-right' },
-  { label: 'Intereses', value: 'interest', icon: 'i-lucide-percent' }
+  { label: 'Ajustes', value: 'interest', icon: 'i-lucide-sliders-horizontal' }
 ]
 const interestPreview = ref<any>(null)
 const newInterestInstallment = ref(false)
 const newInterestDue = ref(today())
-const interestForm = reactive({ request_key: '', effective_date: today(), description: '', mode: 'FIXED', value: 0, months: 1, installment_ids: [] as string[] })
+const interestForm = reactive({ adjustment_type: 'INTEREST', request_key: '', effective_date: today(), description: '', mode: 'FIXED', value: 0, months: 1, installment_ids: [] as string[], recalculate_interest: false, interest_rate: 0, interest_frequency: 'MONTHLY', interest_periods: 1 })
 const payForm = reactive({ request_key: '', purpose: 'REPAYMENT', date: today(), payment_method: 'BANK_TRANSFER', currency_code: 'ARS', bank_account_id: '', cash_box_id: '', account_id: '', exchange_rate: undefined as number | undefined })
-const applications = ref<Array<{ installment_id: string; number: number; selected: boolean; capital: number; interest: number; capital_max: number; interest_max: number }>>([])
+const applications = ref<Array<{ installment_id: string; number: number; due_date: string; selected: boolean; capital: number; interest: number; capital_max: number; interest_max: number }>>([])
+const applicationMonth = ref(today().slice(0, 7))
 const { bankAccounts, init: initBanks } = useBankAccounts()
 const { cashBoxes, init: initCash } = useCashBoxes()
 const accountsStore = useAccountsStore()
@@ -111,6 +112,33 @@ const cash = computed(() => cashBoxes.value.filter(row => row.active && String(r
 const canSubmitPayment = computed(() => payTotal.value > 0
   && (payForm.payment_method === 'BANK_TRANSFER' ? Boolean(payForm.bank_account_id) : Boolean(payForm.cash_box_id))
   && (!crossCurrency.value || (supportedCurrencyPair.value && Number(payForm.exchange_rate) > 0)))
+const interestAddedEstimate = computed(() => {
+  if (interestForm.adjustment_type !== 'DEBT' || !interestForm.recalculate_interest) return 0
+  const capital = Number(interestForm.value)
+  const rate = Number(interestForm.interest_rate)
+  const periods = Number(interestForm.interest_periods)
+  if (![capital, rate, periods].every(Number.isFinite) || capital <= 0 || rate <= 0 || periods < 1) return 0
+  return Math.round((capital * rate / 100 * periods + Number.EPSILON) * 100) / 100
+})
+const interestFrequencyItems = [
+  { label: 'Mensual', value: 'MONTHLY' },
+  { label: 'Bimestral (cada 2 meses)', value: 'BIMONTHLY' },
+  { label: 'Anual', value: 'ANNUAL' },
+]
+const applicationMonthItems = computed(() => {
+  const months = new Set(applications.value.map(row => String(row.due_date).slice(0, 7)).filter(value => /^\d{4}-\d{2}$/.test(value)))
+  months.add(today().slice(0, 7))
+  return [
+    { label: 'Todos los meses', value: 'ALL' },
+    ...[...months].sort().map(value => {
+      const label = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}-01T00:00:00Z`))
+      return { label: label.charAt(0).toLocaleUpperCase('es-AR') + label.slice(1), value }
+    }),
+  ]
+})
+const monthApplications = computed(() => applicationMonth.value === 'ALL'
+  ? applications.value
+  : applications.value.filter(row => String(row.due_date).slice(0, 7) === applicationMonth.value))
 function ensurePaymentCurrency() {
   if (!paymentCurrencyItems.value.some(item => item.value === payForm.currency_code.toUpperCase())) {
     payForm.currency_code = paymentCurrencyItems.value[0]?.value ?? ''
@@ -198,8 +226,16 @@ async function action() {
   finally { busy.value = false }
 }
 function openInterest() {
-  Object.assign(interestForm, { request_key: crypto.randomUUID(), effective_date: today(), description: '', mode: 'FIXED', value: 0, months: 1, installment_ids: loan.value.installments.filter((row: any) => row.pending > 0).map((row: any) => row.id) })
+  Object.assign(interestForm, { adjustment_type: 'INTEREST', request_key: crypto.randomUUID(), effective_date: today(), description: '', mode: 'FIXED', value: 0, months: 1, installment_ids: loan.value.installments.filter((row: any) => row.pending > 0).map((row: any) => row.id), recalculate_interest: false, interest_rate: 0, interest_frequency: 'MONTHLY', interest_periods: 1 })
   interestPreview.value = null
+  newInterestDue.value = today()
+  newInterestInstallment.value = loan.value.total_pending === 0
+  interestOpen.value = true
+}
+function openDebtAdjustment() {
+  Object.assign(interestForm, { adjustment_type: 'DEBT', request_key: crypto.randomUUID(), effective_date: today(), description: '', mode: 'FIXED', value: 0, months: 1, installment_ids: loan.value.installments.filter((row: any) => row.pending > 0).map((row: any) => row.id), recalculate_interest: false, interest_rate: 0, interest_frequency: 'MONTHLY', interest_periods: 1 })
+  interestPreview.value = null
+  newInterestDue.value = today()
   newInterestInstallment.value = loan.value.total_pending === 0
   interestOpen.value = true
 }
@@ -209,25 +245,35 @@ async function interest(preview: boolean) {
   if (busy.value) return
   busy.value = true
   try {
-    const result = await service.interest(id, { ...interestForm,
+    const payload = { ...interestForm,
       installment_ids: newInterestInstallment.value ? [] : interestForm.installment_ids,
       new_due_date: newInterestInstallment.value ? newInterestDue.value : undefined,
       expected_before: preview ? undefined : interestPreview.value?.before,
       expected_amount: preview ? undefined : interestPreview.value?.amount
-    }, preview)
+    }
+    const result = interestForm.adjustment_type === 'DEBT'
+      ? await service.adjustment(id, payload, preview)
+      : await service.interest(id, payload, preview)
     if (preview) interestPreview.value = result
-    else { loan.value = result; interestOpen.value = false; toast.add({ title: 'Intereses actualizados', color: 'success' }) }
-  } catch (e: any) { toast.add({ title: 'Revisá el ajuste de intereses', description: e?.data?.message, color: 'error' }) }
+    else { loan.value = result; interestOpen.value = false; toast.add({ title: interestForm.adjustment_type === 'DEBT' ? 'Deuda actualizada' : 'Intereses actualizados', color: 'success' }) }
+  } catch (e: any) { toast.add({ title: interestForm.adjustment_type === 'DEBT' ? 'Revisá la deuda adicional' : 'Revisá el ajuste de intereses', description: e?.data?.message, color: 'error' }) }
   finally { busy.value = false }
 }
 async function openPayment(purpose: string, installmentId?: string) {
   Object.assign(payForm, { request_key: crypto.randomUUID(), purpose, date: today(), currency_code: loan.value.currency_code, bank_account_id: '', cash_box_id: '', account_id: '', exchange_rate: undefined })
-  applications.value = loan.value.installments.filter((row: any) => row.pending > 0).map((row: any) => ({ installment_id: row.id, number: row.number, selected: row.id === installmentId, capital: row.capital_pending, interest: row.interest_pending, capital_max: row.capital_pending, interest_max: row.interest_pending }))
+  applications.value = loan.value.installments.filter((row: any) => row.pending > 0).map((row: any) => ({ installment_id: row.id, number: row.number, due_date: row.due_date, selected: row.id === installmentId, capital: row.capital_pending, interest: row.interest_pending, capital_max: row.capital_pending, interest_max: row.interest_pending }))
+  applicationMonth.value = installmentId
+    ? String(applications.value.find(row => row.installment_id === installmentId)?.due_date ?? today()).slice(0, 7)
+    : today().slice(0, 7)
   paymentOpen.value = true
   try {
     await Promise.all([initBanks(), initCash(), accountsStore.fetchAll()])
     ensurePaymentCurrency()
   } catch (e: any) { toast.add({ title: 'No se pudieron cargar los datos del movimiento', description: e?.data?.message, color: 'error' }) }
+}
+function toggleAllApplications() {
+  const selectAll = monthApplications.value.some(row => !row.selected)
+  for (const row of monthApplications.value) row.selected = selectAll
 }
 async function payment() {
   if (busy.value || !canSubmitPayment.value) return
@@ -289,7 +335,11 @@ const eventsColumns: ExtendedColumn<any>[] = [
   { accessorKey: 'effective_date', header: 'Fecha de aplicación', cell: ({ row }) => date(row.original.effective_date), meta: { label: 'Fecha', filter: { type: 'date-range' } } },
   { accessorKey: 'description', header: 'Motivo', meta: { label: 'Motivo', filter: { type: 'text' } } },
   { id: 'amount', header: 'Ajuste', accessorFn: row => currencyView.value === 'USD' ? row.amount_usd : row.amount, cell: ({ row }) => amountWithExchangeRate(currencyView.value === 'USD' ? row.original.amount_usd : row.original.amount, displayCurrencyCode.value, row.original.exchange_rate_used), meta: { label: 'Ajuste', filter: { type: 'number' } } },
-  { id: 'method', header: 'Cálculo', accessorFn: row => row.calculation.mode === 'FIXED' ? 'Importe pactado' : `${row.calculation.value}% mensual × ${row.calculation.months} mes(es) · base ${money(row.calculation.capital_base)}`, meta: { label: 'Cálculo' } }
+  { id: 'method', header: 'Cálculo', accessorFn: row => row.calculation.kind === 'DEBT'
+    ? row.calculation.recalculate_interest
+      ? `Deuda adicional · intereses ${row.calculation.interest_rate}% ${row.calculation.interest_frequency === 'ANNUAL' ? 'anual' : row.calculation.interest_frequency === 'BIMONTHLY' ? 'bimestral' : 'mensual'} × ${row.calculation.interest_periods ?? row.calculation.interest_months} período(s)`
+      : 'Deuda adicional · sin intereses nuevos'
+    : row.calculation.mode === 'FIXED' ? 'Interés pactado' : `${row.calculation.value}% mensual × ${row.calculation.months} mes(es) · base ${money(row.calculation.capital_base)}`, meta: { label: 'Cálculo' } }
 ]
 const activationInstallments = computed(() => loan.value?.installments ?? [])
 const recordedOpeningPayments = computed(() => loan.value?.simulation_settings?.opening_settlements ?? [])
@@ -362,6 +412,8 @@ onMounted(async () => {
 
   if (requestedAction === 'activate' && loan.value.status === 'SIMULATION' && can('creditors.confirm')) {
     openActivation()
+  } else if (requestedAction === 'debt' && loan.value.status === 'ACTIVE' && can('creditors.interest')) {
+    openDebtAdjustment()
   } else if (requestedAction === 'interest' && loan.value.status === 'ACTIVE' && can('creditors.interest')) {
     openInterest()
   } else if (requestedAction === 'pay' && loan.value.status === 'ACTIVE' && can('creditors.pay') && can('payments.create')) {
@@ -379,11 +431,12 @@ onMounted(async () => {
     <p v-if="loading">Cargando préstamo…</p>
     <template v-if="loan">
       <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2"><div><h1 class="text-2xl font-semibold">{{ loan.name }}</h1><NuxtLink :to="{ path: '/erp/treasury/creditors', query: { party_id: loan.party_id } }" class="text-primary">{{ loan.party.name }} · Ver su cuenta</NuxtLink></div><UBadge variant="subtle">{{ creditorStatus[loan.display_status] }}</UBadge><UPopover :ui="{ content: 'w-80' }"><UButton label="Condiciones" icon="i-lucide-info" color="neutral" variant="ghost" size="sm" /><template #content><div class="flex flex-col gap-3 p-3 text-sm"><div><p class="font-medium">Origen e inicio</p><p class="text-muted">{{ loan.origin === 'EXISTING_DEBT' ? 'Deuda previa, sin mover caja o banco' : 'Fondos nuevos' }} · {{ date(loan.start_date) }}</p></div><div><p class="font-medium">Plan de devolución</p><p class="text-muted">Capital amortizado en partes iguales, cada {{ loan.interval_months }} mes(es).</p></div><div><p class="font-medium">Intereses iniciales</p><p class="text-muted">{{ loan.simulation_settings.interest_mode === 'NONE' ? 'Sin intereses / a definir' : loan.simulation_settings.interest_mode === 'FIXED' ? money(loan.simulation_settings.interest_value) : `${loan.simulation_settings.interest_value}% mensual` }}</p></div><div v-if="loan.notes" class="border-t border-default pt-2"><p class="font-medium">Notas</p><p class="whitespace-pre-wrap text-muted">{{ loan.notes }}</p></div></div></template></UPopover></div>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2"><div><h1 class="text-2xl font-semibold">{{ loan.name }}</h1><NuxtLink :to="{ path: '/erp/treasury/creditors', query: { party_id: loan.party_id } }" class="text-primary">{{ loan.party.name }} · Ver su cuenta</NuxtLink></div><UBadge variant="subtle">{{ creditorStatus[loan.display_status] }}</UBadge><UPopover :ui="{ content: 'w-80' }"><UButton label="Condiciones" icon="i-lucide-info" color="neutral" variant="ghost" size="sm" /><template #content><div class="flex flex-col gap-3 p-3 text-sm"><div><p class="font-medium">Origen e inicio</p><p class="text-muted">{{ loan.origin === 'EXISTING_DEBT' ? 'Deuda previa, sin mover caja o banco' : 'Fondos nuevos' }} · {{ date(loan.start_date) }}</p></div><div><p class="font-medium">Plan de devolución</p><p class="text-muted">Capital amortizado en partes iguales, cada {{ loan.interval_months }} mes(es).</p></div><div><p class="font-medium">Intereses iniciales</p><p class="text-muted">{{ loan.simulation_settings.interest_mode === 'NONE' ? 'Sin intereses / a definir' : loan.simulation_settings.interest_mode === 'FIXED' ? money(loan.simulation_settings.interest_value) : `${loan.simulation_settings.interest_value}% ${loan.simulation_settings.interest_frequency === 'ANNUAL' ? 'anual' : loan.simulation_settings.interest_frequency === 'BIMONTHLY' ? 'bimestral' : 'mensual'}` }}</p></div><div v-if="loan.notes" class="border-t border-default pt-2"><p class="font-medium">Notas</p><p class="whitespace-pre-wrap text-muted">{{ loan.notes }}</p></div></div></template></UPopover></div>
         <div class="flex flex-wrap gap-2">
           <UButton v-if="loan.status === 'SIMULATION' && can('creditors.confirm')" label="Registrar deuda" icon="i-lucide-check" @click="openActivation" />
           <template v-if="loan.status === 'ACTIVE'">
-            <UButton v-if="can('creditors.interest')" label="Agregar / ajustar intereses" icon="i-lucide-percent" variant="outline" @click="openInterest" />
+            <UButton v-if="can('creditors.interest')" label="Agregar deuda" icon="i-lucide-circle-plus" variant="outline" @click="openDebtAdjustment" />
+            <UButton v-if="can('creditors.interest')" label="Ajustar intereses" icon="i-lucide-percent" variant="outline" @click="openInterest" />
             <UButton v-if="can('creditors.pay') && can('payments.confirm') && !loan.funded && pendingDisbursementDraft" label="Confirmar ingreso pendiente" icon="i-lucide-circle-check" @click="requestMovementAction('CONFIRM', pendingDisbursementDraft)" />
             <UButton v-else-if="can('creditors.pay') && can('payments.create') && !loan.funded" label="Registrar ingreso del préstamo" @click="openPayment('DISBURSEMENT')" />
             <UButton v-if="can('creditors.pay') && can('payments.create') && loan.funded && loan.total_pending > 0" label="Pagar cuotas" icon="i-lucide-hand-coins" @click="openPayment('REPAYMENT')" />
@@ -402,7 +455,7 @@ onMounted(async () => {
       <UAlert v-if="currencyView === 'USD' && Number(loan.usd_view?.missing_rates) > 0" color="warning" variant="soft" title="Faltan cotizaciones históricas" description="Algunos importes no pueden convertirse para su fecha y aparecen como —. Revisá las cotizaciones cargadas para esos días." />
       <div class="grid gap-2 sm:grid-cols-3">
         <div class="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5">
-          <div class="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted"><span>Capital pendiente</span><UTooltip text="Capital original menos el capital aplicado en pagos previos y en devoluciones confirmadas o pagadas."><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" size="xs" aria-label="Cómo se calcula el capital pendiente" /></UTooltip></div>
+          <div class="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted"><span>Capital pendiente</span><UTooltip text="Capital original y deuda adicional, menos el capital aplicado en pagos previos y devoluciones confirmadas o pagadas."><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" size="xs" aria-label="Cómo se calcula el capital pendiente" /></UTooltip></div>
           <p class="mt-1 text-2xl font-semibold text-primary">{{ money(displayCapitalPending, displayCurrencyCode) }}</p>
         </div>
         <div class="rounded-lg border border-warning/25 bg-warning/5 px-3 py-2.5">
@@ -417,7 +470,7 @@ onMounted(async () => {
       <UTabs v-model="detailTab" :items="detailTabs" :content="false" variant="link" class="w-full" />
       <section v-if="detailTab === 'installments'" class="flex flex-col gap-3"><div><h2 class="text-lg font-semibold">Cuotas y saldos</h2><p class="text-xs text-muted">Revisá capital, intereses, pagos aplicados y saldo de cada vencimiento.</p></div><AsteriskTable :data="loan.installments" :columns="columns" storage-key="creditor-installments" :page-size="12" /></section>
       <section v-else-if="detailTab === 'movements'" id="creditor-movements" class="flex flex-col gap-3 scroll-mt-6"><div><h2 class="text-lg font-semibold">Movimientos de Tesorería</h2><p class="text-xs text-muted">{{ currencyView === 'USD' ? 'Importes convertidos según la cotización histórica del movimiento.' : 'Se muestra la moneda real de cada movimiento.' }} Desde acá podés confirmar borradores o anular movimientos; caja/banco y saldo del préstamo se actualizan juntos.</p></div><AsteriskTable :data="movementRows" :columns="linksColumns" storage-key="creditor-payments" :page-size="12" /></section>
-      <section v-else class="flex flex-col gap-3"><div><h2 class="text-lg font-semibold">Historial de intereses</h2><p class="text-xs text-muted">{{ currencyView === 'USD' ? 'Importes convertidos a la cotización histórica de cada ajuste.' : 'Importes en la moneda del préstamo.' }} Últimos 100 ajustes. Los intereses iniciales se muestran en las cuotas y en las condiciones originales.</p></div><AsteriskTable :data="loan.interest_events" :columns="eventsColumns" storage-key="creditor-interest-events" :page-size="12" /></section>
+      <section v-else class="flex flex-col gap-3"><div><h2 class="text-lg font-semibold">Historial de ajustes</h2><p class="text-xs text-muted">{{ currencyView === 'USD' ? 'Importes convertidos a la cotización histórica de cada ajuste.' : 'Importes en la moneda del préstamo.' }} Últimos 100 ajustes de deuda e intereses. Los intereses iniciales se muestran en las cuotas y en las condiciones originales.</p></div><AsteriskTable :data="loan.interest_events" :columns="eventsColumns" storage-key="creditor-interest-events" :page-size="12" /></section>
     </template>
 
     <UModal :open="confirmation !== null" :title="confirmation === 'activate' ? 'Registrar deuda' : 'Anular préstamo'" :ui="{ content: 'sm:max-w-2xl' }" @update:open="value => { if (!value) confirmation = null }">
@@ -439,18 +492,50 @@ onMounted(async () => {
       </div><p v-else>{{ confirmation === 'activate' ? 'Se registrará el acuerdo y quedará pendiente de confirmar el ingreso del capital en caja o banco.' : 'Se conservará el historial y se retirará esta operación de la deuda activa. Si tiene movimientos de Tesorería vigentes, primero deberás anularlos.' }}</p></template>
       <template #footer><UButton label="Volver" variant="ghost" @click="() => { confirmation = null }" /><UButton :label="confirmation === 'activate' ? 'Registrar deuda' : 'Confirmar anulación'" :disabled="confirmation === 'activate' && !activationValid" :color="confirmation === 'activate' ? 'primary' : 'error'" :loading="busy" @click="action" /></template>
     </UModal>
-    <UModal v-model:open="interestOpen" title="Agregar o ajustar intereses" description="El ajuste se aplica al saldo pendiente y conserva los pagos realizados." :ui="{ content: 'sm:max-w-2xl' }">
+    <UModal v-model:open="interestOpen" :title="interestForm.adjustment_type === 'DEBT' ? 'Agregar deuda al préstamo' : 'Agregar o ajustar intereses'" :description="interestForm.adjustment_type === 'DEBT' ? 'Sumá capital pendiente al préstamo y revisá el saldo actualizado antes de confirmar. No mueve caja ni banco.' : 'El ajuste se aplica al saldo pendiente y conserva los pagos realizados.'" :ui="{ content: 'sm:max-w-2xl' }">
       <template #body><div class="flex flex-col gap-4">
-        <div class="grid gap-4 sm:grid-cols-2"><UFormField label="Fecha de aplicación"><UInput v-model="interestForm.effective_date" type="date" class="w-full" /></UFormField><UFormField label="Forma de cálculo"><USelect v-model="interestForm.mode" :items="[{ label: 'Importe fijo (+ agregar / − reducir)', value: 'FIXED' }, { label: 'Tasa mensual sobre capital pendiente actual', value: 'OUTSTANDING_CAPITAL' }, { label: 'Tasa mensual sobre capital original', value: 'ORIGINAL_CAPITAL' }]" value-key="value" class="w-full" /></UFormField><UFormField :label="interestForm.mode === 'FIXED' ? 'Importe del ajuste' : 'Tasa mensual (%)'"><UInput v-model.number="interestForm.value" type="number" step="0.01" class="w-full" /></UFormField><UFormField v-if="interestForm.mode !== 'FIXED'" label="Meses del período"><UInput v-model.number="interestForm.months" type="number" min="1" max="120" class="w-full" /></UFormField><UFormField label="Motivo del ajuste" required class="sm:col-span-2"><UInput v-model="interestForm.description" maxlength="500" class="w-full" /></UFormField></div>
-        <USwitch v-model="newInterestInstallment" label="Crear una cuota nueva solo por intereses" />
-        <UFormField v-if="newInterestInstallment" label="Vencimiento de los intereses"><UInput v-model="newInterestDue" type="date" :min="interestForm.effective_date" class="w-full" /></UFormField>
-        <UFormField v-else label="Distribuir entre estas cuotas"><USelectMenu v-model="interestForm.installment_ids" multiple :items="loan?.installments.filter((row: any) => row.pending > 0).map((row: any) => ({ label: `Cuota ${row.number} · pendiente ${money(row.pending)}`, value: row.id })) ?? []" value-key="value" class="w-full" /></UFormField>
-        <p class="text-xs text-muted">La tasa usa la base indicada al momento del ajuste y los meses ingresados. La fecha registra a qué día corresponde; no reconstruye saldos históricos. Los intereses no se capitalizan.</p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Fecha de aplicación"><UInput v-model="interestForm.effective_date" type="date" class="w-full" /></UFormField>
+          <UFormField :label="interestForm.adjustment_type === 'DEBT' ? 'Deuda adicional' : 'Forma de cálculo'">
+            <UInput v-if="interestForm.adjustment_type === 'DEBT'" v-model.number="interestForm.value" type="number" min="0.01" step="0.01" class="w-full" />
+            <USelect v-else v-model="interestForm.mode" :items="[{ label: 'Importe fijo (+ agregar / − reducir)', value: 'FIXED' }, { label: 'Tasa mensual sobre capital pendiente actual', value: 'OUTSTANDING_CAPITAL' }, { label: 'Tasa mensual sobre capital original', value: 'ORIGINAL_CAPITAL' }]" value-key="value" class="w-full" />
+          </UFormField>
+          <UFormField v-if="interestForm.adjustment_type === 'INTEREST'" :label="interestForm.mode === 'FIXED' ? 'Importe del ajuste' : 'Tasa mensual (%)'"><UInput v-model.number="interestForm.value" type="number" step="0.01" class="w-full" /></UFormField>
+          <UFormField v-if="interestForm.adjustment_type === 'INTEREST' && interestForm.mode !== 'FIXED'" label="Meses del período"><UInput v-model.number="interestForm.months" type="number" min="1" max="120" class="w-full" /></UFormField>
+          <UFormField label="Motivo" required class="sm:col-span-2"><UInput v-model="interestForm.description" maxlength="500" class="w-full" /></UFormField>
+        </div>
+        <template v-if="interestForm.adjustment_type === 'DEBT'">
+          <USwitch v-model="interestForm.recalculate_interest" label="Calcular intereses sobre la deuda agregada" />
+          <div v-if="interestForm.recalculate_interest" class="flex flex-col gap-3">
+            <div class="flex items-center gap-1">
+              <span class="text-sm font-medium">Intereses</span>
+              <UPopover :ui="{ content: 'w-80' }">
+                <UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" size="xs" aria-label="Cómo se calculan los intereses" />
+                <template #content><div class="flex flex-col gap-2 p-3 text-sm"><p>Se usa interés simple, sin capitalización: <strong>capital agregado × tasa por período ÷ 100 × cantidad de períodos</strong>.</p><p>Mensual equivale a 1 mes, bimestral a 2 meses y anual a 12 meses. La tasa que ingreses corresponde a la frecuencia elegida.</p><p>Ejemplo: $100.000 al 10% anual durante 1 período suma $10.000 de interés. Si creás una cuota con vencimiento dentro de un año, esa cuota reúne el capital y sus intereses.</p></div></template>
+              </UPopover>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-3">
+              <UFormField label="Tasa por período (%)"><UInput v-model.number="interestForm.interest_rate" type="number" min="0.01" step="0.01" class="w-full" /></UFormField>
+              <UFormField label="Frecuencia"><USelect v-model="interestForm.interest_frequency" :items="interestFrequencyItems" value-key="value" class="w-full" /></UFormField>
+              <UFormField label="Cantidad de períodos"><UInput v-model.number="interestForm.interest_periods" type="number" min="1" max="120" step="1" class="w-full" /></UFormField>
+            </div>
+            <div v-if="interestAddedEstimate > 0" class="rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm">
+              <p>Interés calculado: <strong>{{ money(interestAddedEstimate) }}</strong></p>
+              <p>Capital más interés para distribuir: <strong>{{ money(Number(interestForm.value) + interestAddedEstimate) }}</strong></p>
+              <p class="mt-1 text-xs text-muted">{{ money(interestForm.value) }} × {{ interestForm.interest_rate }}% × {{ interestForm.interest_periods }} período(s)</p>
+            </div>
+            <p class="text-xs text-muted">Los pagos anteriores y los intereses ya acordados se conservan.</p>
+          </div>
+        </template>
+        <USwitch v-model="newInterestInstallment" :label="interestForm.adjustment_type === 'DEBT' ? 'Crear una cuota nueva para esta deuda' : 'Crear una cuota nueva solo por intereses'" />
+        <UFormField v-if="newInterestInstallment" :label="interestForm.adjustment_type === 'DEBT' ? 'Vencimiento de la cuota' : 'Vencimiento de los intereses'"><UInput v-model="newInterestDue" type="date" :min="interestForm.effective_date" class="w-full" /></UFormField>
+        <UFormField v-else :label="interestForm.adjustment_type === 'DEBT' ? 'Distribuir la deuda entre estas cuotas' : 'Distribuir entre estas cuotas'"><USelectMenu v-model="interestForm.installment_ids" multiple :items="loan?.installments.filter((row: any) => row.pending > 0).map((row: any) => ({ label: `Cuota ${row.number} · pendiente ${money(row.pending)}`, value: row.id })) ?? []" value-key="value" class="w-full" /></UFormField>
+        <p v-if="interestForm.adjustment_type === 'INTEREST'" class="text-xs text-muted">La tasa usa la base indicada al momento del ajuste y los meses ingresados. La fecha registra a qué día corresponde; no reconstruye saldos históricos. Los intereses no se capitalizan.</p>
         <UButton label="Ver deuda recalculada" variant="outline" :loading="busy" @click="interest(true)" />
-        <UAlert v-if="interestPreview" :title="`${money(interestPreview.before)} → ${money(interestPreview.after)}`" :description="`Ajuste de intereses: ${money(interestPreview.amount)}`" color="info" />
-        <div v-if="interestPreview" class="flex max-h-48 flex-col gap-2 overflow-y-auto text-sm"><div v-for="row in interestPreview.distribution" :key="row.installment_id" class="flex flex-wrap justify-between gap-2 rounded border border-default p-2"><span>Cuota {{ row.number }}</span><span>Interés {{ money(row.before) }} → {{ money(row.after) }}</span></div></div>
+        <UAlert v-if="interestPreview" :title="`${money(interestPreview.before)} → ${money(interestPreview.after)}`" :description="interestForm.adjustment_type === 'DEBT' ? `Se agrega ${money(interestPreview.capital_added)} de capital y ${money(interestPreview.interest_added)} de intereses.` : `Ajuste de intereses: ${money(interestPreview.amount)}`" color="info" />
+        <div v-if="interestPreview" class="flex max-h-48 flex-col gap-2 overflow-y-auto text-sm"><div v-for="row in interestPreview.distribution" :key="row.installment_id" class="flex flex-wrap justify-between gap-2 rounded border border-default p-2"><span>Cuota {{ row.number }}</span><span v-if="interestForm.adjustment_type === 'DEBT'">Capital {{ money(row.capital_before) }} → {{ money(row.capital_after) }} · Interés {{ money(row.before) }} → {{ money(row.after) }}</span><span v-else>Interés {{ money(row.before) }} → {{ money(row.after) }}</span></div></div>
       </div></template>
-      <template #footer><UButton label="Cancelar" variant="ghost" @click="() => { interestOpen = false }" /><UButton label="Confirmar ajuste" :disabled="!interestPreview" :loading="busy" @click="interest(false)" /></template>
+      <template #footer><UButton label="Cancelar" variant="ghost" @click="() => { interestOpen = false }" /><UButton :label="interestForm.adjustment_type === 'DEBT' ? 'Confirmar deuda' : 'Confirmar ajuste'" :disabled="!interestPreview" :loading="busy" @click="interest(false)" /></template>
     </UModal>
     <UModal v-model:open="paymentOpen" :title="payForm.purpose === 'DISBURSEMENT' ? 'Ingreso del préstamo' : 'Pagar cuotas'" description="El movimiento queda asociado al acreedor y al préstamo. No necesitás seleccionar ni asociar una factura." :ui="{ content: 'sm:max-w-3xl' }">
       <template #body><div class="flex flex-col gap-4">
@@ -469,12 +554,22 @@ onMounted(async () => {
           </UFormField>
         </div>
         <UAlert v-if="crossCurrency && !supportedCurrencyPair" color="warning" variant="soft" title="Conversión no disponible" description="La conversión entre monedas diferentes está disponible para ARS y USD. Para otras monedas, elegí un fondo en la moneda del préstamo." />
-        <div v-if="payForm.purpose === 'REPAYMENT'" class="flex max-h-80 flex-col gap-3 overflow-y-auto">
-          <div v-for="row in applications" :key="row.installment_id" class="grid grid-cols-1 gap-3 rounded-lg border border-default p-3 sm:grid-cols-3">
-            <UCheckbox v-model="row.selected" :label="`Cuota ${row.number}`" />
-            <UFormField :label="`Capital a pagar (${loan.currency_code})`"><UInput v-model.number="row.capital" :disabled="!row.selected" type="number" min="0" :max="row.capital_max" step="0.01" class="w-full" /></UFormField>
-            <UFormField :label="`Interés a pagar (${loan.currency_code})`"><UInput v-model.number="row.interest" :disabled="!row.selected" type="number" min="0" :max="row.interest_max" step="0.01" class="w-full" /></UFormField>
+        <div v-if="payForm.purpose === 'REPAYMENT'" class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div><p class="font-medium">Aplicación por cuota</p><p class="text-xs text-muted">Se muestran primero las cuotas del mes actual; podés elegir otro mes o todos los vencimientos. {{ applications.filter(row => row.selected).length }} seleccionadas.</p></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <USelect v-model="applicationMonth" :items="applicationMonthItems" value-key="value" size="sm" class="min-w-44" aria-label="Mes de vencimiento" />
+              <UButton :label="monthApplications.some(row => !row.selected) ? 'Seleccionar visibles' : 'Limpiar visibles'" size="xs" variant="outline" :disabled="monthApplications.length === 0" @click="toggleAllApplications" />
+            </div>
           </div>
+          <div v-if="monthApplications.length" class="flex max-h-80 flex-col gap-3 overflow-y-auto">
+            <div v-for="row in monthApplications" :key="row.installment_id" class="grid grid-cols-1 gap-3 rounded-lg border border-default p-3 sm:grid-cols-3">
+              <div><UCheckbox v-model="row.selected" :label="`Cuota ${row.number}`" /><p class="mt-1 text-xs text-muted">Vence {{ date(row.due_date) }} · Saldo {{ money(row.capital_max + row.interest_max) }}</p></div>
+              <UFormField :label="`Capital a pagar (${loan.currency_code})`"><UInput v-model.number="row.capital" :disabled="!row.selected" type="number" min="0" :max="row.capital_max" step="0.01" class="w-full" /></UFormField>
+              <UFormField :label="`Interés a pagar (${loan.currency_code})`"><UInput v-model.number="row.interest" :disabled="!row.selected" type="number" min="0" :max="row.interest_max" step="0.01" class="w-full" /></UFormField>
+            </div>
+          </div>
+          <p v-else class="rounded border border-dashed border-default p-4 text-center text-sm text-muted">{{ applications.length ? 'No hay cuotas pendientes en este mes. Elegí otro mes o Todos los meses.' : 'No hay cuotas pendientes para aplicar.' }}</p>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-elevated/30 p-3 text-sm">
           <div><p class="text-muted">Aplicado a la deuda · {{ loan.currency_code }}</p><strong>{{ money(amountInLoanCurrency, loan.currency_code) }}</strong></div>

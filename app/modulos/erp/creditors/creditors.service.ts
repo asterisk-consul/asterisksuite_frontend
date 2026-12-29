@@ -9,6 +9,7 @@ export const useCreditorsService = () => ({
   activate: (id: string, body: Record<string, unknown> = {}) => $fetch<any>(`${base}/${id}/activate`, { method: 'POST', body }),
   cancel: (id: string) => $fetch<any>(`${base}/${id}/cancel`, { method: 'POST' }),
   interest: (id: string, body: Record<string, unknown>, preview = false) => $fetch<any>(`${base}/${id}/interest${preview ? '/preview' : ''}`, { method: 'POST', body }),
+  adjustment: (id: string, body: Record<string, unknown>, preview = false) => $fetch<any>(`${base}/${id}/adjustments${preview ? '/preview' : ''}`, { method: 'POST', body }),
   payment: (id: string, body: Record<string, unknown>) => $fetch<any>(`${base}/${id}/payments`, { method: 'POST', body })
 })
 export const creditorMoney = (value: unknown, currency = 'ARS') => {

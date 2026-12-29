@@ -17,7 +17,6 @@ const toast = useToast()
 const authorizationService = useMcpAuthorizationService()
 const request = ref<AuthorizationRequest | null>(null)
 const selectedCompanyId = ref('')
-const selectedScopes = ref<string[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const requestId = typeof route.query.request_id === 'string' ? route.query.request_id : ''
@@ -33,7 +32,6 @@ if (!auth.isLogged) {
   try {
     const pending = await authorizationService.getRequest(requestId)
     request.value = pending
-    selectedScopes.value = [...pending.scopes]
     selectedCompanyId.value = auth.selectedCompany?.id || auth.companies[0]?.id || ''
   } catch (error: any) {
     errorMessage.value = error?.data?.message || error?.statusMessage || 'La solicitud venció o ya fue utilizada.'
@@ -41,34 +39,15 @@ if (!auth.isLogged) {
 }
 
 const companies = computed(() => auth.companies.map((company) => ({ label: company.name, value: company.id })))
-const scopeLabels: Record<string, string> = {
-  'erp:read': 'Consultar datos según tus permisos de ERP.',
-  'intake:files.read': 'Leer facturas que cargues en tus capturas de Asterisk Suite.',
-  'sales:drafts.write': 'Crear borradores de órdenes de venta para que los revises.',
-  'purchases:drafts.write': 'Crear borradores de facturas de compra para que los revises.',
-  'crm:tasks.write': 'Crear, editar y mover tareas en el CRM según tus permisos.',
-}
-const requestedScopes = computed(() => request.value?.scopes.map(scope => ({
-  value: scope,
-  label: scopeLabels[scope] || scope,
-})) ?? [])
-const missingActionLabels = computed(() => {
-  const scopes = request.value?.scopes ?? []
-  return [
-    { scope: 'sales:drafts.write', label: 'crear órdenes de venta' },
-    { scope: 'crm:tasks.write', label: 'gestionar tareas del CRM' },
-  ].filter(({ scope }) => !scopes.includes(scope)).map(({ label }) => label)
-})
-
 async function continueToClient(response: { redirect_url: string }) {
   await navigateTo(response.redirect_url, { external: true, replace: true })
 }
 
 async function approve() {
-  if (!requestId || !selectedCompanyId.value || !selectedScopes.value.length) return
+  if (!requestId || !selectedCompanyId.value || !request.value) return
   loading.value = true
   try {
-    const result = await authorizationService.approve(requestId, selectedCompanyId.value, selectedScopes.value)
+    const result = await authorizationService.approve(requestId, selectedCompanyId.value, request.value.scopes)
     await continueToClient(result)
   } catch (error: any) {
     toast.add({ title: 'No se pudo autorizar', description: error?.data?.message || error?.statusMessage || 'Intentá de nuevo.', color: 'error' })
@@ -123,18 +102,14 @@ async function deny() {
         </UFormField>
 
         <div class="rounded-xl border border-[#383b42] bg-[#222429] p-4">
-          <UFormField label="Permisos" description="Seleccioná los accesos que querés conceder.">
-            <UCheckboxGroup v-model="selectedScopes" :items="requestedScopes" class="mt-4 space-y-3" />
-          </UFormField>
-          <p v-if="missingActionLabels.length" class="mt-3 text-xs text-muted">
-            Esta solicitud no incluye permisos para {{ missingActionLabels.join(' ni ') }}. Podés autorizarlos cuando la aplicación los solicite.
-          </p>
-          <p class="mt-3 text-xs text-muted">Podés revocar el acceso en Configuración → Conexiones de IA.</p>
+          <p class="font-medium">Permisos de Asterisk Suite</p>
+          <p class="mt-1 text-sm text-muted">La conexión usa los permisos actuales de tu usuario en la empresa elegida. Asterisk Suite controla cada consulta y acción con Roles y permisos; si cambiás un permiso en la app, también cambia el acceso de esta conexión.</p>
+          <p class="mt-3 text-xs text-muted">Podés revocar toda la conexión en Configuración → Conexiones de IA.</p>
         </div>
 
         <div class="flex flex-col-reverse justify-end gap-2 border-t border-[#34363b] pt-4 sm:flex-row">
           <UButton label="Rechazar" color="neutral" variant="outline" :loading="loading" @click="() => { void (deny()) }" />
-          <UButton label="Autorizar conexión" icon="i-lucide-shield-check" :disabled="!selectedCompanyId || !selectedScopes.length" :loading="loading" @click="approve" />
+          <UButton label="Autorizar conexión" icon="i-lucide-shield-check" :disabled="!selectedCompanyId" :loading="loading" @click="approve" />
         </div>
       </div>
     </section>

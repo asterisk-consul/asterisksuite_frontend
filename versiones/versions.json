@@ -1,5 +1,59 @@
 [
  {
+  "version": "0.207.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Programá tareas repetitivas del CRM por día, semana, mes o año, revisá sus próximas fechas y administrá cada serie desde la tarea o el tablero.",
+  "changes": [
+   { "type": "feat", "scope": "tasks", "title": "Configurar recurrencias con intervalos diarios, semanales, mensuales o anuales desde la tarjeta y el detalle" },
+   { "type": "feat", "scope": "tasks", "title": "Generar tareas independientes en la lista elegida y administrar las series con vista previa, pausa, reanudación y cancelación" },
+   { "type": "docs", "scope": "tasks", "title": "Documentar la programación de tareas repetitivas y sus opciones actuales" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Programar tareas repetitivas en el CRM"
+ },
+ {
+  "version": "0.206.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Las conexiones MCP usan los permisos vigentes del usuario en Asterisk Suite para cada consulta y acción, sin permisos OAuth duplicados por herramienta.",
+  "changes": [
+   { "type": "fix", "scope": "mcp", "title": "Aplicar los permisos RBAC actuales de la empresa a las herramientas MCP de lectura, ventas, compras, capturas y CRM" },
+   { "type": "fix", "scope": "mcp", "title": "Quitar la autorización OAuth adicional por acción y mostrar en la conexión cómo se aplican los permisos de Asterisk Suite" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar que los cambios de Roles y permisos se aplican también a las conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Aplicar permisos de Asterisk Suite en las conexiones MCP"
+ },
+ {
+  "version": "0.205.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Elegí la frecuencia de los intereses al crear una deuda o agregar capital, consultá el cálculo en el formulario y priorizá las cuotas que vencen este mes al preparar un pago.",
+  "changes": [
+   { "type": "feat", "scope": "creditors", "title": "Calcular interés simple mensual, bimestral o anual al crear una deuda o agregar capital, y mostrar el importe antes de confirmar" },
+   { "type": "feat", "scope": "creditors", "title": "Calcular desde el inicio hasta el primer vencimiento y prorratear la tasa por período entre cuotas" },
+   { "type": "feat", "scope": "creditors", "title": "Abrir la aplicación de pagos con las cuotas pendientes del mes actual y cambiar de mes o ver todos los vencimientos" },
+   { "type": "docs", "scope": "creditors", "title": "Documentar el cálculo por período y la selección de cuotas por mes" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Calcular intereses por período y filtrar cuotas por vencimiento"
+ },
+ {
+  "version": "0.204.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Agregá deuda a un préstamo activo, distribuí el capital entre cuotas pendientes o creá una cuota nueva, y recalculá intereses sobre ese importe si hace falta.",
+  "changes": [
+   { "type": "feat", "scope": "creditors", "title": "Agregar deuda a préstamos activos, distribuirla entre cuotas o crear una cuota nueva con vencimiento propio" },
+   { "type": "feat", "scope": "creditors", "title": "Previsualizar el saldo actualizado y calcular intereses opcionales sobre el capital adicional" },
+   { "type": "fix", "scope": "creditors", "title": "Conservar pagos y cotizaciones históricas al actualizar capital, cuotas y saldos del préstamo" },
+   { "type": "docs", "scope": "creditors", "title": "Documentar el ajuste de deuda e intereses de préstamos activos" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Agregar deuda a préstamos y recalcular el saldo"
+ },
+ {
   "version": "0.203.0-alpha",
   "date": "2026-12-28",
   "stage": "alpha",

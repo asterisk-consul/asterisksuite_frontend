@@ -56,6 +56,7 @@ const saving = ref(false)
 const selectedLoan = ref<any>(null)
 const purpose = ref<Purpose>('REPAYMENT')
 const applications = ref<Application[]>([])
+const applicationMonth = ref(new Date().toLocaleDateString('en-CA').slice(0, 7))
 const payForm = reactive({
   request_key: '',
   date: props.date || today(),
@@ -68,6 +69,20 @@ const payForm = reactive({
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 25)))
+const applicationMonthItems = computed(() => {
+  const months = new Set(applications.value.map(row => String(row.due_date).slice(0, 7)).filter(value => /^\d{4}-\d{2}$/.test(value)))
+  months.add(new Date().toLocaleDateString('en-CA').slice(0, 7))
+  return [
+    { label: 'Todos los meses', value: 'ALL' },
+    ...[...months].sort().map(value => {
+      const label = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}-01T00:00:00Z`))
+      return { label: label.charAt(0).toLocaleUpperCase('es-AR') + label.slice(1), value }
+    }),
+  ]
+})
+const monthApplications = computed(() => applicationMonth.value === 'ALL'
+  ? applications.value
+  : applications.value.filter(row => String(row.due_date).slice(0, 7) === applicationMonth.value))
 const paymentFunds = computed(() => payForm.payment_method === 'BANK_TRANSFER' ? bankAccounts.value : cashBoxes.value)
 const paymentCurrencyItems = computed(() => [...new Set(paymentFunds.value
   .filter(row => row.active)
@@ -228,6 +243,7 @@ async function openPayment(loanId: string, nextPurpose: Purpose) {
         capital_max: Number(row.capital_pending),
         interest_max: Number(row.interest_pending),
       }))
+    applicationMonth.value = new Date().toLocaleDateString('en-CA').slice(0, 7)
     ensurePaymentCurrency()
   } catch (error: any) {
     paymentOpen.value = false
@@ -238,8 +254,8 @@ async function openPayment(loanId: string, nextPurpose: Purpose) {
 }
 
 function toggleAllApplications() {
-  const selectAll = applications.value.some(row => !row.selected)
-  for (const row of applications.value) row.selected = selectAll
+  const selectAll = monthApplications.value.some(row => !row.selected)
+  for (const row of monthApplications.value) row.selected = selectAll
 }
 
 async function submitPayment() {
@@ -399,17 +415,21 @@ async function submitPayment() {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p class="font-medium">Aplicación por cuota</p>
-              <p class="text-xs text-muted">Podés aplicar el total o ingresar un importe parcial en capital e intereses.</p>
+              <p class="text-xs text-muted">Se muestran primero las cuotas del mes actual; podés elegir otro mes o todos los vencimientos. {{ applications.filter(row => row.selected).length }} seleccionadas.</p>
             </div>
-            <UButton
-              :label="applications.some(row => !row.selected) ? 'Seleccionar pendientes' : 'Limpiar selección'"
-              size="xs"
-              variant="outline"
-              @click="toggleAllApplications"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <USelect v-model="applicationMonth" :items="applicationMonthItems" value-key="value" size="sm" class="min-w-44" aria-label="Mes de vencimiento" />
+              <UButton
+                :label="monthApplications.some(row => !row.selected) ? 'Seleccionar visibles' : 'Limpiar visibles'"
+                size="xs"
+                variant="outline"
+                :disabled="monthApplications.length === 0"
+                @click="toggleAllApplications"
+              />
+            </div>
           </div>
-          <div v-if="applications.length" class="flex max-h-72 flex-col gap-2 overflow-y-auto">
-            <div v-for="row in applications" :key="row.installment_id" class="grid grid-cols-1 gap-2 rounded-lg border border-default p-3 sm:grid-cols-[minmax(7rem,1fr)_1fr_1fr] sm:items-end">
+          <div v-if="monthApplications.length" class="flex max-h-72 flex-col gap-2 overflow-y-auto">
+            <div v-for="row in monthApplications" :key="row.installment_id" class="grid grid-cols-1 gap-2 rounded-lg border border-default p-3 sm:grid-cols-[minmax(7rem,1fr)_1fr_1fr] sm:items-end">
               <div>
                 <UCheckbox v-model="row.selected" :label="`Cuota ${row.number}`" />
                 <p class="mt-1 text-xs text-muted">Vence {{ formatDate(row.due_date) }}</p>
@@ -423,7 +443,7 @@ async function submitPayment() {
               </UFormField>
             </div>
           </div>
-          <p v-else class="rounded border border-dashed border-default p-4 text-center text-sm text-muted">No hay cuotas pendientes para aplicar.</p>
+          <p v-else class="rounded border border-dashed border-default p-4 text-center text-sm text-muted">{{ applications.length ? 'No hay cuotas pendientes en este mes. Elegí otro mes o Todos los meses.' : 'No hay cuotas pendientes para aplicar.' }}</p>
         </div>
 
         <div class="grid gap-3 rounded-lg border border-default bg-elevated/30 p-3 sm:grid-cols-2">

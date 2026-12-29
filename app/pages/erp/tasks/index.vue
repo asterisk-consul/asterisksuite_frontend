@@ -4,7 +4,7 @@ import { h, resolveComponent } from 'vue'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
 import type { SortField } from '~/components/Tablas/TableToolbar.vue'
-import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
+import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskRecurrenceFrequency, type TaskRecurrenceRuleInput, type TaskRecurrenceSeries, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
 import { formatTaskDuration, formatTaskTimer, parseTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
 import { taskDescriptionPreview as descriptionPreview, taskRelationLabel } from '~/modulos/erp/tasks/task-display.utils'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
@@ -254,6 +254,18 @@ const editingLabelColor = ref('warning')
 const commentDraft = ref('')
 const showBoardModal = ref(false)
 const showTaskModal = ref(false)
+const recurrenceModalOpen = ref(false)
+const recurrenceManagerOpen = ref(false)
+const recurrenceCancelConfirmOpen = ref(false)
+const recurrenceCancelTarget = ref<TaskRecurrenceSeries | null>(null)
+const recurrenceTaskId = ref<string | null>(null)
+const recurrenceSeries = ref<TaskRecurrenceSeries | null>(null)
+const recurrencePreviewDates = ref<string[]>([])
+const recurrenceLoading = ref(false)
+const recurrenceSaving = ref(false)
+const recurrenceItems = ref<TaskRecurrenceSeries[]>([])
+const recurrenceStatusDraft = ref<'ACTIVE' | 'PAUSED' | 'CANCELLED'>('ACTIVE')
+const recurrenceForm = reactive({ frequency: 'WEEKLY' as TaskRecurrenceFrequency, interval: 1, weekdays: [1, 2, 3, 4, 5] as number[], monthly_mode: 'DAY_OF_MONTH' as 'DAY_OF_MONTH' | 'LAST_DAY' | 'LAST_WEEKDAY', starts_at: '', due_offset_minutes: null as number | null, ends_at: '', occurrence_limit: null as number | null, destination_column_id: '' })
 const erpLinksPickerOpen = ref(false)
 const showDeleteModal = ref(false)
 const selectedTask = ref<TaskRecord | null>(null)
@@ -2170,6 +2182,10 @@ function openNewTask(column: TaskColumn) {
 
 function openEditTask(task: TaskRecord, columnId: string) {
   selectedTask.value = task
+  recurrenceSeries.value = null
+  void service.getTaskRecurrence(task.id).then(series => {
+    if (selectedTask.value?.id === task.id) recurrenceSeries.value = series
+  }).catch(() => {})
   cancelCommentEdit()
   commentActionsPopoverId.value = null
   commentEmojiPickerOpenId.value = null
@@ -2222,6 +2238,156 @@ function openEditTask(task: TaskRecord, columnId: string) {
   void loadChecklists(task.id)
   void loadTaskStructure(task.id)
   void loadAttachments(task.id)
+}
+
+async function openTaskRecurrence(task: TaskRecord) {
+  if (!hasTaskPermission('tasks.update')) return
+  recurrenceTaskId.value = task.id
+  recurrenceSeries.value = null
+  recurrencePreviewDates.value = []
+  recurrenceLoading.value = true
+  recurrenceModalOpen.value = true
+  const start = nextBuenosAiresMorning(task.due_at && Date.parse(task.due_at) > Date.now() ? new Date(task.due_at) : new Date())
+  const dueOffset = task.start_at && task.due_at ? Math.max(0, Math.round((Date.parse(task.due_at) - Date.parse(task.start_at)) / 60_000)) : null
+  Object.assign(recurrenceForm, {
+    frequency: 'WEEKLY', interval: 1, weekdays: [1, 2, 3, 4, 5], monthly_mode: 'DAY_OF_MONTH',
+    starts_at: start, due_offset_minutes: dueOffset, ends_at: '', occurrence_limit: null,
+    destination_column_id: board.value?.columns.find(column => column.id === task.column_id && !column.is_closed)?.id ?? board.value?.columns.find(column => !column.is_closed)?.id ?? '',
+  })
+  try {
+    const existing = await service.getTaskRecurrence(task.id)
+    if (recurrenceTaskId.value !== task.id) return
+    recurrenceSeries.value = existing
+    if (existing) {
+      recurrenceStatusDraft.value = existing.status === 'CANCELLED' || existing.status === 'FINISHED' ? 'CANCELLED' : existing.status
+      Object.assign(recurrenceForm, {
+        frequency: existing.frequency, interval: existing.interval, weekdays: existing.weekdays ?? [],
+        monthly_mode: existing.monthly_mode ?? 'DAY_OF_MONTH', starts_at: toBuenosAiresLocalInput(existing.starts_at),
+        due_offset_minutes: existing.due_offset_minutes ?? null, ends_at: existing.ends_at ? toBuenosAiresLocalInput(existing.ends_at) : '',
+        occurrence_limit: existing.occurrence_limit ?? null, destination_column_id: existing.destination_column_id,
+      })
+    }
+    await previewTaskRecurrence()
+  } catch (error: any) {
+    if (recurrenceTaskId.value === task.id) toast.add({ title: 'No se pudo cargar la recurrencia', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    if (recurrenceTaskId.value === task.id) recurrenceLoading.value = false
+  }
+}
+
+function recurrencePayload(): TaskRecurrenceRuleInput {
+  return {
+    frequency: recurrenceForm.frequency, interval: Number(recurrenceForm.interval),
+    ...(recurrenceForm.frequency === 'WEEKLY' ? { weekdays: recurrenceForm.weekdays } : {}),
+    ...(recurrenceForm.frequency === 'MONTHLY' ? { monthly_mode: recurrenceForm.monthly_mode } : {}),
+    starts_at: recurrenceLocalInputToIso(recurrenceForm.starts_at), due_offset_minutes: recurrenceForm.due_offset_minutes,
+    ends_at: recurrenceForm.ends_at ? recurrenceLocalInputToIso(recurrenceForm.ends_at) : null, occurrence_limit: recurrenceForm.occurrence_limit,
+  }
+}
+
+function toggleRecurrenceWeekday(day: number) {
+  recurrenceForm.weekdays = recurrenceForm.weekdays.includes(day)
+    ? recurrenceForm.weekdays.filter(value => value !== day)
+    : [...recurrenceForm.weekdays, day].sort((a, b) => a - b)
+}
+
+async function previewTaskRecurrence() {
+  if (!recurrenceForm.starts_at) return
+  try {
+    const preview = await service.previewTaskRecurrence(recurrencePayload())
+    recurrencePreviewDates.value = preview.dates
+  } catch (error: any) {
+    recurrencePreviewDates.value = []
+    toast.add({ title: 'No se pudo calcular la vista previa', description: error?.data?.message ?? error.message, color: 'error' })
+  }
+}
+
+async function saveTaskRecurrence() {
+  if (!recurrenceTaskId.value || !recurrenceForm.destination_column_id || !hasTaskPermission('tasks.update')) return
+  if (recurrenceSeries.value && ['FINISHED', 'CANCELLED'].includes(recurrenceSeries.value.status)) return
+  recurrenceSaving.value = true
+  try {
+    const payload = { ...recurrencePayload(), destination_column_id: recurrenceForm.destination_column_id }
+    recurrenceSeries.value = recurrenceSeries.value
+      ? await service.updateTaskRecurrence(recurrenceSeries.value.id, { ...payload, status: recurrenceStatusDraft.value })
+      : await service.createTaskRecurrence(recurrenceTaskId.value, payload)
+    toast.add({ title: 'Recurrencia guardada', description: recurrenceSeries.value.summary, color: 'success' })
+    recurrenceModalOpen.value = false
+    if (recurrenceManagerOpen.value && boardId.value) await loadBoardRecurrences(boardId.value)
+  } catch (error: any) {
+    toast.add({ title: 'No se pudo guardar la recurrencia', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    recurrenceSaving.value = false
+  }
+}
+
+async function loadBoardRecurrences(id: string) {
+  try { recurrenceItems.value = (await service.getBoardRecurrences(id)).items }
+  catch (error: any) { toast.add({ title: 'No se pudieron cargar las recurrencias', description: error?.data?.message ?? error.message, color: 'error' }) }
+}
+
+async function openBoardRecurrences() {
+  const id = boardId.value
+  if (!id) return
+  taskSettingsMenuOpen.value = false
+  recurrenceManagerOpen.value = true
+  await loadBoardRecurrences(id)
+}
+
+async function changeRecurrenceStatus(item: TaskRecurrenceSeries, status: 'ACTIVE' | 'PAUSED' | 'CANCELLED') {
+  try {
+    const updated = await service.updateTaskRecurrence(item.id, { status })
+    if (boardId.value) await loadBoardRecurrences(boardId.value)
+    if (recurrenceSeries.value?.id === item.id) {
+      recurrenceSeries.value = updated
+      recurrenceStatusDraft.value = updated.status === 'CANCELLED' || updated.status === 'FINISHED' ? 'CANCELLED' : updated.status
+    }
+    toast.add({ title: status === 'PAUSED' ? 'Recurrencia pausada' : status === 'CANCELLED' ? 'Recurrencia cancelada' : 'Recurrencia reanudada', color: 'success' })
+  } catch (error: any) { toast.add({ title: 'No se pudo actualizar la recurrencia', description: error?.data?.message ?? error.message, color: 'error' }) }
+}
+
+function requestRecurrenceCancellation(item: TaskRecurrenceSeries) {
+  recurrenceCancelTarget.value = item
+  recurrenceCancelConfirmOpen.value = true
+}
+
+async function confirmRecurrenceCancellation() {
+  const item = recurrenceCancelTarget.value
+  if (!item) return
+  recurrenceCancelConfirmOpen.value = false
+  recurrenceCancelTarget.value = null
+  await changeRecurrenceStatus(item, 'CANCELLED')
+}
+
+async function editManagedRecurrence(item: TaskRecurrenceSeries) {
+  if (!item.source_task_id) return
+  try {
+    const task = await service.getTask(item.source_task_id)
+    await openTaskRecurrence(task)
+  } catch (error: any) { toast.add({ title: 'No se pudo abrir la tarea de origen', description: error?.data?.message ?? error.message, color: 'error' }) }
+}
+
+function recurrenceDateLabel(value: string) {
+  return new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(value))
+}
+
+function toBuenosAiresLocalInput(value: string | Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value))
+  const pick = (type: string) => parts.find(part => part.type === type)?.value ?? ''
+  return `${pick('year')}-${pick('month')}-${pick('day')}T${pick('hour')}:${pick('minute')}`
+}
+
+function nextBuenosAiresMorning(from: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(from)
+  const year = Number(parts.find(part => part.type === 'year')?.value)
+  const month = Number(parts.find(part => part.type === 'month')?.value)
+  const day = Number(parts.find(part => part.type === 'day')?.value)
+  const tomorrow = new Date(Date.UTC(year, month - 1, day + 1))
+  return `${tomorrow.getUTCFullYear()}-${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrow.getUTCDate()).padStart(2, '0')}T09:00`
+}
+
+function recurrenceLocalInputToIso(value: string) {
+  return value ? new Date(`${value}:00-03:00`).toISOString() : ''
 }
 
 function openBoardTask(row: BoardTaskRow) {
@@ -2866,6 +3032,7 @@ onBeforeUnmount(() => {
             <div class="flex w-64 flex-col gap-1 p-2">
               <p class="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted">Configuración</p>
               <UButton v-if="hasTaskPermission('tasks.update')" label="Categorías" icon="i-lucide-tags" color="neutral" variant="ghost" class="justify-start" @click="showCategoriesModal = true" />
+              <UButton v-if="hasTaskPermission('tasks.update') && boardId" label="Recurrencias" icon="i-lucide-repeat-2" color="neutral" variant="ghost" class="justify-start" @click="openBoardRecurrences" />
               <UButton v-if="hasTaskPermission('tasks.update') && boards.length" label="Reglas de tiempo" icon="i-lucide-clock-3" color="neutral" variant="ghost" class="justify-start" @click="openBoardSettings" />
               <UButton v-if="!loading && isOwnerOrAdmin" label="Avisos y WhatsApp" icon="i-lucide-bell" color="neutral" variant="ghost" class="justify-start" @click="openTaskNotificationSettings" />
             </div>
@@ -3182,7 +3349,7 @@ onBeforeUnmount(() => {
                     <span :style="taskCardMetaBadgeStyle(task.category.color, isTaskCardMetaExpanded(task.id))" class="inline-flex items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-semibold transition-[max-width,height,padding,border-radius] duration-300 ease-in-out motion-reduce:transition-none"><span class="overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-200 ease-out motion-reduce:transition-none" :class="isTaskCardMetaExpanded(task.id) ? 'max-w-36 translate-x-0 opacity-100' : 'max-w-0 -translate-x-1 opacity-0'">{{ task.category.name }}</span></span>
                   </button>
                 </div>
-                <div class="task-card-heading flex items-start justify-between gap-2" :class="task.completed_at ? 'task-card-heading-completed' : hasTaskPermission('tasks.update') ? 'task-card-heading-interactive' : ''"><div class="flex min-w-0 flex-1 items-start gap-2"><span class="mt-0.5 shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] leading-tight text-muted">{{ taskKey(task, board?.task_key_prefix ?? '') }}</span><p class="task-card-title min-w-0 flex-1 font-medium leading-snug" :class="task.completed_at ? 'text-muted line-through' : ''">{{ task.title }}</p></div><div class="flex shrink-0 items-center gap-1"><button v-if="hasTaskPermission('tasks.update') && !activeBoardFilterCount" type="button" class="task-card-drag-handle flex size-7 touch-none cursor-grab items-center justify-center rounded text-muted opacity-0 transition hover:bg-elevated hover:text-default active:cursor-grabbing group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary" :aria-label="`Arrastrar ${task.title} a otra lista`" :title="`Arrastrar ${task.title}`" :disabled="moving" @click.stop><UIcon name="i-lucide-grip-vertical" class="size-4" /></button><UBadge v-if="task.completed_at" class="shrink-0" color="success" variant="subtle" size="xs">Completada</UBadge></div></div>
+                <div class="task-card-heading flex items-start justify-between gap-2" :class="task.completed_at ? 'task-card-heading-completed' : hasTaskPermission('tasks.update') ? 'task-card-heading-interactive' : ''"><div class="flex min-w-0 flex-1 items-start gap-2"><span class="mt-0.5 shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] leading-tight text-muted">{{ taskKey(task, board?.task_key_prefix ?? '') }}</span><p class="task-card-title min-w-0 flex-1 font-medium leading-snug" :class="task.completed_at ? 'text-muted line-through' : ''">{{ task.title }}</p></div><div class="flex shrink-0 items-center gap-1"><UButton v-if="hasTaskPermission('tasks.update')" icon="i-lucide-repeat-2" color="neutral" variant="ghost" size="xs" class="size-7 justify-center p-0 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" :aria-label="`Configurar repetición de ${task.title}`" title="Configurar repetición" @click.stop="openTaskRecurrence(task)"/><button v-if="hasTaskPermission('tasks.update') && !activeBoardFilterCount" type="button" class="task-card-drag-handle flex size-7 touch-none cursor-grab items-center justify-center rounded text-muted opacity-0 transition hover:bg-elevated hover:text-default active:cursor-grabbing group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary" :aria-label="`Arrastrar ${task.title} a otra lista`" :title="`Arrastrar ${task.title}`" :disabled="moving" @click.stop><UIcon name="i-lucide-grip-vertical" class="size-4" /></button><UBadge v-if="task.completed_at" class="shrink-0" color="success" variant="subtle" size="xs">Completada</UBadge></div></div>
                 <p v-if="task.description" class="mt-2 line-clamp-2 text-xs text-muted">{{ descriptionPreview(task.description) }}</p>
                 <div v-if="task.labels?.length" class="mt-2 flex flex-wrap gap-1.5"><span v-for="label in task.labels" :key="label.id" class="inline-flex min-h-6 min-w-8 max-w-36 items-center justify-center truncate rounded px-2 py-1 text-[11px] font-semibold" :style="labelChipStyle(label.color)" :title="label.name ?? `${labelColorName(label.color)} · solo color`" :aria-label="label.name ?? `${labelColorName(label.color)} · etiqueta sin nombre`"><template v-if="label.name">{{ label.name }}</template><span v-else class="sr-only">{{ labelColorName(label.color) }}</span></span></div>
                 <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
@@ -3621,6 +3788,7 @@ onBeforeUnmount(() => {
             <UButton :label="`Prioridad · ${priorityOptions.find(option => option.value === taskForm.priority)?.label ?? 'Normal'}`" icon="i-lucide-flag" color="neutral" variant="subtle" size="sm" :style="labelChipStyle(priorityPaletteColor(taskForm.priority))" :disabled="!canEditTask" @click="setActionPanel('priority')" />
             <UButton v-if="taskForm.start_at" :label="`Inicio · ${formatDueDate(taskForm.start_at)}`" icon="i-lucide-calendar-days" color="neutral" variant="subtle" size="sm" :disabled="!canEditTask" @click="setActionPanel('start')" />
             <UButton v-if="taskForm.due_at" :label="`Vencimiento · ${formatDueDate(taskForm.due_at)}`" icon="i-lucide-calendar-clock" :color="selectedTask && isOverdue(selectedTask) ? 'error' : 'neutral'" variant="subtle" size="sm" :disabled="!canEditTask" @click="setActionPanel('due')" />
+            <UButton v-if="selectedTask && canEditTask" :label="recurrenceSeries ? recurrenceSeries.summary : 'Repetir'" icon="i-lucide-repeat-2" color="neutral" variant="outline" size="sm" @click="openTaskRecurrence(selectedTask)" />
           </div>
           <div v-if="taskForm.party_id !== 'NONE'" class="flex flex-wrap items-center gap-2">
             <UBadge color="neutral" variant="subtle" class="w-fit"><UIcon name="i-lucide-building-2" class="mr-1 size-3"/>{{ selectedTaskPartyOption?.label ?? selectedBoardParty?.name ?? 'Cliente asociado' }}</UBadge>
@@ -4103,6 +4271,33 @@ onBeforeUnmount(() => {
       <UFormField label="Nueva ubicación" class="min-w-0"><USelectMenu v-model="moveColumnPosition" :items="columnMoveOptions" value-key="value" class="w-full min-w-0" :ui="selectMenuUi"/></UFormField>
     </template>
     <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" @click="closeMoveColumnModal"/><UButton label="Mover lista" icon="i-lucide-arrow-right-left" :loading="movingColumn" @click="confirmMoveColumn"/></div></template>
+  </UModal>
+
+  <UModal v-model:open="recurrenceModalOpen" :title="recurrenceSeries ? 'Editar recurrencia' : 'Repetir tarea'" description="Se crearán tareas independientes en el tablero Asterisk Suite." :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-2xl' }">
+    <template #body>
+      <div v-if="recurrenceLoading" class="flex items-center gap-2 py-8 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin"/>Cargando regla…</div>
+      <div v-else class="flex max-h-[min(68dvh,42rem)] flex-col gap-4 overflow-y-auto overscroll-contain pr-1">
+        <UAlert v-if="recurrenceSeries" color="neutral" variant="subtle" icon="i-lucide-info" :title="recurrenceSeries.summary" :description="recurrenceSeries.next_run_at ? `Próxima tarea: ${recurrenceDateLabel(recurrenceSeries.next_run_at)} · ${recurrenceSeries.occurrences_created} generadas` : `${recurrenceSeries.occurrences_created} tareas generadas · ${recurrenceSeries.status === 'PAUSED' ? 'Pausada' : recurrenceSeries.status === 'FINISHED' ? 'Finalizada' : 'Cancelada'}`" />
+        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]"><UFormField label="Frecuencia"><USelectMenu v-model="recurrenceForm.frequency" :items="[{ label: 'Día', value: 'DAILY' }, { label: 'Semana', value: 'WEEKLY' }, { label: 'Mes', value: 'MONTHLY' }, { label: 'Año', value: 'YEARLY' }]" value-key="value" class="w-full" :ui="selectMenuUi" /></UFormField><UFormField label="Cada"><UInput v-model.number="recurrenceForm.interval" type="number" min="1" max="365" class="w-full" /></UFormField></div>
+        <fieldset v-if="recurrenceForm.frequency === 'WEEKLY'" class="flex flex-wrap gap-2"><legend class="mb-2 text-sm font-medium">Días de la semana</legend><UButton v-for="(name, index) in ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']" :key="index" :label="name" size="sm" :color="recurrenceForm.weekdays.includes(index + 1) ? 'primary' : 'neutral'" :variant="recurrenceForm.weekdays.includes(index + 1) ? 'soft' : 'outline'" :aria-pressed="recurrenceForm.weekdays.includes(index + 1)" @click="toggleRecurrenceWeekday(index + 1)" /></fieldset>
+        <UFormField v-if="recurrenceForm.frequency === 'MONTHLY'" label="Día del mes"><USelectMenu v-model="recurrenceForm.monthly_mode" :items="[{ label: 'El mismo número de día (31 → último día si no existe)', value: 'DAY_OF_MONTH' }, { label: 'Último día del mes', value: 'LAST_DAY' }, { label: 'Último día de lunes a viernes', value: 'LAST_WEEKDAY' }]" value-key="value" class="w-full" :ui="selectMenuUi" /></UFormField>
+        <div class="grid gap-3 sm:grid-cols-2"><UFormField label="Primer turno" description="Hora de Buenos Aires"><UInput v-model="recurrenceForm.starts_at" type="datetime-local" class="w-full" /></UFormField><UFormField label="Vencimiento después del inicio" description="Vacío: sin vencimiento. Ingresá minutos de diferencia."><UInput v-model.number="recurrenceForm.due_offset_minutes" type="number" min="0" placeholder="Sin vencimiento" class="w-full" /></UFormField></div>
+        <div class="grid gap-3 sm:grid-cols-2"><UFormField label="Finalizar el" description="Inclusive; vacío para continuar"><UInput v-model="recurrenceForm.ends_at" type="datetime-local" class="w-full" /></UFormField><UFormField label="Cantidad de tareas" description="Vacío para continuar hasta la fecha final"><UInput v-model.number="recurrenceForm.occurrence_limit" type="number" min="1" max="10000" placeholder="Sin límite" class="w-full" /></UFormField></div>
+        <UFormField label="Lista de destino"><USelectMenu v-model="recurrenceForm.destination_column_id" :items="board?.columns.filter(column => !column.is_closed).map(column => ({ label: column.name, value: column.id })) ?? []" value-key="value" class="w-full" :ui="selectMenuUi" /></UFormField>
+        <section class="rounded-lg border border-default p-3"><div class="mb-2 flex items-center justify-between gap-2"><h3 class="text-sm font-semibold">Próximas ejecuciones</h3><UButton label="Actualizar" icon="i-lucide-refresh-cw" size="xs" color="neutral" variant="ghost" @click="previewTaskRecurrence" /></div><div v-if="recurrencePreviewDates.length" class="flex flex-wrap gap-2"><UBadge v-for="date in recurrencePreviewDates" :key="date" color="primary" variant="subtle">{{ recurrenceDateLabel(date) }}</UBadge></div><p v-else class="text-sm text-muted">Ajustá la regla para calcular las fechas.</p><p class="mt-2 text-xs text-muted">Las copias reinician checklist y no incluyen comentarios, adjuntos, historial, tiempos registrados ni vínculos ERP.</p></section>
+        <div v-if="recurrenceSeries && recurrenceSeries.status !== 'FINISHED' && recurrenceSeries.status !== 'CANCELLED'" class="flex flex-wrap items-center justify-between gap-2 border-t border-default pt-3"><span class="text-sm text-muted">Administrar esta serie</span><div class="flex gap-2"><UButton v-if="recurrenceSeries.status === 'ACTIVE'" label="Pausar" icon="i-lucide-pause" color="neutral" variant="outline" @click="changeRecurrenceStatus(recurrenceSeries, 'PAUSED')"/><UButton v-else label="Reanudar" icon="i-lucide-play" color="neutral" variant="outline" @click="changeRecurrenceStatus(recurrenceSeries, 'ACTIVE')"/><UButton label="Cancelar serie" icon="i-lucide-circle-x" color="error" variant="outline" @click="requestRecurrenceCancellation(recurrenceSeries)"/></div></div>
+      </div>
+    </template>
+    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cerrar" color="neutral" variant="outline" :disabled="recurrenceSaving" @click="recurrenceModalOpen = false"/><UButton :label="recurrenceSeries ? 'Guardar cambios' : 'Programar'" icon="i-lucide-repeat-2" :loading="recurrenceSaving" :disabled="recurrenceLoading || recurrenceSeries?.status === 'FINISHED' || recurrenceSeries?.status === 'CANCELLED' || !recurrenceForm.starts_at || !recurrenceForm.destination_column_id || (recurrenceForm.frequency === 'WEEKLY' && !recurrenceForm.weekdays.length)" @click="saveTaskRecurrence"/></div></template>
+  </UModal>
+
+  <UModal v-model:open="recurrenceManagerOpen" title="Recurrencias del tablero" description="Pausá, reanudá o cancelá las próximas ejecuciones." :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-3xl' }">
+    <template #body><div class="max-h-[min(65dvh,40rem)] space-y-2 overflow-y-auto overscroll-contain"> <p v-if="!recurrenceItems.length" class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">Todavía no hay recurrencias programadas en este tablero.</p><article v-for="item in recurrenceItems" :key="item.id" class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3"><UIcon name="i-lucide-repeat-2" class="size-5 shrink-0 text-primary"/><div class="min-w-0 flex-1"><p class="truncate text-sm font-semibold">{{ item.title }}</p><p class="text-xs text-muted">{{ item.summary }} · {{ item.status === 'ACTIVE' ? `Próxima: ${item.next_run_at ? recurrenceDateLabel(item.next_run_at) : '—'}` : item.status === 'PAUSED' ? 'Pausada' : item.status === 'FINISHED' ? 'Finalizada' : 'Cancelada' }}</p></div><UBadge :color="item.status === 'ACTIVE' ? 'success' : item.status === 'PAUSED' ? 'warning' : 'neutral'" variant="subtle">{{ item.status === 'ACTIVE' ? 'Activa' : item.status === 'PAUSED' ? 'Pausada' : item.status === 'FINISHED' ? 'Finalizada' : 'Cancelada' }}</UBadge><UButton v-if="item.source_task_id" icon="i-lucide-pencil" color="neutral" variant="outline" size="sm" aria-label="Editar recurrencia" title="Editar" @click="editManagedRecurrence(item)"/><UButton v-if="item.status === 'ACTIVE'" icon="i-lucide-pause" color="neutral" variant="outline" size="sm" aria-label="Pausar recurrencia" title="Pausar" @click="changeRecurrenceStatus(item, 'PAUSED')"/><UButton v-else-if="item.status === 'PAUSED'" icon="i-lucide-play" color="neutral" variant="outline" size="sm" aria-label="Reanudar recurrencia" title="Reanudar" @click="changeRecurrenceStatus(item, 'ACTIVE')"/><UButton v-if="item.status === 'ACTIVE' || item.status === 'PAUSED'" icon="i-lucide-circle-x" color="error" variant="ghost" size="sm" aria-label="Cancelar recurrencia" title="Cancelar" @click="requestRecurrenceCancellation(item)"/></article></div></template>
+  </UModal>
+
+  <UModal v-model:open="recurrenceCancelConfirmOpen" title="Cancelar recurrencia" description="Las tareas que ya se crearon se conservan." :ui="{ content: 'sm:max-w-md' }">
+    <template #body><UAlert color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="No se crearán más tareas de esta serie." :description="recurrenceCancelTarget?.title ?? ''" /></template>
+    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Volver" color="neutral" variant="outline" @click="recurrenceCancelConfirmOpen = false"/><UButton label="Cancelar serie" icon="i-lucide-circle-x" color="error" @click="confirmRecurrenceCancellation"/></div></template>
   </UModal>
 </template>
 

@@ -10,14 +10,6 @@ const service = useMcpConnectionsService()
 const connections = ref<ConnectedApp[]>([])
 const loading = ref(true)
 const revokingId = ref<string | null>(null)
-const descriptions: Record<string, string> = {
-  'erp:read': 'Consulta datos que también podés consultar con tus permisos en Asterisk Suite.',
-  'intake:files.read': 'Puede leer archivos adjuntos a capturas propias o asignadas.',
-  'purchases:drafts.write': 'Crear borradores de facturas de compra.',
-  'sales:drafts.write': 'Crear borradores de órdenes de venta.',
-  'crm:tasks.write': 'Crear, editar y mover tareas del CRM.',
-}
-
 async function loadConnections() {
   loading.value = true
   try {
@@ -49,7 +41,7 @@ onMounted(loadConnections)
   <UPage class="space-y-6 px-4 pb-10">
     <AppPageHeader title="Conexiones de IA" description="Revisá qué aplicaciones externas tienen acceso y a qué empresa las autorizaste." />
 
-    <UAlert color="info" icon="i-lucide-shield-check" title="Acceso por empresa y por permiso" description="Administrá los permisos del usuario en Roles y permisos. Si falta autorizar una acción, intentá usarla desde la aplicación conectada para que pueda pedirte acceso. Podés revocar una conexión desde esta pantalla." />
+    <UAlert color="info" icon="i-lucide-shield-check" title="La conexión usa tus permisos de Asterisk Suite" description="Cada consulta y acción se habilita según los permisos actuales de tu usuario en la empresa conectada. Los cambios en Roles y permisos aplican también a las conexiones de IA. Podés revocar una conexión desde esta pantalla." />
 
     <section class="space-y-3">
       <div class="flex items-center justify-between gap-3">
@@ -74,9 +66,7 @@ onMounted(loadConnections)
               </div>
               <p class="text-sm text-muted">Empresa: <span class="font-medium text-default">{{ connection.company?.name || 'Empresa eliminada' }}</span></p>
               <p class="text-xs text-muted">Autorizada el {{ new Date(connection.createdAt).toLocaleString('es-AR') }}</p>
-              <ul class="space-y-1 text-xs text-muted">
-                <li v-for="scope in connection.scopes" :key="scope">• {{ descriptions[scope] || scope }}</li>
-              </ul>
+              <p class="text-xs text-muted">Acceso efectivo según los permisos actuales de tu usuario en esta empresa.</p>
               <p v-if="connection.revokedAt" class="text-xs text-muted">Revocada el {{ new Date(connection.revokedAt).toLocaleString('es-AR') }}</p>
             </div>
             <UButton v-if="!connection.revokedAt" label="Revocar" icon="i-lucide-unplug" color="error" variant="soft" :loading="revokingId === connection.id" @click="revoke(connection)" />

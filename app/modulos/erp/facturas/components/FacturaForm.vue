@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
+import { reactive, ref, computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 
 // Auth
@@ -249,6 +249,8 @@ const {
   setManualRate,
   convertAmount,
 } = useExchangeRate()
+const conversionRateResolver = useExchangeRate()
+const conversionRateLoading = conversionRateResolver.loading
 
 // Usar composable para filtrar tipos de documento por dirección + condición del emisor/receptor
 const moduleCode = computed(() => (props.moduleCode === 'SALES' ? 'SALES' : 'PURCHASES') as 'SALES' | 'PURCHASES')
@@ -654,6 +656,109 @@ const documentTypeOptions = computed(() => availableDocumentTypeOptions.value.fi
 ))
 
 const items = ref<FacturaItem[]>([])
+const currencyConversionOpen = ref(false)
+const conversionTargetCode = ref('USD')
+const conversionTargetRate = ref<number | null>(null)
+const conversionTargetRateType = ref('OFFICIAL')
+const conversionRateMessage = ref('')
+const conversionRateWasEdited = ref(false)
+let preservePricesForCurrencyChange: string | null = null
+const canConvertExistingDraft = computed(() =>
+  moduleCode.value === 'SALES'
+  && !props.operationalMode
+  && Boolean(props.initialValues?.id)
+  && Number(props.initialValues?.status) === 0
+  && !preservesReferencedNotePrices.value,
+)
+const conversionTargetToBaseRate = computed(() => {
+  const baseCode = baseCurrency.value?.code ?? 'ARS'
+  if (conversionTargetCode.value.toUpperCase() === baseCode.toUpperCase()) return 1
+  const rate = Number(conversionTargetRate.value)
+  return Number.isFinite(rate) && rate > 0 ? rate : null
+})
+const isConversionTargetBaseCurrency = computed(() =>
+  conversionTargetCode.value.toUpperCase() === (baseCurrency.value?.code ?? 'ARS').toUpperCase(),
+)
+const convertedDocumentBasePreview = computed(() => {
+  const toRate = conversionTargetToBaseRate.value
+  if (toRate == null || toRate <= 0) return null
+  return Number((displayedTotal.value * toRate).toFixed(2))
+})
+function formatCurrencyAmount(amount: number, currencyCode: string) {
+  try {
+    return new Intl.NumberFormat('es-AR', { style: 'currency', currency: currencyCode }).format(amount)
+  } catch {
+    return `${currencyCode} ${amount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+}
+
+async function openCurrencyConversion() {
+  if (!canConvertExistingDraft.value) return
+  if (!baseCurrency.value) {
+    await initCurrencies().catch(() => {})
+  }
+  if (!baseCurrency.value) {
+    toast.add({ title: 'No se pudo cargar la moneda base', description: 'Reintentá abrir la conversión cuando termine de cargar la configuración de monedas.', color: 'warning' })
+    return
+  }
+  const baseCode = baseCurrency.value.code
+  conversionTargetCode.value = form.currency_code.toUpperCase() === 'USD'
+    ? baseCode
+    : currencyOptions.value.some((option) => option.value === 'USD')
+      ? 'USD'
+      : baseCode
+  conversionTargetRateType.value = form.rate_type || 'OFFICIAL'
+  conversionRateMessage.value = ''
+  currencyConversionOpen.value = true
+}
+
+watch(
+  () => [currencyConversionOpen.value, conversionTargetCode.value, form.date, conversionTargetRateType.value] as const,
+  async ([open, targetCode, effectiveDate, rateType]) => {
+    if (!open) return
+    const baseCode = baseCurrency.value?.code ?? 'ARS'
+    conversionRateMessage.value = ''
+    conversionRateWasEdited.value = false
+    if (targetCode.toUpperCase() === baseCode.toUpperCase()) {
+      conversionTargetRate.value = 1
+      return
+    }
+    conversionTargetRate.value = null
+    const rate = await conversionRateResolver.autoResolve(targetCode, baseCode, rateType, effectiveDate)
+    if (!currencyConversionOpen.value || conversionTargetCode.value !== targetCode || form.date !== effectiveDate || conversionTargetRateType.value !== rateType) return
+    const resolvedType = conversionRateResolver.rateType.value
+    if (rate && resolvedType && resolvedType !== conversionTargetRateType.value) {
+      conversionTargetRateType.value = resolvedType
+      return
+    }
+    if (!conversionRateWasEdited.value) conversionTargetRate.value = rate
+    if (!rate && !conversionRateWasEdited.value) conversionRateMessage.value = `No hay una cotización ${rateType} disponible para ${effectiveDate}. Ingresá una cotización manual.`
+  },
+)
+
+async function applyCurrencyConversion() {
+  const toRate = conversionTargetToBaseRate.value
+  const targetCode = conversionTargetCode.value
+  if (!canConvertExistingDraft.value || toRate == null || toRate <= 0) {
+    toast.add({ title: 'No se puede convertir el documento', description: 'Verificá las cotizaciones de origen y destino antes de continuar.', color: 'warning' })
+    return
+  }
+
+  // Cambiar la unidad monetaria sin reemplazar los importes por precios de catálogo.
+  preservePricesForCurrencyChange = targetCode
+  form.currency_code = targetCode
+  form.rate_type = conversionTargetRateType.value
+  form.exchange_rate = targetCode.toUpperCase() === (baseCurrency.value?.code ?? 'ARS').toUpperCase()
+    ? null
+    : toRate
+  await nextTick()
+  if (form.exchange_rate) {
+    setManualRate(toRate)
+    form.exchange_rate = toRate
+  }
+  currencyConversionOpen.value = false
+  toast.add({ title: 'Moneda y cotización actualizadas', description: 'Los importes numéricos quedaron iguales y ahora se interpretan en la moneda elegida. Revisá el cálculo antes de guardar el borrador.', color: 'success' })
+}
 const validationErrors = ref<Record<string, string>>({})
 const validationErrorSummary = computed(() => Object.values(validationErrors.value))
 watch(() => form.document_type_id, () => { delete validationErrors.value.document_type_id })
@@ -1187,6 +1292,10 @@ watch(
   () => form.currency_code,
   async (newCurrency, oldCurrency, onCleanup) => {
     if (!newCurrency || !oldCurrency || newCurrency === oldCurrency) return
+    if (preservePricesForCurrencyChange === newCurrency) {
+      preservePricesForCurrencyChange = null
+      return
+    }
     if (!items.value.length) return
     // Los renglones de una NC/ND vinculada deben conservar los precios de la factura origen.
     if (preservesReferencedNotePrices.value) return
@@ -2109,14 +2218,31 @@ defineExpose({ submit, completeDraft })
           <UInput v-model="form.date" type="date" size="lg" class="w-full min-w-0" />
         </UFormField>
 
-        <UFormField v-if="!operationalMode" label="Moneda del comprobante" class="min-w-0 xl:col-span-3">
-          <USelect
-            v-model="form.currency_code"
-            :items="currencyOptions"
-            placeholder="Moneda"
-            size="lg"
-            class="w-full min-w-0"
-          />
+        <UFormField
+          v-if="!operationalMode"
+          label="Moneda del comprobante"
+          :description="canConvertExistingDraft ? 'Podés cambiar la moneda y la cotización sin alterar los importes numéricos.' : undefined"
+          class="min-w-0 xl:col-span-3"
+        >
+          <div class="flex flex-col gap-2">
+            <USelect
+              v-model="form.currency_code"
+              :items="currencyOptions"
+              placeholder="Moneda"
+              size="lg"
+              class="w-full min-w-0"
+            />
+            <UButton
+              v-if="canConvertExistingDraft"
+              label="Cambiar moneda y cotización"
+              icon="i-lucide-arrow-left-right"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="self-start"
+              @click="openCurrencyConversion"
+            />
+          </div>
         </UFormField>
 
         <UFormField label="Referencia" :error="validationErrors.descrip" :class="['min-w-0', operationalMode ? 'md:col-span-2 xl:col-span-12' : 'xl:col-span-9']">
@@ -2520,4 +2646,86 @@ defineExpose({ submit, completeDraft })
   </div>
 
   <BusinessPartyModal v-model:open="showBusinessPartiesModal" v-model:business-party="selectedBusinessParty" @success="handlePartyUpdated" />
+
+  <UModal
+    v-model:open="currencyConversionOpen"
+    title="Cambiar moneda del borrador"
+    description="Elegí la moneda y su cotización. Los importes numéricos del comprobante quedan iguales."
+    :ui="{ content: 'sm:max-w-xl' }"
+  >
+    <template #body>
+      <div class="flex flex-col gap-4">
+        <UAlert
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-info"
+          title="Solo para borradores"
+          description="Los mismos valores pasan a representar la moneda elegida. Al guardar el borrador se recalculan los impuestos; el equivalente en moneda base depende de la cotización."
+        />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <UFormField label="Moneda de destino" required>
+            <USelect v-model="conversionTargetCode" :items="currencyOptions" class="w-full" />
+          </UFormField>
+          <UFormField v-if="!isConversionTargetBaseCurrency" label="Tipo de cotización">
+            <USelect
+              v-model="conversionTargetRateType"
+              :items="[
+                { label: 'Oficial (AFIP)', value: 'OFFICIAL' },
+                { label: 'Blue', value: 'BLUE' },
+                { label: 'MEP', value: 'MEP' },
+                { label: 'CCL', value: 'CCL' },
+                { label: 'Mayorista', value: 'WHOLESALE' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <UFormField
+          v-if="!isConversionTargetBaseCurrency"
+          label="Cotización"
+          :description="`Cotización histórica vigente para ${form.date}; si no hay un registro ese día, se usa el último anterior. Podés editarla. Se expresa en ${baseCurrency?.code ?? 'ARS'} por 1 ${conversionTargetCode}.`"
+        >
+          <UInput
+            v-model.number="conversionTargetRate"
+            type="number"
+            min="0.000001"
+            step="0.000001"
+            class="w-full"
+            @update:model-value="conversionRateWasEdited = true; conversionRateMessage = ''"
+          />
+        </UFormField>
+        <p v-if="conversionRateMessage" class="text-sm text-warning">{{ conversionRateMessage }}</p>
+        <p v-else-if="conversionRateLoading" class="text-sm text-muted">Buscando la cotización histórica del {{ form.date }}…</p>
+        <div class="rounded-lg border border-default bg-muted/20 p-3 text-sm">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-muted">Total actual</span>
+            <span class="font-medium">{{ formatCurrencyAmount(displayedTotal, form.currency_code) }}</span>
+          </div>
+          <div class="mt-2 flex items-center justify-between gap-3">
+            <span class="text-muted">Total con la moneda elegida (mismo importe)</span>
+            <span class="font-semibold text-primary">
+              {{ formatCurrencyAmount(displayedTotal, conversionTargetCode) }}
+            </span>
+          </div>
+          <div class="mt-2 flex items-center justify-between gap-3">
+            <span class="text-muted">Equivalente en {{ baseCurrency?.code ?? 'ARS' }}</span>
+            <span class="font-medium">
+              {{ convertedDocumentBasePreview == null ? 'Ingresá una cotización válida' : formatCurrencyAmount(convertedDocumentBasePreview, baseCurrency?.code ?? 'ARS') }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancelar" color="neutral" variant="outline" @click="currencyConversionOpen = false" />
+        <UButton
+          label="Convertir importes"
+          icon="i-lucide-arrow-left-right"
+          :disabled="conversionTargetToBaseRate == null"
+          @click="applyCurrencyConversion"
+        />
+      </div>
+    </template>
+  </UModal>
 </template>

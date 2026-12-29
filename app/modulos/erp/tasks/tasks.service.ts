@@ -271,6 +271,32 @@ export interface TaskBoardTimeSummary {
   }>
 }
 
+export type TaskRecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
+export interface TaskRecurrenceRuleInput {
+  frequency: TaskRecurrenceFrequency
+  interval: number
+  weekdays?: number[]
+  monthly_mode?: 'DAY_OF_MONTH' | 'LAST_DAY' | 'LAST_WEEKDAY'
+  starts_at: string
+  due_offset_minutes?: number | null
+  ends_at?: string | null
+  occurrence_limit?: number | null
+}
+export interface TaskRecurrenceSeries extends TaskRecurrenceRuleInput {
+  id: string
+  board_id: string
+  title: string
+  description?: string | null
+  source_task_id: string | null
+  destination_column_id: string
+  status: 'ACTIVE' | 'PAUSED' | 'FINISHED' | 'CANCELLED'
+  next_run_at: string | null
+  occurrences_created: number
+  summary: string
+  destination_column?: { id: string; name: string }
+  source_task?: { id: string; task_number: number; board: { task_key_prefix: string } } | null
+}
+
 export interface TaskWorkLog {
   id: string
   user_id: string
@@ -381,6 +407,11 @@ export const useTasksService = () => ({
   getBoardTimeSummary: (id: string, query?: Record<string, string | undefined>) =>
     $fetch<TaskBoardTimeSummary>(`/api/backend/erp/tasks/boards/${id}/time-summary`, { query }),
   getTask: (id: string, signal?: AbortSignal) => $fetch<TaskRecord>(`/api/backend/erp/tasks/${id}`, { signal }),
+  previewTaskRecurrence: (body: TaskRecurrenceRuleInput & { count?: number }) => $fetch<{ timezone: string; dates: string[] }>('/api/backend/erp/tasks/recurrences/preview', { method: 'POST', body }),
+  getTaskRecurrence: (taskId: string) => $fetch<TaskRecurrenceSeries | null>(`/api/backend/erp/tasks/${taskId}/recurrence`),
+  createTaskRecurrence: (taskId: string, body: TaskRecurrenceRuleInput & { destination_column_id: string }) => $fetch<TaskRecurrenceSeries>(`/api/backend/erp/tasks/${taskId}/recurrence`, { method: 'POST', body }),
+  updateTaskRecurrence: (id: string, body: Partial<TaskRecurrenceRuleInput> & { destination_column_id?: string; status?: TaskRecurrenceSeries['status'] }) => $fetch<TaskRecurrenceSeries>(`/api/backend/erp/tasks/recurrences/${id}`, { method: 'PATCH', body }),
+  getBoardRecurrences: (boardId: string, status = 'ALL') => $fetch<{ items: TaskRecurrenceSeries[]; next_cursor: string | null }>(`/api/backend/erp/tasks/boards/${boardId}/recurrences`, { query: { status } }),
   createColumn: (boardId: string, name: string) => $fetch<TaskColumn>(`/api/backend/erp/tasks/boards/${boardId}/columns`, { method: 'POST', body: { name } }),
   moveColumn: (id: string, position: number) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/columns/${id}/position`, { method: 'PATCH', body: { position } }),
   copyColumn: (id: string) => $fetch<TaskColumn & { copied_tasks: number }>(`/api/backend/erp/tasks/columns/${id}/copy`, { method: 'POST' }),
