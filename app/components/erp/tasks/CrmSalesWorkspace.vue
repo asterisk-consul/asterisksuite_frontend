@@ -82,7 +82,7 @@ const memberItems = computed(() => [
   { label: 'Todas las personas', value: 'ALL' }, { label: 'Mis tareas', value: 'ME' },
   { label: 'Sin responsable', value: 'NONE' }, ...members.value.map(item => ({ label: item.name, value: item.id })),
 ])
-const categoryItems = computed(() => [{ label: 'Todas', value: 'ALL' }, ...categories.value.map(item => ({ label: item.name, value: item.id }))])
+const categoryItems = computed(() => [{ label: 'Todas', value: 'ALL' }, ...categories.value.map(item => ({ label: item.board?.name ? `${item.name} · ${item.board.name}` : item.name, value: item.id }))])
 const labelItems = computed(() => [{ label: 'Todas', value: 'ALL' }, ...labels.value.filter(item => item.name).map(item => ({ label: item.name!, value: item.id }))])
 
 async function loadFilterOptions() {

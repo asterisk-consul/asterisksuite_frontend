@@ -4,7 +4,7 @@ import { h, resolveComponent } from 'vue'
 import AsteriskTable from '~/components/Tablas/AsteriskTable.vue'
 import type { ExtendedColumn } from '~/components/Tablas/types/tablas.types'
 import type { SortField } from '~/components/Tablas/TableToolbar.vue'
-import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskRecurrenceFrequency, type TaskRecurrenceRuleInput, type TaskRecurrenceSeries, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
+import { useTasksService, type SaveTaskInput, type TaskBoard, type TaskBoardMember, type TaskBoardTimeSummary, type TaskCategory, type TaskChecklist, type TaskColumn, type TaskComment, type TaskExternalShare, type TaskLabel, type TaskMember, type TaskMemberInput, type TaskMemberRole, type TaskNotificationSettings, type TaskRecord, type TaskRelation, type TaskRelationCandidate, type TaskRelationInputType, type TaskRecurrenceFrequency, type TaskRecurrenceProjection, type TaskRecurrenceRuleInput, type TaskRecurrenceSeries, type TaskWorkLog, type TaskWorkLogInput } from '~/modulos/erp/tasks/tasks.service'
 import { formatTaskDuration, formatTaskTimer, parseTaskDuration } from '~/modulos/erp/tasks/task-time.utils'
 import { taskDescriptionPreview as descriptionPreview, taskRelationLabel } from '~/modulos/erp/tasks/task-display.utils'
 import { useBusinessPartiesService } from '~/modulos/logistica/master-data/bussiness-parties/bussines-parties.service'
@@ -55,6 +55,8 @@ const taskBoardSearchLinks = useState<{ companyId: string | null; items: Array<{
 const members = ref<TaskMember[]>([])
 const labels = ref<TaskLabel[]>([])
 const categories = ref<TaskCategory[]>([])
+const categoryClipboard = ref<{ source_board_name: string; categories: Array<{ name: string; color: string }> } | null>(null)
+const categoryClipboardStorageKey = computed(() => `tasks:category-clipboard:${auth.selectedCompany?.id ?? 'company'}`)
 const comments = ref<TaskComment[]>([])
 const taskActivityTab = ref('comments')
 const taskActivityTabs = [
@@ -97,20 +99,23 @@ const checklists = ref<TaskChecklist[]>([])
 const taskSubtasks = ref<NonNullable<TaskRecord['subtasks']>>([])
 const taskParent = ref<TaskRecord['parent_task']>(null)
 const taskRelations = ref<TaskRelation[]>([])
+const subtasksOpen = ref(false)
 const relationCandidates = ref<TaskRelationCandidate[]>([])
 const subtaskTitleDraft = ref('')
 const subtaskCategoryDraft = ref('NONE')
 const creatingSubtask = ref(false)
-const relationModalMode = ref<'CREATE' | 'EXISTING'>('EXISTING')
+const relationModalMode = ref<'CREATE' | 'EXISTING' | 'SUBTASKS'>('EXISTING')
 const relationSearch = ref('')
-const relationCandidateId = ref('')
+const relationCandidateIds = ref<string[]>([])
 const relationTypeDraft = ref<TaskRelationInputType | 'NONE'>('NONE')
 const loadingRelationCandidates = ref(false)
 const savingTaskRelation = ref(false)
+const attachingSubtasks = ref(false)
 const removingTaskRelation = ref('')
 const taskRelationCreateOpen = ref(false)
-const linkedActivitiesOpen = ref(true)
+const linkedActivitiesOpen = ref(false)
 let relationSearchTimer: ReturnType<typeof setTimeout> | null = null
+let relationCandidatesRequestId = 0
 const attachments = ref<any[]>([])
 const expandedTaskCardMeta = ref<Record<string, boolean>>({})
 const checklistTitle = ref('')
@@ -140,6 +145,11 @@ const attachmentPreviewLoading = ref(false)
 const attachmentPreviewError = ref('')
 const attachmentPreviewRequestId = ref(0)
 const board = ref<(TaskBoard & { columns: TaskColumn[] }) | null>(null)
+const boardMembers = ref<TaskBoardMember[]>([])
+const boardMembersOpen = ref(false)
+const boardMembersSaving = ref(false)
+const boardMemberDrafts = ref<Record<string, 'MANAGER' | 'MEMBER'>>({})
+const canManageBoardMembers = computed(() => !!board.value && hasTaskPermission('tasks.update') && (isOwnerOrAdmin.value || boardMembers.value.some(member => member.id === auth.user?.id && member.role === 'MANAGER')))
 const boardTimerPanelOpen = ref(false)
 const boardTimerPickerOptions = computed(() => (board.value?.columns ?? []).flatMap(column => column.tasks
   .filter(task => !task.completed_at && !column.is_closed && !taskTimer.byTask.has(task.id))
@@ -264,6 +274,12 @@ const recurrencePreviewDates = ref<string[]>([])
 const recurrenceLoading = ref(false)
 const recurrenceSaving = ref(false)
 const recurrenceItems = ref<TaskRecurrenceSeries[]>([])
+const recurrenceProjections = ref<TaskRecurrenceProjection[]>([])
+const recurrenceProjectionsLoading = ref(false)
+const showRecurrenceProjections = ref(true)
+const selectedRecurrenceProjection = ref<TaskRecurrenceProjection | null>(null)
+const recurrenceProjectionDetailsOpen = ref(false)
+let recurrenceProjectionRequestId = 0
 const recurrenceStatusDraft = ref<'ACTIVE' | 'PAUSED' | 'CANCELLED'>('ACTIVE')
 const recurrenceForm = reactive({ frequency: 'WEEKLY' as TaskRecurrenceFrequency, interval: 1, weekdays: [1, 2, 3, 4, 5] as number[], monthly_mode: 'DAY_OF_MONTH' as 'DAY_OF_MONTH' | 'LAST_DAY' | 'LAST_WEEKDAY', starts_at: '', due_offset_minutes: null as number | null, ends_at: '', occurrence_limit: null as number | null, destination_column_id: '' })
 const erpLinksPickerOpen = ref(false)
@@ -272,7 +288,7 @@ const selectedTask = ref<TaskRecord | null>(null)
 const commentToDelete = ref<TaskComment | null>(null)
 const showDeleteCommentModal = ref(false)
 type BoardWorkspaceTab = 'SUMMARY' | 'LIST' | 'BOARD' | 'TIMELINE' | 'CALENDAR' | 'DOCUMENTS' | 'ATTACHMENTS'
-type BoardTaskRow = { id: string; key: string; title: string; list: string; priority: string; assignee: string; assigneeAvatar?: string | null; due: string; time: string; remaining: string; client: string; categoryName: string; labelsText: string; task: TaskRecord; columnId: string }
+type BoardTaskRow = { id: string; key: string; title: string; list: string; priority: string; assignee: string; assigneeAvatar?: string | null; due: string; time: string; remaining: string; client: string; categoryName: string; labelsText: string; task: TaskRecord; columnId: string; projected?: TaskRecurrenceProjection }
 const boardWorkspaceExpanded = ref(false)
 const workspaceExpandLabel = computed(() => boardWorkspaceExpanded.value ? 'Salir de la vista expandida' : 'Expandir Tareas')
 const activeBoardTab = ref<BoardWorkspaceTab>('BOARD')
@@ -327,7 +343,12 @@ function memberOption(member: TaskMember) {
 }
 
 const memberDirectory = computed(() => new Map(members.value.map(member => [member.id, member])))
-const memberOptions = computed(() => [{ label: 'Sin asignar', value: 'NONE' }, ...members.value.map(memberOption)])
+const boardParticipantUsers = computed(() => {
+  if (!boardId.value || !boardMembers.value.length) return members.value
+  const ids = new Set(boardMembers.value.map(member => member.id))
+  return members.value.filter(member => ids.has(member.id))
+})
+const memberOptions = computed(() => [{ label: 'Sin asignar', value: 'NONE' }, ...boardParticipantUsers.value.map(memberOption)])
 const selectMenuUi = { base: 'w-full min-w-0', value: 'min-w-0 truncate', content: 'z-[10030] max-w-[calc(100vw-2rem)]', itemLabel: 'min-w-0 truncate' }
 const stackedModalSelectMenuUi = { ...selectMenuUi, content: 'z-[10030] max-w-[calc(100vw-2rem)]' }
 const taskMemberOptions = computed(() => [
@@ -429,6 +450,24 @@ const boardTaskRows = computed<BoardTaskRow[]>(() => (board.value?.columns ?? []
   task,
   columnId: column.id,
 }))))
+const scheduleTaskRows = computed<BoardTaskRow[]>(() => {
+  if (!showRecurrenceProjections.value) return boardTaskRows.value
+  const projected = recurrenceProjections.value.map(item => {
+    const member = memberDirectory.value.get(item.assigned_to ?? '')
+    const task = {
+      id: item.id, board_id: item.board_id, column_id: item.destination_column_id, title: item.title,
+      description: item.description ?? null, priority: item.priority, assigned_to: item.assigned_to,
+      start_at: item.start_at, due_at: item.due_at, completed_at: null, members: [], position: 0,
+    } as unknown as TaskRecord
+    return {
+      id: item.id, key: '↻', title: item.title, list: item.destination_column_name,
+      priority: priorityLabel(item.priority), assignee: member?.name ?? 'Sin asignar', assigneeAvatar: member?.avatar,
+      due: formatDueDate(item.due_at), time: '', remaining: '', client: selectedBoardParty.value?.name ?? 'Sin cliente',
+      categoryName: 'Sin categoría', labelsText: '', task, columnId: item.destination_column_id, projected: item,
+    }
+  })
+  return [...boardTaskRows.value, ...projected]
+})
 const visibleBoardListRows = computed(() => {
   const query = boardListSearch.value.trim().toLocaleLowerCase('es')
   return boardTaskRows.value.filter(row => {
@@ -558,7 +597,7 @@ const calendarHeading = computed(() => {
 })
 const calendarWeeks = computed(() => {
   const cells = calendarCells.value
-  const tasks = boardTaskRows.value.filter(row => {
+  const tasks = scheduleTaskRows.value.filter(row => {
     const search = calendarSearch.value.trim().toLocaleLowerCase('es')
     const matchesSearch = !search || `${row.key} ${row.title} ${row.assignee} ${row.client}`.toLocaleLowerCase('es').includes(search)
     const matchesMember = calendarMemberId.value === 'ALL' || (calendarMemberId.value === 'NONE' ? !row.task.assigned_to : row.task.assigned_to === calendarMemberId.value || row.task.members?.some(member => member.user_id === calendarMemberId.value))
@@ -606,7 +645,7 @@ const calendarAgendaRows = computed<BoardTaskRow[]>(() => {
     return (aDate ? new Date(aDate).getTime() : Number.POSITIVE_INFINITY) - (bDate ? new Date(bDate).getTime() : Number.POSITIVE_INFINITY)
   })
 })
-const timelineVisibleRows = computed(() => boardTaskRows.value.filter(row => {
+const timelineVisibleRows = computed(() => scheduleTaskRows.value.filter(row => {
   const search = timelineSearch.value.trim().toLocaleLowerCase('es')
   const matchesSearch = !search || `${row.key} ${row.title} ${row.assignee} ${row.client}`.toLocaleLowerCase('es').includes(search)
   const matchesMember = timelineMemberId.value === 'ALL' || (timelineMemberId.value === 'NONE' ? !row.task.assigned_to : row.task.assigned_to === timelineMemberId.value || row.task.members?.some(member => member.user_id === timelineMemberId.value))
@@ -624,6 +663,20 @@ const timelineRange = computed(() => {
   }
   const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
   return { start, end: new Date(start.getFullYear(), start.getMonth() + 3, 1) }
+})
+const recurrenceProjectionRange = computed(() => {
+  if (activeBoardTab.value === 'CALENDAR') {
+    const cells = calendarCells.value
+    const first = cells[0]?.date
+    const last = cells[cells.length - 1]?.date
+    if (!first || !last) return null
+    return {
+      from: new Date(first.getFullYear(), first.getMonth(), first.getDate()).toISOString(),
+      to: new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).toISOString(),
+    }
+  }
+  if (activeBoardTab.value === 'TIMELINE') return { from: timelineRange.value.start.toISOString(), to: timelineRange.value.end.toISOString() }
+  return null
 })
 const timelinePeriods = computed(() => {
   const { start, end } = timelineRange.value
@@ -759,9 +812,11 @@ const taskRelationOptions: Array<{ label: string; value: TaskRelationInputType }
   { label: 'Complementa', value: 'COMPLEMENTS' },
   { label: 'Relacionada con', value: 'RELATES_TO' },
 ]
-const linkedTaskRows = computed(() => [
+const subtaskRows = computed(() => [
   ...(taskParent.value ? [{ id: `parent:${taskParent.value.id}`, relation: 'Subtarea de', task: taskParent.value }] : []),
   ...taskSubtasks.value.map(task => ({ id: `subtask:${task.id}`, relation: 'Subtarea', task })),
+])
+const relatedTaskRows = computed(() => [
   ...taskRelations.value.map(relation => ({ id: `${relation.task.id}:${relation.direction}`, relation: taskRelationLabel(relation), task: relation.task })),
 ])
 
@@ -1351,10 +1406,10 @@ function resetBoardFilters() {
 
 async function addCategory() {
   const name = newCategoryName.value.trim()
-  if (!name) return
+  if (!name || !boardId.value) return
   savingCategory.value = true
   try {
-    const category = await service.createCategory({ name, color: newCategoryColor.value })
+    const category = await service.createCategory(boardId.value, { name, color: newCategoryColor.value })
     const existing = categories.value.findIndex(item => item.id === category.id)
     if (existing >= 0) categories.value.splice(existing, 1, category)
     else categories.value.push(category)
@@ -1371,6 +1426,49 @@ async function addCategory() {
   } catch (error: any) {
     toast.add({ title: 'No se pudo guardar la categoría', description: error?.data?.message ?? error.message, color: 'error' })
   } finally { savingCategory.value = false }
+}
+
+function loadCategoryClipboard() {
+  if (!import.meta.client) return
+  try {
+    const value = localStorage.getItem(categoryClipboardStorageKey.value)
+    categoryClipboard.value = value ? JSON.parse(value) : null
+  } catch {
+    categoryClipboard.value = null
+  }
+}
+
+function copyBoardCategories() {
+  const active = categories.value.filter(category => category.active).map(({ name, color }) => ({ name, color }))
+  if (!active.length) {
+    toast.add({ title: 'No hay categorías activas para copiar', color: 'neutral' })
+    return
+  }
+  categoryClipboard.value = { source_board_name: board.value?.name ?? 'Tablero', categories: active }
+  if (import.meta.client) localStorage.setItem(categoryClipboardStorageKey.value, JSON.stringify(categoryClipboard.value))
+  toast.add({ title: 'Categorías copiadas', description: `${active.length} categoría(s) listas para pegar en otro tablero.`, color: 'success' })
+}
+
+async function pasteBoardCategories() {
+  if (!boardId.value || !categoryClipboard.value || updatingCategoryId.value) return
+  updatingCategoryId.value = 'clipboard'
+  try {
+    const result = await service.copyCategoriesToBoard(boardId.value, categoryClipboard.value.categories)
+    categories.value = await service.getCategories(boardId.value)
+    for (const category of categories.value) {
+      categoryNameDrafts[category.id] = category.name
+      categoryColorDrafts[category.id] = category.color
+    }
+    toast.add({
+      title: 'Categorías pegadas',
+      description: `${result.created} nuevas, ${result.reactivated} reactivadas${result.existing ? ` y ${result.existing} ya existentes` : ''}.`,
+      color: 'success',
+    })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudieron pegar las categorías', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    updatingCategoryId.value = ''
+  }
 }
 
 async function saveCategory(category: TaskCategory) {
@@ -1523,8 +1621,53 @@ async function loadBoard() {
     board.value = null
     return
   }
-  const result = await service.getBoard(id, boardQueryFilters())
-  if (request === boardRequest && id === boardId.value && company === auth.selectedCompany?.id) board.value = result
+  const [result, participantRows, categoryRows] = await Promise.all([
+    service.getBoard(id, boardQueryFilters()),
+    service.getBoardMembers(id),
+    service.getCategories(id),
+  ])
+  if (request === boardRequest && id === boardId.value && company === auth.selectedCompany?.id) {
+    board.value = result
+    boardMembers.value = participantRows
+    boardMemberDrafts.value = Object.fromEntries(participantRows.map(member => [member.id, member.role]))
+    categories.value = categoryRows
+    for (const category of categoryRows) {
+      categoryNameDrafts[category.id] = category.name
+      categoryColorDrafts[category.id] = category.color
+    }
+  }
+}
+
+async function openBoardMembers() {
+  if (!boardId.value) return
+  try {
+    const rows = await service.getBoardMembers(boardId.value)
+    boardMembers.value = rows
+    boardMemberDrafts.value = Object.fromEntries(rows.map(member => [member.id, member.role]))
+    boardMembersOpen.value = true
+  } catch (error: any) {
+    toast.add({ title: 'No se pudieron cargar los participantes', description: error?.data?.message ?? error.message, color: 'error' })
+  }
+}
+
+function setBoardMemberEnabled(personId: string, enabled: boolean | 'indeterminate') {
+  if (enabled) boardMemberDrafts.value[personId] ??= 'MEMBER'
+  else delete boardMemberDrafts.value[personId]
+}
+
+async function saveBoardMembers() {
+  if (!boardId.value || boardMembersSaving.value) return
+  boardMembersSaving.value = true
+  try {
+    boardMembers.value = await service.updateBoardMembers(boardId.value, Object.entries(boardMemberDrafts.value).map(([user_id, role]) => ({ user_id, role })))
+    boardMemberDrafts.value = Object.fromEntries(boardMembers.value.map(member => [member.id, member.role]))
+    boardMembersOpen.value = false
+    toast.add({ title: 'Participantes actualizados', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudieron guardar los participantes', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    boardMembersSaving.value = false
+  }
 }
 
 async function loadBoardTimeSummary() {
@@ -1564,6 +1707,7 @@ async function openTaskFromRoute() {
 
 async function load() {
   loading.value = true
+  loadCategoryClipboard()
   restoreHideCompletedColumns()
   try {
     try {
@@ -1790,6 +1934,29 @@ watch([boardId, activeBoardTab], async ([id, tab]) => {
     }
   } finally {
     if (requestId === boardAttachmentsRequestId) boardAttachmentsLoading.value = false
+  }
+})
+
+watch(() => [boardId.value, activeBoardTab.value, showRecurrenceProjections.value, recurrenceProjectionRange.value?.from, recurrenceProjectionRange.value?.to] as const, async ([id, tab, visible, from, to]) => {
+  const requestId = ++recurrenceProjectionRequestId
+  if (!id || !visible || (tab !== 'TIMELINE' && tab !== 'CALENDAR') || !from || !to) {
+    recurrenceProjections.value = []
+    recurrenceProjectionsLoading.value = false
+    return
+  }
+  recurrenceProjectionsLoading.value = true
+  try {
+    const result = await service.getBoardRecurrenceOccurrences(id, from, to)
+    if (requestId !== recurrenceProjectionRequestId) return
+    recurrenceProjections.value = result.items ?? []
+    if (result.truncated) toast.add({ title: 'Se muestran las primeras 2.000 ocurrencias programadas', color: 'warning' })
+  } catch (error: any) {
+    if (requestId === recurrenceProjectionRequestId) {
+      recurrenceProjections.value = []
+      toast.add({ title: 'No se pudieron cargar las tareas programadas', description: error?.data?.message ?? error.message, color: 'error' })
+    }
+  } finally {
+    if (requestId === recurrenceProjectionRequestId) recurrenceProjectionsLoading.value = false
   }
 })
 
@@ -2182,6 +2349,8 @@ function openNewTask(column: TaskColumn) {
 
 function openEditTask(task: TaskRecord, columnId: string) {
   selectedTask.value = task
+  linkedActivitiesOpen.value = false
+  subtasksOpen.value = false
   recurrenceSeries.value = null
   void service.getTaskRecurrence(task.id).then(series => {
     if (selectedTask.value?.id === task.id) recurrenceSeries.value = series
@@ -2202,7 +2371,7 @@ function openEditTask(task: TaskRecord, columnId: string) {
   relationCandidates.value = []
   subtaskTitleDraft.value = ''
   relationSearch.value = ''
-  relationCandidateId.value = ''
+  relationCandidateIds.value = []
   relationTypeDraft.value = 'BLOCKS'
   attachments.value = []
   activeActionPanel.value = null
@@ -2395,6 +2564,27 @@ function openBoardTask(row: BoardTaskRow) {
   openEditTask(row.task, row.columnId)
 }
 
+function openScheduleRow(row: BoardTaskRow) {
+  if (row.projected) {
+    selectedRecurrenceProjection.value = row.projected
+    recurrenceProjectionDetailsOpen.value = true
+    return
+  }
+  openBoardTask(row)
+}
+
+function openProjectionSourceTask() {
+  const taskId = selectedRecurrenceProjection.value?.source_task_id
+  recurrenceProjectionDetailsOpen.value = false
+  if (taskId) void openBoardTaskById(taskId)
+}
+
+function recurrenceProjectionFrequencyLabel(item: TaskRecurrenceProjection) {
+  const names = { DAILY: 'día', WEEKLY: 'semana', MONTHLY: 'mes', YEARLY: 'año' } as const
+  const unit = names[item.frequency]
+  return `Cada ${item.interval} ${unit}${item.interval === 1 ? '' : 's'}`
+}
+
 async function openBoardTaskById(taskId: string) {
   try {
     noTimeTasksModalOpen.value = false
@@ -2452,6 +2642,7 @@ function timelineBarStyle(row: BoardTaskRow) {
     ...scheduleBarColorStyle(row.task, isScheduleTaskCompleted(row)),
     left: `${left}%`,
     width: `${Math.max(1.5, right - left)}%`,
+    borderStyle: row.projected ? 'dashed' : 'solid',
   }
 }
 
@@ -2461,6 +2652,7 @@ function calendarBarStyle(bar: BoardTaskRow & { column: number; span: number; co
     left: `${bar.column / weekSize * 100}%`,
     width: `${bar.span / weekSize * 100}%`,
     top: `${4 + bar.lane * 26}px`,
+    borderStyle: bar.projected ? 'dashed' : 'solid',
   }
 }
 
@@ -2488,13 +2680,18 @@ async function loadTaskStructure(taskId: string) {
 }
 
 async function loadRelationCandidates(taskId: string, search = '') {
+  const requestId = ++relationCandidatesRequestId
+  const mode = relationModalMode.value
   loadingRelationCandidates.value = true
   try {
-    relationCandidates.value = await service.getTaskRelationCandidates(taskId, search)
+    const results = mode === 'SUBTASKS'
+      ? await service.getSubtaskCandidates(taskId, search)
+      : await service.getTaskRelationCandidates(taskId, search)
+    if (requestId === relationCandidatesRequestId) relationCandidates.value = results
   } catch (error: any) {
-    toast.add({ title: 'No se pudieron buscar tareas relacionadas', description: error?.data?.message ?? error.message, color: 'error' })
+    if (requestId === relationCandidatesRequestId) toast.add({ title: mode === 'SUBTASKS' ? 'No se pudieron buscar tareas para asociar' : 'No se pudieron buscar tareas relacionadas', description: error?.data?.message ?? error.message, color: 'error' })
   } finally {
-    loadingRelationCandidates.value = false
+    if (requestId === relationCandidatesRequestId) loadingRelationCandidates.value = false
   }
 }
 
@@ -2517,14 +2714,30 @@ async function addSubtask() {
   }
 }
 
-function openTaskRelationModal(mode: 'CREATE' | 'EXISTING') {
+function openTaskRelationModal(mode: 'CREATE' | 'EXISTING' | 'SUBTASKS') {
   relationModalMode.value = mode
   subtaskTitleDraft.value = ''
   subtaskCategoryDraft.value = 'NONE'
-  relationTypeDraft.value = 'NONE'
+  relationTypeDraft.value = mode === 'EXISTING' ? 'NONE' : 'BLOCKS'
   relationSearch.value = ''
-  relationCandidateId.value = ''
+  relationCandidateIds.value = []
   taskRelationCreateOpen.value = true
+  const taskId = selectedTask.value?.id
+  if (taskId && mode !== 'CREATE') void loadRelationCandidates(taskId)
+}
+
+function setRelationModalMode(mode: 'CREATE' | 'EXISTING' | 'SUBTASKS') {
+  relationModalMode.value = mode
+  relationCandidateIds.value = []
+  relationTypeDraft.value = mode === 'EXISTING' ? 'NONE' : 'BLOCKS'
+  const taskId = selectedTask.value?.id
+  if (taskId && mode !== 'CREATE') void loadRelationCandidates(taskId, relationSearch.value)
+}
+
+function toggleRelationCandidate(id: string) {
+  relationCandidateIds.value = relationCandidateIds.value.includes(id)
+    ? relationCandidateIds.value.filter(candidateId => candidateId !== id)
+    : [...relationCandidateIds.value, id]
 }
 
 function taskKey(task: Pick<TaskRecord, 'id' | 'task_number' | 'board'>, fallbackPrefix = '') {
@@ -2535,18 +2748,46 @@ function taskKey(task: Pick<TaskRecord, 'id' | 'task_number' | 'board'>, fallbac
 async function addTaskRelation() {
   const taskId = selectedTask.value?.id
   const relationType = relationTypeDraft.value
-  if (!taskId || !relationCandidateId.value || relationType === 'NONE' || savingTaskRelation.value) return
+  const candidateIds = [...relationCandidateIds.value]
+  if (!taskId || !candidateIds.length || relationType === 'NONE' || savingTaskRelation.value) return
   savingTaskRelation.value = true
+  let linked = 0
+  let failed = 0
+  let firstError = ''
   try {
-    await service.createTaskRelation(taskId, relationCandidateId.value, relationType)
-    relationCandidateId.value = ''
+    for (const candidateId of candidateIds) {
+      try {
+        await service.createTaskRelation(taskId, candidateId, relationType)
+        linked++
+      } catch (error: any) {
+        failed++
+        firstError ||= error?.data?.message ?? error.message ?? 'No se pudo crear la relación'
+      }
+    }
     taskRelationCreateOpen.value = false
     await loadTaskStructure(taskId)
-    toast.add({ title: 'Relación agregada', color: 'success' })
+    toast.add({ title: linked ? `${linked} actividad(es) vinculada(s)` : 'No se pudieron vincular las actividades', description: failed ? `${failed} no se pudieron vincular${firstError ? `: ${firstError}` : '.'}` : undefined, color: linked ? 'success' : 'error' })
   } catch (error: any) {
     toast.add({ title: 'No se pudo relacionar la tarea', description: error?.data?.message ?? error.message, color: 'error' })
   } finally {
     savingTaskRelation.value = false
+  }
+}
+
+async function attachSelectedSubtasks() {
+  const taskId = selectedTask.value?.id
+  const candidateIds = [...relationCandidateIds.value]
+  if (!taskId || !candidateIds.length || attachingSubtasks.value) return
+  attachingSubtasks.value = true
+  try {
+    const result = await service.attachSubtasks(taskId, candidateIds)
+    taskRelationCreateOpen.value = false
+    await Promise.all([loadBoard(), loadTaskStructure(taskId)])
+    toast.add({ title: `${result.attached} tarea(s) asociada(s) como subtarea`, color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: 'No se pudieron asociar las subtareas', description: error?.data?.message ?? error.message, color: 'error' })
+  } finally {
+    attachingSubtasks.value = false
   }
 }
 
@@ -3017,6 +3258,7 @@ onBeforeUnmount(() => {
       :now="boardViewClock"
     >
       <template #links>
+        <UButton v-if="boardId && canManageBoardMembers" icon="i-lucide-users-round" color="neutral" variant="outline" aria-label="Participantes del tablero" title="Participantes del tablero" @click="openBoardMembers" />
         <UButton
           :icon="boardWorkspaceExpanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
           color="neutral"
@@ -3031,7 +3273,7 @@ onBeforeUnmount(() => {
           <template #content>
             <div class="flex w-64 flex-col gap-1 p-2">
               <p class="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted">Configuración</p>
-              <UButton v-if="hasTaskPermission('tasks.update')" label="Categorías" icon="i-lucide-tags" color="neutral" variant="ghost" class="justify-start" @click="showCategoriesModal = true" />
+              <UButton v-if="hasTaskPermission('tasks.update') && boardId" label="Categorías de este tablero" icon="i-lucide-tags" color="neutral" variant="ghost" class="justify-start" @click="showCategoriesModal = true" />
               <UButton v-if="hasTaskPermission('tasks.update') && boardId" label="Recurrencias" icon="i-lucide-repeat-2" color="neutral" variant="ghost" class="justify-start" @click="openBoardRecurrences" />
               <UButton v-if="hasTaskPermission('tasks.update') && boards.length" label="Reglas de tiempo" icon="i-lucide-clock-3" color="neutral" variant="ghost" class="justify-start" @click="openBoardSettings" />
               <UButton v-if="!loading && isOwnerOrAdmin" label="Avisos y WhatsApp" icon="i-lucide-bell" color="neutral" variant="ghost" class="justify-start" @click="openTaskNotificationSettings" />
@@ -3484,7 +3726,7 @@ onBeforeUnmount(() => {
       <section v-else-if="activeBoardTab === 'TIMELINE'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="timelineSearch" icon="i-lucide-search" placeholder="Buscar en el cronograma…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="timelineMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="timelineMemberId = timelineMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="timelineMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
-          <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2"><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="timelineShowCompleted" size="sm" aria-label="Mostrar tareas finalizadas"/><span>Finalizadas</span></div><div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div></div>
+          <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2"><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="timelineShowCompleted" size="sm" aria-label="Mostrar tareas finalizadas"/><span>Finalizadas</span></div><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="showRecurrenceProjections" size="sm" aria-label="Mostrar tareas programadas"/><span>Programadas <span v-if="recurrenceProjectionsLoading" class="text-muted">…</span><span v-else-if="recurrenceProjections.length" class="text-muted">{{ recurrenceProjections.length }}</span></span></div><div class="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setTimelineToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftTimeline(-1)"/><span class="min-w-36 px-2 text-center text-sm font-medium capitalize">{{ timelinePeriods[0]?.label }} – {{ timelinePeriods[timelinePeriods.length - 1]?.label }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftTimeline(1)"/><USelectMenu v-model="timelineScale" :items="[{ label: 'Semanas', value: 'WEEK' }, { label: 'Meses', value: 'MONTH' }, { label: 'Trimestres', value: 'QUARTER' }]" value-key="value" class="w-32" :ui="selectMenuUi" aria-label="Escala del cronograma"/></div></div>
         </div>
         <div class="hidden max-h-[65vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default md:block">
           <div class="min-w-[1250px]">
@@ -3493,21 +3735,21 @@ onBeforeUnmount(() => {
               <div class="relative h-10 border-l border-default"> <div v-for="period in timelinePeriods" :key="period.label" class="absolute inset-y-0 flex items-center justify-center overflow-hidden border-l border-default px-1 capitalize" :style="{ left: `${period.left}%`, width: `${period.width}%` }">{{ period.label }}</div></div>
             </div>
             <div v-for="row in timelineVisibleRows" :key="row.id" class="grid min-h-12 grid-cols-[minmax(18rem,2fr)_9rem_12rem_minmax(42rem,4fr)] border-b border-default/70 text-sm last:border-b-0 hover:bg-elevated/30">
-              <button type="button" class="flex min-w-0 items-center gap-2 px-3 text-left" @click="openBoardTask(row)"><span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="truncate" :class="row.task.completed_at ? 'text-muted line-through' : ''">{{ row.title }}</span></button>
+              <button type="button" class="flex min-w-0 items-center gap-2 px-3 text-left" @click="openScheduleRow(row)"><span class="shrink-0 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.projected ? '↻' : row.key }}</span><span class="truncate" :class="row.task.completed_at ? 'text-muted line-through' : ''">{{ row.title }}</span><UBadge v-if="row.projected" color="primary" variant="subtle" size="xs">Programada</UBadge></button>
               <div class="flex items-center border-l border-default px-2"><UBadge :color="row.task.completed_at || board?.columns.find(column => column.id === row.columnId)?.is_closed ? 'success' : 'neutral'" variant="subtle" size="xs" class="max-w-full truncate">{{ row.list }}</UBadge></div>
               <div class="flex min-w-0 items-center gap-2 border-l border-default px-2"><UAvatar :src="row.assigneeAvatar ?? undefined" :alt="row.task.assigned_to ? row.assignee : undefined" :icon="row.task.assigned_to ? undefined : 'i-lucide-user-round'" loading="lazy" size="xs" class="size-7 shrink-0" aria-hidden="true" /><span class="truncate">{{ row.assignee }}</span></div>
               <div class="relative min-h-12 border-l border-default">
                 <span v-for="period in timelinePeriods" :key="period.label" class="pointer-events-none absolute inset-y-0 border-l border-default/70" :style="{ left: `${period.left}%` }" />
                 <div v-if="timelineTodayPosition !== null" class="absolute inset-y-0 z-10 w-px bg-primary" :style="{ left: `${timelineTodayPosition}%` }"><span class="absolute -top-1 -left-1.5 size-3 rotate-45 bg-primary" /></div>
-                <button v-if="row.task.start_at || row.task.due_at" type="button" class="absolute top-1/2 z-20 h-7 -translate-y-1/2 truncate rounded-md border px-2 text-left text-xs font-medium transition hover:brightness-110" :class="isScheduleTaskCompleted(row) ? 'line-through' : ''" :style="timelineBarStyle(row)" :title="`${row.title} · ${row.task.category?.name ?? priorityLabel(row.task.priority)} · ${formatDueDate(row.task.start_at)} — ${formatDueDate(row.task.due_at)}`" @click="openBoardTask(row)">{{ row.title }}</button>
+                <button v-if="row.task.start_at || row.task.due_at" type="button" class="absolute top-1/2 z-20 h-7 truncate rounded-md border px-2 text-left text-xs font-medium transition hover:brightness-110" :class="isScheduleTaskCompleted(row) ? 'line-through' : ''" :style="timelineBarStyle(row)" :title="`${row.projected ? 'Programada · ' : ''}${row.title} · ${row.task.category?.name ?? priorityLabel(row.task.priority)} · ${formatDueDate(row.task.start_at)} — ${formatDueDate(row.task.due_at)}`" @click="openScheduleRow(row)">{{ row.projected ? '↻ ' : '' }}{{ row.title }}</button>
               </div>
             </div>
             <p v-if="!timelineVisibleRows.length" class="p-8 text-center text-sm text-muted">No hay tareas que coincidan con esta búsqueda.</p>
           </div>
         </div>
         <div class="flex flex-col gap-2 md:hidden">
-          <button v-for="row in timelineVisibleRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openBoardTask(row)">
-            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="font-medium">{{ row.title }}</span></span><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div>
+          <button v-for="row in timelineVisibleRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openScheduleRow(row)">
+            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.projected ? '↻' : row.key }}</span><span class="font-medium">{{ row.title }}</span></span><div class="flex shrink-0 gap-1"><UBadge v-if="row.projected" color="primary" variant="subtle" size="xs">Programada</UBadge><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div></div>
             <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
               <UBadge :color="isScheduleTaskCompleted(row) ? 'success' : 'neutral'" variant="subtle" size="xs">{{ row.list }}</UBadge>
               <UBadge v-if="row.task.category" color="neutral" variant="subtle" size="xs" class="max-w-36 truncate" :style="labelChipStyle(row.task.category.color)">{{ row.task.category.name }}</UBadge>
@@ -3524,7 +3766,7 @@ onBeforeUnmount(() => {
       <section v-else-if="activeBoardTab === 'CALENDAR'" class="flex min-w-0 max-w-full flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><UInput v-model="calendarSearch" icon="i-lucide-search" placeholder="Buscar en el calendario…" class="w-full sm:w-56"/><div class="flex items-center -space-x-2"><button v-for="person in boardPeople" :key="person.id" type="button" class="flex size-8 items-center justify-center rounded-full border-2 border-default bg-primary/15 text-xs font-semibold text-primary" :class="calendarMemberId === person.id ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''" :title="`Filtrar ${person.name}`" @click="calendarMemberId = calendarMemberId === person.id ? 'ALL' : person.id"><UAvatar :src="person.avatar ?? undefined" :alt="person.name" loading="lazy" size="xs" class="size-full" aria-hidden="true" /></button></div><USelectMenu v-model="calendarMemberId" :items="[{ label: 'Todas las personas', value: 'ALL' }, { label: 'Sin asignar', value: 'NONE' }, ...members.map(memberOption)]" value-key="value" class="w-48" :ui="selectMenuUi" aria-label="Filtrar por persona"/><span class="inline-flex items-center gap-1 text-xs text-muted"><UIcon name="i-lucide-palette" class="size-3.5"/>Color por categoría o prioridad</span></div>
-          <div class="flex items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setCalendarToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftCalendarMonth(-1)"/><span class="min-w-28 px-2 text-center text-sm font-medium capitalize">{{ calendarHeading }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftCalendarMonth(1)"/><USelectMenu :model-value="calendarView" :items="[{ label: 'Mes', value: 'MONTH' }, { label: 'Semana', value: 'WEEK' }]" value-key="value" class="w-28" :ui="selectMenuUi" aria-label="Período del calendario" @update:model-value="calendarChangeView"/></div>
+          <div class="flex flex-wrap items-center gap-2"><div class="inline-flex shrink-0 items-center gap-2 rounded-md border border-default px-2 py-1.5 text-xs"><USwitch v-model="showRecurrenceProjections" size="sm" aria-label="Mostrar tareas programadas"/><span>Programadas <span v-if="recurrenceProjectionsLoading" class="text-muted">…</span><span v-else-if="recurrenceProjections.length" class="text-muted">{{ recurrenceProjections.length }}</span></span></div><div class="flex items-center gap-1 rounded-lg border border-default p-1"><UButton label="Hoy" color="neutral" variant="ghost" size="sm" @click="setCalendarToday"/><UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" size="sm" aria-label="Período anterior" @click="shiftCalendarMonth(-1)"/><span class="min-w-28 px-2 text-center text-sm font-medium capitalize">{{ calendarHeading }}</span><UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" size="sm" aria-label="Período siguiente" @click="shiftCalendarMonth(1)"/><USelectMenu :model-value="calendarView" :items="[{ label: 'Mes', value: 'MONTH' }, { label: 'Semana', value: 'WEEK' }]" value-key="value" class="w-28" :ui="selectMenuUi" aria-label="Período del calendario" @update:model-value="calendarChangeView"/></div></div>
         </div>
         <div class="hidden max-h-[70vh] w-full min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-default md:block">
           <div class="min-w-[900px]">
@@ -3533,15 +3775,15 @@ onBeforeUnmount(() => {
               <div class="grid grid-cols-7 border-b border-default/60"><div v-for="cell in week.cells" :key="cell.dateKey" class="h-9 border-r border-default/60 px-2 py-1.5 text-xs last:border-r-0" :class="cell.inMonth ? '' : 'text-muted/60'"><span class="inline-flex min-w-5 justify-center rounded" :class="cell.date.toDateString() === new Date().toDateString() ? 'bg-primary px-1 text-white' : ''">{{ dateForCalendar(cell.date) }}</span></div></div>
               <div class="relative" :style="{ minHeight: `${Math.max(48, (Math.max(0, ...week.bars.map(bar => bar.lane + 1))) * 26 + 8)}px` }">
                 <div class="pointer-events-none absolute inset-0 grid grid-cols-7"><span v-for="n in 7" :key="n" class="border-r border-default/60 last:border-r-0"/></div>
-                <button v-for="bar in week.bars" :key="bar.id" type="button" class="absolute z-10 h-6 truncate border-y px-2 text-left text-xs font-medium" :class="[isScheduleTaskCompleted(bar) ? 'line-through' : '', bar.continuesBefore ? 'rounded-l-none' : 'rounded-l-md', bar.continuesAfter ? 'rounded-r-none' : 'rounded-r-md']" :style="calendarBarStyle(bar, week.cells.length)" :title="`${bar.key} · ${bar.title} · ${bar.task.category?.name ?? priorityLabel(bar.task.priority)} · ${formatDueDate(bar.task.start_at)} — ${formatDueDate(bar.task.due_at)}`" @click="openBoardTask(bar)"><span v-if="!bar.continuesBefore">{{ isScheduleTaskCompleted(bar) ? '☑ ' : '' }}{{ bar.key }} {{ bar.title }}</span></button>
+                <button v-for="bar in week.bars" :key="bar.id" type="button" class="absolute z-10 h-6 truncate border-y px-2 text-left text-xs font-medium" :class="[isScheduleTaskCompleted(bar) ? 'line-through' : '', bar.continuesBefore ? 'rounded-l-none' : 'rounded-l-md', bar.continuesAfter ? 'rounded-r-none' : 'rounded-r-md']" :style="calendarBarStyle(bar, week.cells.length)" :title="`${bar.projected ? 'Programada · ' : ''}${bar.key} · ${bar.title} · ${bar.task.category?.name ?? priorityLabel(bar.task.priority)} · ${formatDueDate(bar.task.start_at)} — ${formatDueDate(bar.task.due_at)}`" @click="openScheduleRow(bar)"><span v-if="!bar.continuesBefore">{{ isScheduleTaskCompleted(bar) ? '☑ ' : '' }}{{ bar.projected ? '↻' : bar.key }} {{ bar.title }}</span></button>
               </div>
             </div>
             <p v-if="!calendarWeeks.some(week => week.bars.length)" class="p-8 text-center text-sm text-muted">No hay tareas con fechas que coincidan con estos filtros.</p>
           </div>
         </div>
         <div class="flex flex-col gap-2 md:hidden">
-          <button v-for="row in calendarAgendaRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openBoardTask(row)">
-            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.key }}</span><span class="font-medium">{{ row.title }}</span></span><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div>
+          <button v-for="row in calendarAgendaRows" :key="row.id" type="button" class="flex min-w-0 flex-col gap-2 rounded-xl border border-default bg-elevated/25 p-3 text-left transition active:scale-[0.99] hover:bg-elevated/50" @click="openScheduleRow(row)">
+            <div class="flex min-w-0 items-start justify-between gap-2"><span class="min-w-0"><span class="mr-2 rounded border border-default px-1.5 py-0.5 font-mono text-[10px] text-primary">{{ row.projected ? '↻' : row.key }}</span><span class="font-medium">{{ row.title }}</span></span><div class="flex shrink-0 gap-1"><UBadge v-if="row.projected" color="primary" variant="subtle" size="xs">Programada</UBadge><UBadge :color="priorityColor(row.task.priority)" variant="subtle" size="xs">{{ row.priority }}</UBadge></div></div>
             <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
               <UBadge :color="isScheduleTaskCompleted(row) ? 'success' : 'neutral'" variant="subtle" size="xs">{{ row.list }}</UBadge>
               <UBadge v-if="row.task.category" color="neutral" variant="subtle" size="xs" class="max-w-36 truncate" :style="labelChipStyle(row.task.category.color)">{{ row.task.category.name }}</UBadge>
@@ -3613,27 +3855,56 @@ onBeforeUnmount(() => {
     </template>
   </UModal>
 
-  <UModal v-model:open="showCategoriesModal" title="Categorías de tareas" description="Clasificá las tareas con categorías de esta empresa. Las categorías archivadas siguen visibles en tareas anteriores." :ui="{ overlay: 'z-[10020]', content: 'z-[10021] sm:max-w-2xl' }">
+  <UModal v-model:open="showCategoriesModal" title="Categorías del tablero" description="Estas categorías se usan solo en el tablero abierto. Las archivadas siguen visibles en tareas anteriores." :ui="{ overlay: 'z-[10020]', content: 'z-[10021] w-[calc(100vw-1rem)] sm:max-w-5xl lg:max-w-6xl' }">
     <template #body>
-      <div class="flex max-h-[65vh] flex-col gap-4 overflow-y-auto">
+      <div class="flex max-h-[min(72dvh,46rem)] flex-col gap-4 overflow-y-auto">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-default bg-elevated/40 p-3">
+          <div class="min-w-0 text-sm text-muted">
+            <span v-if="categoryClipboard" class="block truncate">Copiadas desde <strong class="font-medium text-highlighted">{{ categoryClipboard.source_board_name }}</strong> · {{ categoryClipboard.categories.length }} categorías</span>
+            <span v-else>Copiá las categorías activas de un tablero y pegálas en otro.</span>
+          </div>
+          <div class="flex shrink-0 flex-wrap gap-2">
+            <UButton label="Copiar categorías" icon="i-lucide-copy" color="neutral" variant="outline" size="sm" :disabled="!categories.some(category => category.active)" @click="copyBoardCategories" />
+            <UButton label="Pegar en este tablero" icon="i-lucide-clipboard-paste" color="neutral" variant="outline" size="sm" :disabled="!categoryClipboard || !!updatingCategoryId" :loading="updatingCategoryId === 'clipboard'" @click="pasteBoardCategories" />
+          </div>
+        </div>
         <form class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_auto]" @submit.prevent="addCategory">
           <UInput v-model="newCategoryName" maxlength="60" placeholder="Nueva categoría" class="w-full" />
           <USelectMenu v-model="newCategoryColor" :items="labelColorOptions" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" aria-label="Color de la categoría" />
           <UButton type="submit" label="Agregar" icon="i-lucide-plus" :loading="savingCategory" :disabled="!newCategoryName.trim()" />
         </form>
-        <div v-if="categories.length" class="divide-y divide-default rounded-lg border border-default px-3">
-          <div v-for="category in categories" :key="category.id" class="flex flex-wrap items-center gap-2 py-2.5">
-            <span class="inline-flex max-w-48 items-center truncate rounded px-2 py-1 text-xs font-semibold" :style="labelChipStyle(category.color)">{{ category.name }}</span>
-            <UInput v-model="categoryNameDrafts[category.id]" maxlength="60" class="min-w-36 flex-1" :disabled="!category.active" :aria-label="`Nombre de ${category.name}`" />
-            <USelectMenu v-if="category.active" v-model="categoryColorDrafts[category.id]" :items="labelColorOptions" value-key="value" class="w-full min-w-0 sm:w-32" :ui="selectMenuUi" :aria-label="`Color de ${category.name}`" />
-            <UButton v-if="category.active" label="Guardar" color="neutral" variant="outline" size="sm" :loading="updatingCategoryId === category.id" :disabled="!categoryNameDrafts[category.id]?.trim() || (categoryNameDrafts[category.id] === category.name && categoryColorDrafts[category.id] === category.color)" @click="saveCategory(category)" />
-            <UButton :label="category.active ? 'Archivar' : 'Reactivar'" :color="category.active ? 'neutral' : 'primary'" variant="outline" size="sm" :loading="updatingCategoryId === category.id" @click="toggleCategoryActive(category)" />
+        <div v-if="categories.length" class="overflow-x-auto rounded-lg border border-default">
+          <div class="min-w-[760px] divide-y divide-default px-3">
+            <div v-for="category in categories" :key="category.id" class="grid grid-cols-[minmax(7rem,1fr)_minmax(11rem,1.5fr)_minmax(7rem,0.9fr)_auto_auto] items-center gap-2 py-2.5">
+              <span class="inline-flex min-w-0 max-w-full items-center truncate rounded px-2 py-1 text-xs font-semibold" :style="labelChipStyle(category.color)" :title="category.name">{{ category.name }}</span>
+              <UInput v-model="categoryNameDrafts[category.id]" maxlength="60" class="w-full min-w-0" :disabled="!category.active" :aria-label="`Nombre de ${category.name}`" />
+              <USelectMenu v-if="category.active" v-model="categoryColorDrafts[category.id]" :items="labelColorOptions" value-key="value" class="w-full min-w-0" :ui="selectMenuUi" :aria-label="`Color de ${category.name}`" />
+              <span v-else class="text-xs text-muted">Archivada</span>
+              <UButton v-if="category.active" label="Guardar" color="neutral" variant="outline" size="sm" class="shrink-0 whitespace-nowrap" :loading="updatingCategoryId === category.id" :disabled="!categoryNameDrafts[category.id]?.trim() || (categoryNameDrafts[category.id] === category.name && categoryColorDrafts[category.id] === category.color)" @click="saveCategory(category)" />
+              <UButton :label="category.active ? 'Archivar' : 'Reactivar'" :color="category.active ? 'neutral' : 'primary'" variant="outline" size="sm" class="shrink-0 whitespace-nowrap" :loading="updatingCategoryId === category.id" @click="toggleCategoryActive(category)" />
+            </div>
           </div>
         </div>
         <p v-else class="rounded-lg border border-dashed border-default p-4 text-sm text-muted">Todavía no hay categorías. Al cargar el tablero se agregan algunas sugeridas que podés editar o archivar.</p>
       </div>
     </template>
     <template #footer><div class="flex justify-end"><UButton label="Cerrar" color="neutral" variant="outline" @click="showCategoriesModal = false" /></div></template>
+  </UModal>
+
+  <UModal v-model:open="boardMembersOpen" title="Participantes del tablero" description="Elegí quién puede ver y trabajar en este tablero." :ui="{ content: 'sm:max-w-2xl' }">
+    <template #body>
+      <div class="flex max-h-[min(65dvh,34rem)] flex-col gap-2 overflow-y-auto">
+        <div v-for="person in members" :key="person.id" class="flex items-center gap-3 rounded-lg border border-default px-3 py-2">
+          <UCheckbox :model-value="!!boardMemberDrafts[person.id]" :disabled="person.id === board?.created_by" :aria-label="`Incluir a ${person.name}`" @update:model-value="setBoardMemberEnabled(person.id, $event)" />
+          <UAvatar :src="person.avatar ?? undefined" :alt="person.name" size="sm" />
+          <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ person.name }}{{ person.id === board?.created_by ? ' · Creador' : '' }}</span>
+          <USelect v-if="boardMemberDrafts[person.id] && person.id !== board?.created_by" v-model="boardMemberDrafts[person.id]" :items="[{ label: 'Participante', value: 'MEMBER' }, { label: 'Administrador', value: 'MANAGER' }]" value-key="value" size="sm" class="w-36" aria-label="Rol en el tablero" />
+          <UBadge v-else-if="person.id === board?.created_by" color="primary" variant="subtle">Administrador</UBadge>
+        </div>
+      </div>
+      <p class="mt-3 text-xs text-muted">Los administradores de la empresa siempre conservan acceso. El creador del tablero no se puede quitar.</p>
+    </template>
+    <template #footer><div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="boardMembersSaving" @click="boardMembersOpen = false"/><UButton label="Guardar participantes" icon="i-lucide-check" :loading="boardMembersSaving" @click="saveBoardMembers"/></div></template>
   </UModal>
 
   <UModal v-model:open="boardSettingsOpen" title="Reglas de tiempo" description="La configuración se guarda por tablero." :ui="{ content: 'sm:max-w-xl' }">
@@ -4098,25 +4369,46 @@ onBeforeUnmount(() => {
             <p v-if="!checklists.length" class="text-sm text-muted">Añadí elementos para organizar el trabajo en pasos.</p>
           </section>
 
-          <section v-if="selectedTask && (linkedTaskRows.length || canEditTask || hasTaskPermission('tasks.create'))" class="space-y-3 border-t border-default pt-4">
+          <section v-if="selectedTask && (subtaskRows.length || relatedTaskRows.length || canEditTask || hasTaskPermission('tasks.create'))" class="space-y-4 border-t border-default pt-4">
             <div class="flex flex-wrap items-center gap-2">
               <UButton v-if="canEditTask" label="Añadir un archivo adjunto" icon="i-lucide-paperclip" color="neutral" variant="outline" size="sm" :loading="uploadingAttachment" @click="attachmentInput?.click()" />
-              <template v-if="!linkedTaskRows.length">
-                <UButton v-if="hasTaskPermission('tasks.create')" label="Añadir subtarea" icon="i-lucide-plus" color="neutral" variant="outline" size="sm" @click="openTaskRelationModal('CREATE')" />
-                <UButton v-if="canEditTask" label="Añadir actividad vinculada" icon="i-lucide-plus" color="neutral" variant="outline" size="sm" @click="openTaskRelationModal('EXISTING')" />
-              </template>
+              <UButton v-if="(hasTaskPermission('tasks.create') || canEditTask) && !subtaskRows.length" label="Subtareas" icon="i-lucide-list-tree" color="neutral" variant="outline" size="sm" @click="openTaskRelationModal(hasTaskPermission('tasks.create') ? 'CREATE' : 'SUBTASKS')" />
+              <UButton v-if="canEditTask && !taskRelations.length" label="Vincular actividades" icon="i-lucide-link" color="neutral" variant="outline" size="sm" @click="openTaskRelationModal('EXISTING')" />
             </div>
-            <div class="flex items-center gap-2">
-              <button v-if="linkedTaskRows.length" type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="linkedActivitiesOpen = !linkedActivitiesOpen"><span class="font-semibold">Actividades vinculadas</span><UBadge color="neutral" variant="subtle">{{ linkedTaskRows.length }}</UBadge><UIcon :name="linkedActivitiesOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-4 shrink-0 text-muted" /></button>
-              <span v-else class="min-w-0 flex-1 font-semibold">Actividades vinculadas</span>
-              <UButton v-if="(canEditTask || hasTaskPermission('tasks.create')) && linkedTaskRows.length" icon="i-lucide-plus" color="neutral" variant="ghost" size="sm" aria-label="Añadir actividad secundaria" title="Añadir actividad secundaria" @click="openTaskRelationModal(canEditTask ? 'EXISTING' : 'CREATE')" />
-            </div>
-            <div v-if="linkedTaskRows.length && linkedActivitiesOpen" class="overflow-x-auto rounded-lg border border-default">
+            <section v-if="subtaskRows.length" class="space-y-2">
+              <div class="flex items-center gap-2">
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="subtasksOpen = !subtasksOpen"><span class="font-semibold">Subtareas</span><UBadge color="neutral" variant="subtle">{{ subtaskRows.length }}</UBadge><UIcon :name="subtasksOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-4 shrink-0 text-muted" /></button>
+                <UButton v-if="hasTaskPermission('tasks.create') || canEditTask" icon="i-lucide-plus" color="neutral" variant="outline" size="sm" aria-label="Añadir o asociar subtareas" title="Añadir o asociar subtareas" @click="openTaskRelationModal(hasTaskPermission('tasks.create') ? 'CREATE' : 'SUBTASKS')" />
+              </div>
+              <div v-if="subtasksOpen" class="overflow-x-auto rounded-lg border border-default">
+                <div class="min-w-[820px]">
+                  <div class="grid grid-cols-[9rem_minmax(16rem,1fr)_8rem_10rem_9rem] border-b border-default bg-elevated/40 px-3 py-2 text-xs font-semibold text-muted">
+                    <span>Tipo</span><span>Actividad</span><span>Prioridad</span><span>Persona asignada</span><span>Estado</span>
+                  </div>
+                  <div v-for="row in subtaskRows" :key="row.id" class="grid grid-cols-[9rem_minmax(16rem,1fr)_8rem_10rem_9rem] items-center border-b border-default px-3 py-2.5 text-sm last:border-b-0">
+                    <span class="truncate text-muted">{{ row.relation }}</span>
+                    <button type="button" class="flex min-w-0 items-center gap-2 text-left hover:text-primary" :title="`${row.task.board.name} · ${row.task.column.name} · ${row.task.id}`" @click="openRelatedTask(row.task.id)">
+                      <span class="shrink-0 font-mono text-xs text-primary">{{ taskKey(row.task) }}</span><span class="truncate font-medium">{{ row.task.title }}</span>
+                    </button>
+                    <span class="truncate">{{ priorityOptions.find(option => option.value === row.task.priority)?.label ?? 'Normal' }}</span>
+                    <span class="truncate" :title="members.find(member => member.id === row.task.assigned_to)?.name ?? 'Sin asignar'">{{ row.task.assigned_to ? members.find(member => member.id === row.task.assigned_to)?.name ?? 'Usuario asignado' : 'Sin asignar' }}</span>
+                    <UBadge :color="row.task.completed_at ? 'success' : 'neutral'" variant="subtle" class="w-fit max-w-full truncate">{{ row.task.completed_at ? 'Finalizada' : row.task.column.name }}</UBadge>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="space-y-2">
+              <div class="flex items-center gap-2">
+                <button v-if="relatedTaskRows.length" type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="linkedActivitiesOpen = !linkedActivitiesOpen"><span class="font-semibold">Actividades vinculadas</span><UBadge color="neutral" variant="subtle">{{ relatedTaskRows.length }}</UBadge><UIcon :name="linkedActivitiesOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-4 shrink-0 text-muted" /></button>
+                <span v-else class="min-w-0 flex-1 font-semibold">Actividades vinculadas</span>
+                <UButton v-if="canEditTask && relatedTaskRows.length" icon="i-lucide-plus" color="neutral" variant="outline" size="sm" aria-label="Vincular más actividades" title="Vincular más actividades" @click="openTaskRelationModal('EXISTING')" />
+              </div>
+              <div v-if="relatedTaskRows.length && linkedActivitiesOpen" class="overflow-x-auto rounded-lg border border-default">
               <div class="min-w-[820px]">
                 <div class="grid grid-cols-[9rem_minmax(16rem,1fr)_8rem_10rem_9rem] border-b border-default bg-elevated/40 px-3 py-2 text-xs font-semibold text-muted">
                   <span>Relación</span><span>Actividad</span><span>Prioridad</span><span>Persona asignada</span><span>Estado</span>
                 </div>
-                <div v-for="row in linkedTaskRows" :key="row.id" class="grid grid-cols-[9rem_minmax(16rem,1fr)_8rem_10rem_9rem] items-center border-b border-default px-3 py-2.5 text-sm last:border-b-0">
+                <div v-for="row in relatedTaskRows" :key="row.id" class="grid grid-cols-[9rem_minmax(16rem,1fr)_8rem_10rem_9rem] items-center border-b border-default px-3 py-2.5 text-sm last:border-b-0">
                   <span class="truncate text-muted">{{ row.relation }}</span>
                   <button type="button" class="flex min-w-0 items-center gap-2 text-left hover:text-primary" :title="`${row.task.board.name} · ${row.task.column.name} · ${row.task.id}`" @click="openRelatedTask(row.task.id)">
                     <span class="shrink-0 font-mono text-xs text-primary">{{ taskKey(row.task) }}</span><span class="truncate font-medium">{{ row.task.title }}</span>
@@ -4127,14 +4419,16 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+            </section>
           </section>
 
-          <UModal v-model:open="taskRelationCreateOpen" :title="relationModalMode === 'CREATE' ? 'Añadir actividad secundaria' : 'Añadir actividad vinculada'" description="Creá una subtarea o relacioná una actividad existente." :ui="{ overlay: 'z-[10040]', content: 'z-[10041] sm:max-w-xl' }">
+          <UModal v-model:open="taskRelationCreateOpen" :title="relationModalMode === 'CREATE' || relationModalMode === 'SUBTASKS' ? 'Subtareas' : 'Vincular actividades'" :description="relationModalMode === 'SUBTASKS' ? 'Seleccioná tareas raíz del mismo tablero. Se moverán a la lista y al cliente de esta tarea.' : relationModalMode === 'CREATE' ? 'Creá una tarea nueva como subtarea o asociá tareas existentes del mismo tablero.' : 'Seleccioná una o varias tareas y aplicales una misma relación.'" :ui="{ overlay: 'z-[10040]', content: 'z-[10041] sm:max-w-2xl' }">
             <template #body>
               <div class="flex flex-col gap-3">
-                <div class="grid rounded-lg bg-elevated p-1" :class="hasTaskPermission('tasks.create') && canEditTask ? 'grid-cols-2' : 'grid-cols-1'">
-                  <button v-if="hasTaskPermission('tasks.create')" type="button" class="rounded-md px-3 py-2 text-sm font-medium transition-colors" :class="relationModalMode === 'CREATE' ? 'bg-default text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" @click="relationModalMode = 'CREATE'">Crear nuevo</button>
-                  <button v-if="canEditTask" type="button" class="rounded-md px-3 py-2 text-sm font-medium transition-colors" :class="relationModalMode === 'EXISTING' ? 'bg-default text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" @click="relationModalMode = 'EXISTING'">Añadir existente</button>
+                <div class="grid rounded-lg bg-elevated p-1" :class="canEditTask ? (hasTaskPermission('tasks.create') ? 'grid-cols-3' : 'grid-cols-2') : 'grid-cols-1'">
+                  <button v-if="hasTaskPermission('tasks.create')" type="button" class="rounded-md px-3 py-2 text-sm font-medium transition-colors" :class="relationModalMode === 'CREATE' ? 'bg-default text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" @click="setRelationModalMode('CREATE')">Crear subtarea</button>
+                  <button v-if="canEditTask" type="button" class="rounded-md px-3 py-2 text-sm font-medium transition-colors" :class="relationModalMode === 'SUBTASKS' ? 'bg-default text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" @click="setRelationModalMode('SUBTASKS')">Asociar subtareas</button>
+                  <button v-if="canEditTask" type="button" class="rounded-md px-3 py-2 text-sm font-medium transition-colors" :class="relationModalMode === 'EXISTING' ? 'bg-default text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" @click="setRelationModalMode('EXISTING')">Vincular actividades</button>
                 </div>
                 <template v-if="relationModalMode === 'CREATE'">
                   <UFormField label="Nombre de la tarea" required><UInput v-model="subtaskTitleDraft" maxlength="200" placeholder="Pon un nombre a esta tarea" class="w-full" @keydown.enter.prevent="addSubtask" /></UFormField>
@@ -4142,21 +4436,22 @@ onBeforeUnmount(() => {
                   <p class="text-xs text-muted">Se agregará como subtarea en la misma lista y con el mismo cliente.</p>
                 </template>
                 <template v-else>
-                  <UFormField label="Definir relación"><USelectMenu v-model="relationTypeDraft" :items="taskRelationOptions" value-key="value" placeholder="Definir relación" class="w-full min-w-0" :ui="{ ...selectMenuUi, content: 'z-[10050] max-w-[calc(100vw-2rem)]' }" /></UFormField>
-                  <UFormField label="Buscar actividad"><UInput v-model="relationSearch" icon="i-lucide-search" placeholder="Busca tareas o pega una clave como DY1" class="w-full" /></UFormField>
+                  <UFormField v-if="relationModalMode === 'EXISTING'" label="Definir relación"><USelectMenu v-model="relationTypeDraft" :items="taskRelationOptions" value-key="value" placeholder="Definir relación" class="w-full min-w-0" :ui="{ ...selectMenuUi, content: 'z-[10050] max-w-[calc(100vw-2rem)]' }" /></UFormField>
+                  <UFormField :label="relationModalMode === 'SUBTASKS' ? 'Buscar en este tablero' : 'Buscar actividades'"><UInput v-model="relationSearch" icon="i-lucide-search" :placeholder="relationModalMode === 'SUBTASKS' ? 'Busca tareas raíz de este tablero' : 'Busca tareas o pega una clave como DY1'" class="w-full" /></UFormField>
+                  <p v-if="relationCandidateIds.length" class="text-xs text-muted">{{ relationCandidateIds.length }} seleccionada(s)</p>
                   <div class="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-default p-1">
-                    <div v-if="loadingRelationCandidates" class="flex items-center gap-2 p-3 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Buscando actividades…</div>
-                    <button v-for="candidate in relationCandidates" :key="candidate.id" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-elevated" :class="relationCandidateId === candidate.id ? 'bg-primary/10' : ''" @click="relationCandidateId = relationCandidateId === candidate.id ? '' : candidate.id">
-                      <span class="flex size-4 shrink-0 items-center justify-center rounded border" :class="relationCandidateId === candidate.id ? 'border-primary bg-primary text-inverted' : 'border-muted'"><UIcon v-if="relationCandidateId === candidate.id" name="i-lucide-check" class="size-3" /></span>
+                    <div v-if="loadingRelationCandidates" class="flex items-center gap-2 p-3 text-sm text-muted"><UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />{{ relationModalMode === 'SUBTASKS' ? 'Buscando tareas del tablero…' : 'Buscando actividades…' }}</div>
+                    <button v-for="candidate in relationCandidates" :key="candidate.id" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-elevated" :class="relationCandidateIds.includes(candidate.id) ? 'bg-primary/10' : ''" @click="toggleRelationCandidate(candidate.id)">
+                      <span class="flex size-4 shrink-0 items-center justify-center rounded border" :class="relationCandidateIds.includes(candidate.id) ? 'border-primary bg-primary text-inverted' : 'border-muted'"><UIcon v-if="relationCandidateIds.includes(candidate.id)" name="i-lucide-check" class="size-3" /></span>
                       <span class="shrink-0 font-mono text-xs text-primary">{{ taskKey(candidate) }}</span><span class="min-w-0 flex-1 truncate text-sm">{{ candidate.title }}</span><span class="max-w-24 truncate text-xs text-muted">{{ candidate.board.name }}</span>
                     </button>
-                    <p v-if="!loadingRelationCandidates && !relationCandidates.length" class="p-3 text-sm text-muted">No hay otras tareas disponibles con esa búsqueda.</p>
+                    <p v-if="!loadingRelationCandidates && !relationCandidates.length" class="p-3 text-sm text-muted">No hay tareas disponibles con esa búsqueda.</p>
                   </div>
                 </template>
               </div>
             </template>
             <template #footer>
-              <div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="savingTaskRelation || creatingSubtask" @click="taskRelationCreateOpen = false" /><UButton v-if="relationModalMode === 'CREATE'" label="Crear subtarea" icon="i-lucide-plus" :loading="creatingSubtask" :disabled="subtaskTitleDraft.trim().length < 2 || creatingSubtask" @click="addSubtask" /><UButton v-else label="Vincular actividad" icon="i-lucide-link" :loading="savingTaskRelation" :disabled="!relationCandidateId || relationTypeDraft === 'NONE' || savingTaskRelation" @click="addTaskRelation" /></div>
+              <div class="flex w-full justify-end gap-2"><UButton label="Cancelar" color="neutral" variant="outline" :disabled="savingTaskRelation || creatingSubtask || attachingSubtasks" @click="taskRelationCreateOpen = false" /><UButton v-if="relationModalMode === 'CREATE'" label="Crear subtarea" icon="i-lucide-plus" :loading="creatingSubtask" :disabled="subtaskTitleDraft.trim().length < 2 || creatingSubtask" @click="addSubtask" /><UButton v-else-if="relationModalMode === 'SUBTASKS'" :label="relationCandidateIds.length ? `Asociar ${relationCandidateIds.length} subtarea(s)` : 'Asociar subtareas'" icon="i-lucide-list-tree" :loading="attachingSubtasks" :disabled="!relationCandidateIds.length || attachingSubtasks" @click="attachSelectedSubtasks" /><UButton v-else :label="relationCandidateIds.length ? `Vincular ${relationCandidateIds.length} tarea(s)` : 'Vincular tareas'" icon="i-lucide-link" :loading="savingTaskRelation" :disabled="!relationCandidateIds.length || relationTypeDraft === 'NONE' || savingTaskRelation" @click="addTaskRelation" /></div>
             </template>
           </UModal>
           <section v-if="selectedTask && attachments.length" class="space-y-3 border-t border-default pt-4">
@@ -4293,6 +4588,16 @@ onBeforeUnmount(() => {
 
   <UModal v-model:open="recurrenceManagerOpen" title="Recurrencias del tablero" description="Pausá, reanudá o cancelá las próximas ejecuciones." :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-3xl' }">
     <template #body><div class="max-h-[min(65dvh,40rem)] space-y-2 overflow-y-auto overscroll-contain"> <p v-if="!recurrenceItems.length" class="rounded-lg border border-dashed border-default p-6 text-center text-sm text-muted">Todavía no hay recurrencias programadas en este tablero.</p><article v-for="item in recurrenceItems" :key="item.id" class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3"><UIcon name="i-lucide-repeat-2" class="size-5 shrink-0 text-primary"/><div class="min-w-0 flex-1"><p class="truncate text-sm font-semibold">{{ item.title }}</p><p class="text-xs text-muted">{{ item.summary }} · {{ item.status === 'ACTIVE' ? `Próxima: ${item.next_run_at ? recurrenceDateLabel(item.next_run_at) : '—'}` : item.status === 'PAUSED' ? 'Pausada' : item.status === 'FINISHED' ? 'Finalizada' : 'Cancelada' }}</p></div><UBadge :color="item.status === 'ACTIVE' ? 'success' : item.status === 'PAUSED' ? 'warning' : 'neutral'" variant="subtle">{{ item.status === 'ACTIVE' ? 'Activa' : item.status === 'PAUSED' ? 'Pausada' : item.status === 'FINISHED' ? 'Finalizada' : 'Cancelada' }}</UBadge><UButton v-if="item.source_task_id" icon="i-lucide-pencil" color="neutral" variant="outline" size="sm" aria-label="Editar recurrencia" title="Editar" @click="editManagedRecurrence(item)"/><UButton v-if="item.status === 'ACTIVE'" icon="i-lucide-pause" color="neutral" variant="outline" size="sm" aria-label="Pausar recurrencia" title="Pausar" @click="changeRecurrenceStatus(item, 'PAUSED')"/><UButton v-else-if="item.status === 'PAUSED'" icon="i-lucide-play" color="neutral" variant="outline" size="sm" aria-label="Reanudar recurrencia" title="Reanudar" @click="changeRecurrenceStatus(item, 'ACTIVE')"/><UButton v-if="item.status === 'ACTIVE' || item.status === 'PAUSED'" icon="i-lucide-circle-x" color="error" variant="ghost" size="sm" aria-label="Cancelar recurrencia" title="Cancelar" @click="requestRecurrenceCancellation(item)"/></article></div></template>
+  </UModal>
+
+  <UModal v-model:open="recurrenceProjectionDetailsOpen" title="Turno programado" description="Esta ocurrencia todavía es una proyección; la tarea se crea cuando llega su fecha." :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-lg' }">
+    <template #body>
+      <div v-if="selectedRecurrenceProjection" class="flex flex-col gap-4">
+        <div><h3 class="text-lg font-semibold">{{ selectedRecurrenceProjection.title }}</h3><p v-if="selectedRecurrenceProjection.description" class="mt-2 whitespace-pre-wrap text-sm text-muted">{{ selectedRecurrenceProjection.description }}</p></div>
+        <div class="grid gap-3 sm:grid-cols-2"><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Se repite</p><p class="mt-1 text-sm font-medium">{{ recurrenceProjectionFrequencyLabel(selectedRecurrenceProjection) }}</p></div><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Lista de destino</p><p class="mt-1 text-sm font-medium">{{ selectedRecurrenceProjection.destination_column_name }}</p></div><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Inicio programado</p><p class="mt-1 text-sm font-medium">{{ formatDueDate(selectedRecurrenceProjection.start_at) }}</p></div><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Vencimiento</p><p class="mt-1 text-sm font-medium">{{ selectedRecurrenceProjection.due_at ? formatDueDate(selectedRecurrenceProjection.due_at) : 'Sin vencimiento' }}</p></div><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Responsable</p><p class="mt-1 text-sm font-medium">{{ memberDirectory.get(selectedRecurrenceProjection.assigned_to ?? '')?.name ?? 'Sin asignar' }}</p></div><div class="rounded-lg border border-default p-3"><p class="text-xs text-muted">Prioridad</p><p class="mt-1 text-sm font-medium">{{ priorityLabel(selectedRecurrenceProjection.priority) }}</p></div></div>
+      </div>
+    </template>
+    <template #footer><div class="flex w-full flex-wrap justify-end gap-2"><UButton v-if="selectedRecurrenceProjection?.source_task_id" label="Abrir tarea de origen" icon="i-lucide-arrow-up-right" color="neutral" variant="outline" @click="openProjectionSourceTask"/><UButton label="Cerrar" color="neutral" variant="outline" @click="recurrenceProjectionDetailsOpen = false"/></div></template>
   </UModal>
 
   <UModal v-model:open="recurrenceCancelConfirmOpen" title="Cancelar recurrencia" description="Las tareas que ya se crearon se conservan." :ui="{ content: 'sm:max-w-md' }">

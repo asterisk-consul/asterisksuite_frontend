@@ -34,12 +34,13 @@ const {
   removeAdvanceApplication,
   fetchPendingSalesDocuments,
   fetchPendingPurchaseDocuments,
-  fetchAvailableOwnChecks,
-  fetchAvailableCustomerChecks,
+  fetchAvailableChecks,
   pendingSalesDocuments,
   pendingPurchaseDocuments,
   availableOwnChecks,
-  availableCustomerChecks
+  availableCustomerChecks,
+  availableCollectionChecks,
+  availablePaymentChecks
 } = usePayments()
 
 const paymentData = ref<PaymentFormData | null>(null)
@@ -294,8 +295,7 @@ onMounted(async () => {
         await Promise.all([
           fetchPendingSalesDocuments(),
           fetchPendingPurchaseDocuments(),
-          fetchAvailableOwnChecks(),
-          fetchAvailableCustomerChecks()
+          fetchAvailableChecks()
         ])
       }
 
@@ -536,8 +536,7 @@ const handleAction = async () => {
         await Promise.all([
           fetchPendingSalesDocuments(),
           fetchPendingPurchaseDocuments(),
-          fetchAvailableOwnChecks(),
-          fetchAvailableCustomerChecks()
+          fetchAvailableChecks()
         ])
         break
     }
@@ -911,6 +910,8 @@ const confirmRemoveApplication = async () => {
             :pending-purchase-documents="pendingPurchaseDocuments"
             :available-own-checks="availableOwnChecks"
             :available-customer-checks="availableCustomerChecks"
+            :available-collection-checks="availableCollectionChecks"
+            :available-payment-checks="availablePaymentChecks"
             :initial-withholdings="initialWithholdings"
             :allow-finalized-financial-edit="canEditFinalizedFinancialDetails"
             :allow-finalized-rate-edit="canEditFinalizedExchangeRate"

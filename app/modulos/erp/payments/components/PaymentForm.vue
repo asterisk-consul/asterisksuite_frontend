@@ -103,6 +103,8 @@ const props = defineProps<{
   pendingPurchaseDocuments?: PendingDocument[]
   availableOwnChecks?: AvailableCheck[]
   availableCustomerChecks?: AvailableCheck[]
+  availableCollectionChecks?: AvailableCheck[]
+  availablePaymentChecks?: AvailableCheck[]
   initialWithholdings?: WithholdingProposal[]
   loading?: boolean
   readonly?: boolean
@@ -567,6 +569,7 @@ const selectedDocs = ref<Map<string, { doc: PendingDocument; amount: number }>>(
 const focusMissingUsdRateAfterSelection = ref(false)
 const selectedChecks = ref<Map<string, AvailableCheck>>(new Map())
 const checkSearch = ref('')
+const checkStatusTab = ref<'UNACCREDITED' | 'ACCREDITED'>('UNACCREDITED')
 
 type PaymentDraftSnapshot = {
   details: string
@@ -940,7 +943,9 @@ watch(
   [
     () => props.modelValue?.check_ids,
     () => props.availableOwnChecks,
-    () => props.availableCustomerChecks
+    () => props.availableCustomerChecks,
+    () => props.availableCollectionChecks,
+    () => props.availablePaymentChecks
   ],
   ([checkIds]) => {
     const requestedIds = checkIds ?? []
@@ -955,7 +960,17 @@ watch(
       return
     }
 
-    const available = [...(props.availableOwnChecks ?? []), ...(props.availableCustomerChecks ?? [])]
+    const savedChecks = [
+      ...((props.modelValue?.payment_allocations ?? []).map((allocation: any) => allocation.check).filter(Boolean)),
+      ...(props.modelValue?.linked_checks ?? [])
+    ]
+    const available = [
+      ...(props.availableOwnChecks ?? []),
+      ...(props.availableCustomerChecks ?? []),
+      ...(props.availableCollectionChecks ?? []),
+      ...(props.availablePaymentChecks ?? []),
+      ...savedChecks
+    ]
     const availableById = new Map(available.map(check => [check.id, check]))
     const nextSelection = new Map<string, AvailableCheck>()
     for (const id of requestedIds) {
@@ -1371,12 +1386,22 @@ const filteredDocs = computed(() => {
   )
 })
 
-// Cartera completa: propios + terceros, ordenados por vencimiento.
-// En cobros solo se ofrecen cheques de terceros.
-const checksInCartera = computed(() => [
-  ...(props.availableOwnChecks ?? []),
-  ...(props.availableCustomerChecks ?? [])
-].sort((a, b) => a.due_date.localeCompare(b.due_date)))
+// Cheques disponibles para asociar, más los que ya estaban seleccionados en la edición.
+// En cobros solo se muestran cheques de terceros.
+const checksInCartera = computed(() => {
+  const checksById = new Map<string, AvailableCheck>()
+  const candidates = isCollection.value
+    ? (props.availableCollectionChecks ?? props.availableCustomerChecks ?? [])
+    : (props.availablePaymentChecks ?? [
+        ...(props.availableOwnChecks ?? []),
+        ...(props.availableCustomerChecks ?? [])
+      ])
+  for (const check of candidates) checksById.set(check.id, check)
+  for (const check of selectedChecks.value.values()) {
+    if (!checksById.has(check.id)) checksById.set(check.id, check)
+  }
+  return [...checksById.values()].sort((a, b) => a.due_date.localeCompare(b.due_date))
+})
 
 const availableChecks = computed(() => {
   let checks = isCollection.value
@@ -1385,6 +1410,15 @@ const availableChecks = computed(() => {
   if (!form.currency_code) return checks
   return checks.filter(c => c.currency_code === form.currency_code)
 })
+
+const unaccreditedChecks = computed(() => availableChecks.value.filter(check => check.status !== 'CLEARED'))
+const accreditedChecks = computed(() => availableChecks.value.filter(check => check.status === 'CLEARED'))
+const checksForActiveTab = computed(() => checkStatusTab.value === 'ACCREDITED'
+  ? accreditedChecks.value
+  : unaccreditedChecks.value)
+const selectedChecksInOtherTab = computed(() => Array.from(selectedChecks.value.values()).filter(check =>
+  (check.status === 'CLEARED') !== (checkStatusTab.value === 'ACCREDITED')
+).length)
 
 const visibleChecks = computed(() => {
   const query = checkSearch.value.trim().toLowerCase()
@@ -1396,14 +1430,16 @@ const visibleChecks = computed(() => {
   // Mantener el orden natural por vencimiento: promover los seleccionados al
   // inicio hacía que cambiaran de lugar y parecía que el clic no funcionaba.
   const matchingChecks = query
-    ? availableChecks.value.filter(matchesQuery)
-    : availableChecks.value
+    ? checksForActiveTab.value.filter(matchesQuery)
+    : checksForActiveTab.value
   const visible = matchingChecks.slice(0, 100)
   const visibleIds = new Set(visible.map(check => check.id))
   // Si se eligió un cheque desde una búsqueda y luego se limpia, mantenerlo
   // accesible sin reordenar las primeras opciones de la cartera.
   const selectedOutsideWindow = Array.from(selectedChecks.value.values())
-    .filter(check => !visibleIds.has(check.id) && matchesQuery(check))
+    .filter(check => (check.status === 'CLEARED') === (checkStatusTab.value === 'ACCREDITED')
+      && !visibleIds.has(check.id)
+      && matchesQuery(check))
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
   return visible.concat(selectedOutsideWindow)
 })
@@ -1502,7 +1538,9 @@ watch([() => form.bank_account_id, () => form.type], ([accountId], [previousAcco
 })
 
 const checkAvailableAmount = (check: AvailableCheck) =>
-  check.available_amount != null ? Number(check.available_amount) : Number(check.amount)
+  check.status === 'CLEARED'
+    ? Number(check.amount)
+    : check.available_amount != null ? Number(check.available_amount) : Number(check.amount)
 
 const totalChecksAmount = computed(() => {
   let total = 0
@@ -3071,7 +3109,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
     </div>
 
-    <!-- SELECTOR DE CHEQUES (PAGO y COBRO) — cartera completa -->
+    <!-- SELECTOR DE CHEQUES (PAGO y COBRO), agrupados por estado bancario -->
     <div v-if="isCheck" class="border border-default rounded-lg p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h4 class="text-sm font-medium">
@@ -3089,7 +3127,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           Hay {{ checksInCartera.length }} cheque(s) en cartera, pero ninguno en {{ form.currency_code }}.
         </p>
         <p v-else>
-          No hay cheques en cartera disponibles.
+          No hay cheques que puedan asociarse a este tipo de movimiento.
         </p>
         <p class="text-xs">Creá uno nuevo con el botón de arriba.</p>
       </div>
@@ -3100,13 +3138,36 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           placeholder="Buscar por número, banco o emisor..."
           class="w-full"
         />
-        <p v-if="visibleChecks.length < availableChecks.length" class="text-xs text-muted">
-          Mostrando {{ visibleChecks.length }} de {{ availableChecks.length }} cheques. Usá el buscador para encontrar el resto.
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Estado de los cheques">
+          <UButton
+            :label="`Sin acreditar (${unaccreditedChecks.length})`"
+            :color="checkStatusTab === 'UNACCREDITED' ? 'primary' : 'neutral'"
+            :variant="checkStatusTab === 'UNACCREDITED' ? 'soft' : 'outline'"
+            size="sm"
+            :aria-pressed="checkStatusTab === 'UNACCREDITED'"
+            @click="checkStatusTab = 'UNACCREDITED'"
+          />
+          <UButton
+            :label="`Acreditados (${accreditedChecks.length})`"
+            :color="checkStatusTab === 'ACCREDITED' ? 'primary' : 'neutral'"
+            :variant="checkStatusTab === 'ACCREDITED' ? 'soft' : 'outline'"
+            size="sm"
+            :aria-pressed="checkStatusTab === 'ACCREDITED'"
+            @click="checkStatusTab = 'ACCREDITED'"
+          />
+        </div>
+        <p v-if="selectedChecksInOtherTab > 0" class="text-xs text-muted">
+          Hay {{ selectedChecksInOtherTab }} cheque(s) seleccionado(s) en la otra pestaña; su importe también cuenta en el total.
+        </p>
+        <p v-if="visibleChecks.length < checksForActiveTab.length" class="text-xs text-muted">
+          Mostrando {{ visibleChecks.length }} de {{ checksForActiveTab.length }} cheques de esta pestaña. Usá el buscador para encontrar el resto.
         </p>
       </div>
       <div v-if="availableChecks.length > 0" class="max-h-64 overflow-y-auto space-y-2">
         <div v-if="visibleChecks.length === 0" class="py-6 text-center text-sm text-muted">
-          No se encontraron cheques con esa búsqueda.
+          {{ checksForActiveTab.length === 0
+            ? (checkStatusTab === 'ACCREDITED' ? 'No hay cheques acreditados disponibles.' : 'No hay cheques sin acreditar disponibles.')
+            : 'No se encontraron cheques con esa búsqueda.' }}
         </div>
         <div
           v-for="check in visibleChecks"
@@ -3126,13 +3187,23 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
               <span class="text-sm font-medium">Cheque #{{ check.check_number }}</span>
               <span class="text-xs text-muted">{{ check.bank_name }}</span>
               <UBadge :label="check.is_own ? 'Propio' : 'Tercero'" color="neutral" variant="outline" size="xs" />
-              <UBadge label="Pendiente" color="warning" size="xs" />
+              <UBadge
+                :label="check.status === 'CLEARED' ? 'Acreditado' : check.status === 'CONFIRMED' ? 'Confirmado' : 'Pendiente'"
+                :color="check.status === 'CLEARED' ? 'success' : check.status === 'CONFIRMED' ? 'info' : 'warning'"
+                size="xs"
+              />
               <UBadge v-if="isCheckSelected(check.id)" label="Seleccionado" color="primary" size="xs" />
             </div>
             <div class="flex items-center gap-4 text-xs text-muted mt-1">
               <span>Emisor: {{ check.issuer_name }}</span>
               <span>Monto: {{ formatCurrency(Number(check.amount), check.currency_code) }}</span>
-              <span v-if="check.available_amount != null && Number(check.available_amount) < Number(check.amount)" class="text-warning-500 font-medium">
+              <span v-if="isCollection && check.status === 'CLEARED'" class="text-success-500 font-medium">
+                Se registra por su valor original; no vuelve a cartera ni repite el movimiento bancario.
+              </span>
+              <span v-else-if="!isCollection && check.status === 'CLEARED'" class="text-success-500 font-medium">
+                Se asocia por su valor original; conserva el movimiento del cheque.
+              </span>
+              <span v-else-if="check.available_amount != null && Number(check.available_amount) < Number(check.amount)" class="text-warning-500 font-medium">
                 Disponible: {{ formatCurrency(Number(check.available_amount), check.currency_code) }}
               </span>
               <span>Vence: {{ check.due_date }}</span>

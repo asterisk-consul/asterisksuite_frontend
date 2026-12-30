@@ -23,6 +23,8 @@ export const usePaymentsStore = defineStore('payments', () => {
   const pendingPurchaseDocuments = ref<PendingDocument[]>([])
   const availableOwnChecks = ref<AvailableCheck[]>([])
   const availableCustomerChecks = ref<AvailableCheck[]>([])
+  const availableCollectionChecks = ref<AvailableCheck[]>([])
+  const availablePaymentChecks = ref<AvailableCheck[]>([])
 
   const loading = ref(false)
   let requestGeneration = 0
@@ -35,6 +37,8 @@ export const usePaymentsStore = defineStore('payments', () => {
     pendingPurchaseDocuments.value = []
     availableOwnChecks.value = []
     availableCustomerChecks.value = []
+    availableCollectionChecks.value = []
+    availablePaymentChecks.value = []
     loading.value = false
   }
 
@@ -262,6 +266,28 @@ export const usePaymentsStore = defineStore('payments', () => {
     }
   }
 
+  const fetchAvailableCollectionChecks = async () => {
+    const generation = requestGeneration
+    try {
+      loading.value = true
+      const data = await service.findAvailableCollectionChecks()
+      if (generation === requestGeneration) availableCollectionChecks.value = data
+    } finally {
+      if (generation === requestGeneration) loading.value = false
+    }
+  }
+
+  const fetchAvailablePaymentChecks = async () => {
+    const generation = requestGeneration
+    try {
+      loading.value = true
+      const data = await service.findAvailablePaymentChecks()
+      if (generation === requestGeneration) availablePaymentChecks.value = data
+    } finally {
+      if (generation === requestGeneration) loading.value = false
+    }
+  }
+
   const createLightCheck = async (data: CreateCheckInput) => {
     return service.createLightCheck(data)
   }
@@ -312,6 +338,8 @@ export const usePaymentsStore = defineStore('payments', () => {
     pendingPurchaseDocuments,
     availableOwnChecks,
     availableCustomerChecks,
+    availableCollectionChecks,
+    availablePaymentChecks,
     loading,
 
     // actions
@@ -321,6 +349,8 @@ export const usePaymentsStore = defineStore('payments', () => {
     fetchPendingPurchaseDocuments,
     fetchAvailableOwnChecks,
     fetchAvailableCustomerChecks,
+    fetchAvailableCollectionChecks,
+    fetchAvailablePaymentChecks,
     createLightCheck,
     create,
     update,

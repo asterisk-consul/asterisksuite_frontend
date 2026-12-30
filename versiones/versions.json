@@ -1,5 +1,252 @@
 [
  {
+  "version": "0.225.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Separá los cheques sin acreditar y acreditados, y asociá cada cheque a un pago y un cobro activos sin duplicar movimientos bancarios.",
+  "changes": [
+   { "type": "feat", "scope": "treasury", "title": "Organizar la selección de cheques en las pestañas Sin acreditar y Acreditados, con Sin acreditar por defecto" },
+   { "type": "feat", "scope": "treasury", "title": "Permitir una asociación activa de pago y otra de cobro por cheque, sin que una bloquee la otra" },
+   { "type": "fix", "scope": "treasury", "title": "Conservar el estado y el movimiento bancario al asociar cheques de terceros ya acreditados" },
+   { "type": "docs", "scope": "treasury", "title": "Documentar las pestañas de cheques y las reglas de asociación en pagos y cobros" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Organizar cheques y asociaciones de pagos y cobros"
+ },
+ {
+  "version": "0.224.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Vinculá varias actividades a una tarea y gestioná subtareas nuevas o existentes desde una sección independiente.",
+  "changes": [
+   { "type": "feat", "scope": "crm-tasks", "title": "Vincular varias tareas con una misma relación desde el detalle" },
+   { "type": "feat", "scope": "crm-tasks", "title": "Asociar tareas raíz del mismo tablero como subtareas" },
+   { "type": "fix", "scope": "crm-tasks", "title": "Mantener disponibles las acciones para agregar actividades cuando ya existen vínculos" },
+   { "type": "style", "scope": "crm-tasks", "title": "Separar las tablas de subtareas y actividades vinculadas y contraerlas al abrir la tarea" },
+   { "type": "docs", "scope": "crm-tasks", "title": "Documentar selección múltiple y asociación de subtareas" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar vínculos y subtareas del CRM"
+ },
+ {
+  "version": "0.223.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Administrá inversiones financieras y la configuración de tipos y series de documentos desde MCP con los permisos vigentes de Asterisk Suite.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar inversiones financieras, sus movimientos y el resumen" },
+   { "type": "feat", "scope": "mcp", "title": "Crear inversiones, registrar valuaciones, liquidar plazos fijos y rescatar fondos" },
+   { "type": "fix", "scope": "mcp", "title": "Validar acceso a cuentas bancarias y permisos de inversiones al operar por MCP" },
+   { "type": "feat", "scope": "mcp", "title": "Consultar y administrar tipos y series de documentos, y previsualizar su numeración" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar herramientas disponibles para inversiones financieras" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar inversiones y configuración documental desde MCP"
+ },
+ {
+  "version": "0.222.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Administrá préstamos, deudas, cuotas e intereses de acreedores desde MCP con permisos de Tesorería.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar y simular préstamos y deudas antes de registrarlos" },
+   { "type": "feat", "scope": "mcp", "title": "Crear, activar, cancelar y pagar operaciones de acreedores y administrar intereses" },
+   { "type": "fix", "scope": "mcp", "title": "Respetar permisos de acreedores, modo solo lectura y acceso a fondos de pago" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar operaciones de acreedores disponibles en la conexión MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar acreedores y préstamos desde MCP"
+ },
+ {
+  "version": "0.221.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Creá órdenes de picking, ejecutalas con pallets y transferí pallets entre depósitos desde MCP.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Crear y ejecutar órdenes de picking mediante los servicios de stock" },
+   { "type": "feat", "scope": "mcp", "title": "Transferir pallets entre depósitos desde MCP con permisos RBAC" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar picking y transferencia de pallets desde conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar picking y pallets desde MCP"
+ },
+ {
+  "version": "0.220.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Administrá depósitos, pallets y reposición desde MCP según los permisos de inventario.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar y administrar depósitos y pallets desde MCP" },
+   { "type": "feat", "scope": "mcp", "title": "Consultar reportes y configurar políticas de reposición según permisos" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar depósitos, pallets y reposición en la guía MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Administrar depósitos y reposición desde MCP"
+ },
+ {
+  "version": "0.219.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Consultá y gestioná cheques desde MCP con permisos de Tesorería y accesos a cuentas vinculadas.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar, crear, editar, depositar, acreditar, rechazar y revertir cheques desde MCP" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar permisos y acceso a cuentas bancarias al gestionar cheques" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar consultas y operaciones de cheques disponibles en MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar cheques desde MCP"
+ },
+ {
+  "version": "0.218.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Administrá variantes, listas y precios de productos desde MCP con los permisos del catálogo.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar, crear, editar y eliminar variantes de producto según permisos" },
+   { "type": "feat", "scope": "mcp", "title": "Gestionar listas de precios y precios de productos con RBAC" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar herramientas MCP para variantes y precios" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar variantes y precios desde MCP"
+ },
+ {
+  "version": "0.217.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Consultá estructuras de ingeniería y costos de productos desde MCP con los permisos de fabricación y catálogo.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar y mantener componentes de ingeniería de productos según permisos" },
+   { "type": "feat", "scope": "mcp", "title": "Calcular costos, consultar composición e historial y registrar costos manuales desde MCP" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar permisos de fabricación y costos de producto a las herramientas de ingeniería" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar consultas de ingeniería y costos desde conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar ingeniería y costos desde MCP"
+ },
+ {
+  "version": "0.216.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Consultá y gestioná existencias, movimientos y producción desde MCP con los permisos de inventario y fabricación.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar stock por depósito y producto y registrar movimientos y transferencias" },
+   { "type": "feat", "scope": "mcp", "title": "Previsualizar y ejecutar producción y consultar su historial según permisos" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar permisos efectivos de stock, ventas y producción a las herramientas de inventario" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar las operaciones de stock y producción disponibles desde conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar stock y producción desde MCP"
+ },
+ {
+  "version": "0.215.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Gestioná operaciones internacionales, presupuestos, documentos, pagos, contenedores y eventos desde MCP.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar, crear y actualizar operaciones internacionales y contenedores" },
+   { "type": "feat", "scope": "mcp", "title": "Asociar documentos, órdenes, pagos y presupuestos y convertir presupuestos según permisos" },
+   { "type": "feat", "scope": "mcp", "title": "Administrar eventos y entrega de contenedores con sincronización de stock en tránsito" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar la gestión de operaciones internacionales desde MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar operaciones internacionales desde MCP"
+ },
+ {
+  "version": "0.214.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Gestioná vales de empleados y socios y consultá cuentas corrientes desde la IA con los permisos de Asterisk Suite.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar y gestionar vales de empleados y socios con permisos de RRHH" },
+   { "type": "feat", "scope": "mcp", "title": "Consultar cuentas corrientes y registrar ajustes manuales desde MCP según permisos" },
+   { "type": "fix", "scope": "mcp", "title": "Incorporar RRHH y cuentas corrientes al diagnóstico de capacidades de la conexión" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar las operaciones de vales y cuentas corrientes disponibles para la IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar vales y cuentas corrientes desde MCP"
+ },
+ {
+  "version": "0.213.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Gestioná documentos, pagos y cobros; organizá productos con categorías y etiquetas desde la IA según permisos.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Agregar ciclo de creación, consulta, edición, confirmación, anulación y eliminación de documentos de compra y venta" },
+   { "type": "feat", "scope": "mcp", "title": "Permitir aceptar, entregar y facturar parcialmente órdenes de venta mediante los servicios del ERP" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar controles vigentes de acceso por categoría y visibilidad de importes en documentos" },
+   { "type": "feat", "scope": "mcp", "title": "Permitir consultar, crear, confirmar, pagar, rechazar, revertir y eliminar pagos según los permisos del usuario" },
+   { "type": "feat", "scope": "mcp", "title": "Consultar y asignar categorías y etiquetas de productos con permisos RBAC" },
+   { "type": "docs", "scope": "mcp", "title": "Actualizar el inventario y la guía de acciones de documentos disponibles por MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar documentos de compra y venta desde MCP"
+ },
+ {
+  "version": "0.212.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Gestioná tareas CRM, productos, contactos y ubicaciones desde la IA con las validaciones de acceso y permisos vigentes.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Ampliar MCP con detalle, historial, checklists, temporizadores, tiempos, relaciones, recurrencias y administración de tareas CRM" },
+   { "type": "feat", "scope": "mcp", "title": "Agregar herramientas MCP para consultar y administrar productos, contactos y ubicaciones según permisos RBAC" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar las validaciones del servicio de tareas y los permisos RBAC actuales a las nuevas acciones MCP" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar las nuevas herramientas de tareas CRM disponibles para conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ampliar acciones de CRM y datos maestros desde MCP"
+ },
+ {
+  "version": "0.211.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Consultá, registrá, transferí, importá y exportá movimientos de banco y caja desde MCP con los permisos y accesos vigentes del usuario.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Agregar consultas, registro, transferencias, importación y exportación de movimientos bancarios y de caja según permisos RBAC" },
+   { "type": "fix", "scope": "treasury", "title": "Procesar la importación de movimientos de caja de forma atómica y limitada a 50 filas" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar importación y exportación de movimientos de banco y caja desde conexiones de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Gestionar movimientos de banco y caja desde MCP"
+ },
+ {
+  "version": "0.210.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Visualizá los próximos turnos de las recurrencias en el cronograma y el calendario antes de que se creen como tareas.",
+  "changes": [
+   { "type": "feat", "scope": "tasks", "title": "Mostrar ocurrencias futuras de las recurrencias en calendario y cronograma con filtros y detalle" },
+   { "type": "fix", "scope": "tasks", "title": "Mantener las ocurrencias programadas separadas del conteo y estado de las tareas creadas" },
+   { "type": "docs", "scope": "tasks", "title": "Documentar la consulta de ocurrencias programadas en las vistas de fechas" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Ver los próximos turnos en calendario y cronograma"
+ },
+ {
+  "version": "0.209.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Buscá, consultá, creá, editá y desactivá partes interesadas desde MCP. Se respetan los alcances de clientes, proveedores y demás tipos que ya tiene tu usuario en Asterisk Suite.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Agregar consulta, creación, edición y baja lógica de partes interesadas con los alcances RBAC de la app" },
+   { "type": "fix", "scope": "mcp", "title": "Aplicar los filtros por tipo de tercero del servicio de la app a la búsqueda MCP" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar la administración de partes interesadas desde una conexión de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Administrar partes interesadas desde MCP"
+ },
+ {
+  "version": "0.208.0-alpha",
+  "date": "2026-12-28",
+  "stage": "alpha",
+  "notes": "Consultá y publicá comentarios de tareas del CRM desde la IA. La conexión usa los permisos actuales de lectura y comentarios de tu usuario en Asterisk Suite.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Consultar y publicar comentarios de tareas CRM desde MCP según tasks.read y tasks.comment" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar cómo comentar tareas desde una conexión de IA" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Publicar comentarios en tareas del CRM desde MCP"
+ },
+ {
   "version": "0.207.0-alpha",
   "date": "2026-12-28",
   "stage": "alpha",

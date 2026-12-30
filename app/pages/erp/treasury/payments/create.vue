@@ -27,12 +27,13 @@ const {
   create,
   fetchPendingSalesDocuments,
   fetchPendingPurchaseDocuments,
-  fetchAvailableOwnChecks,
-  fetchAvailableCustomerChecks,
+  fetchAvailableChecks,
   pendingSalesDocuments,
   pendingPurchaseDocuments,
   availableOwnChecks,
   availableCustomerChecks,
+  availableCollectionChecks,
+  availablePaymentChecks,
   loading
 } = usePayments()
 
@@ -101,24 +102,27 @@ const initialValues = ref<PaymentFormData | undefined>(
 const paymentFormRef = ref<InstanceType<typeof PaymentForm> | null>(null)
 
 onMounted(async () => {
-  const [, , , , companyUsers] = await Promise.all([
+  const [, , , companyUsers] = await Promise.all([
     fetchPendingSalesDocuments(),
     fetchPendingPurchaseDocuments(),
-    fetchAvailableOwnChecks(),
-    fetchAvailableCustomerChecks(),
+    fetchAvailableChecks(),
     usersService.findAll()
   ])
   users.value = companyUsers
 
   if (checkId.value && initialValues.value) {
-    const selectedCheck = [...availableOwnChecks.value, ...availableCustomerChecks.value]
+    const selectedCheck = (paymentType.value === 'COLLECTION'
+      ? availableCollectionChecks.value
+      : availablePaymentChecks.value)
       .find(check => check.id === checkId.value)
     if (selectedCheck) {
       initialValues.value = {
         ...initialValues.value,
         payment_method: 'CHECK',
         currency_code: selectedCheck.currency_code,
-        amount: Number(selectedCheck.available_amount ?? selectedCheck.amount),
+        amount: selectedCheck.status === 'CLEARED'
+          ? Number(selectedCheck.amount)
+          : Number(selectedCheck.available_amount ?? selectedCheck.amount),
         check_ids: [selectedCheck.id]
       }
     }
@@ -362,6 +366,8 @@ const handleSubmit = async (formData: PaymentFormData) => {
         :pending-purchase-documents="pendingPurchaseDocuments"
         :available-own-checks="availableOwnChecks"
         :available-customer-checks="availableCustomerChecks"
+        :available-collection-checks="availableCollectionChecks"
+        :available-payment-checks="availablePaymentChecks"
         :loading="creatingPayment"
         @submit="handleSubmit"
         @cancel="router.push('/erp/treasury/payments')"

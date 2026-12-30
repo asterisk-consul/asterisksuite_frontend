@@ -57,10 +57,17 @@ export function usePayments() {
   const fetchAvailableOwnChecks = async () => store.fetchAvailableOwnChecks()
 
   const fetchAvailableCustomerChecks = async () => store.fetchAvailableCustomerChecks()
+  const fetchAvailableCollectionChecks = async () => store.fetchAvailableCollectionChecks()
+  const fetchAvailablePaymentChecks = async () => store.fetchAvailablePaymentChecks()
 
   // Refresca ambas listas de cartera (propios + terceros)
   const fetchAvailableChecks = async () => {
-    await Promise.all([store.fetchAvailableOwnChecks(), store.fetchAvailableCustomerChecks()])
+    await Promise.all([
+      store.fetchAvailableOwnChecks(),
+      store.fetchAvailableCustomerChecks(),
+      store.fetchAvailableCollectionChecks(),
+      store.fetchAvailablePaymentChecks()
+    ])
   }
 
   const createLightCheck = async (data: CreateCheckInput) => store.createLightCheck(data)
@@ -80,6 +87,8 @@ export function usePayments() {
   const pendingPurchaseDocuments = computed(() => store.pendingPurchaseDocuments)
   const availableOwnChecks = computed(() => store.availableOwnChecks)
   const availableCustomerChecks = computed(() => store.availableCustomerChecks)
+  const availableCollectionChecks = computed(() => store.availableCollectionChecks)
+  const availablePaymentChecks = computed(() => store.availablePaymentChecks)
 
   const paymentsByType = computed(() => ({
     payments: store.items.filter((p) => p.type === 'PAYMENT'),
@@ -110,6 +119,10 @@ export function usePayments() {
     pendingPurchaseDocuments,
     availableOwnChecks,
     availableCustomerChecks,
+    availableCollectionChecks,
+    availablePaymentChecks,
+    fetchAvailableCollectionChecks,
+    fetchAvailablePaymentChecks,
     fetchAvailableChecks,
     loading: computed(() => store.loading),
 

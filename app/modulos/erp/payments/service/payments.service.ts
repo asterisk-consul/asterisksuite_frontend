@@ -169,6 +169,20 @@ export const usePaymentsService = () => {
     })
   }
 
+  const findAvailableCollectionChecks = () => {
+    return $fetch<AvailableCheck[]>('/api/backend/checks/available', {
+      method: 'GET',
+      query: { is_own: 'false', for_collection: 'true' }
+    })
+  }
+
+  const findAvailablePaymentChecks = () => {
+    return $fetch<AvailableCheck[]>('/api/backend/checks/available', {
+      method: 'GET',
+      query: { for_payment: 'true' }
+    })
+  }
+
   const createLightCheck = (data: CreateCheckInput) => {
     return $fetch<AvailableCheck>('/api/backend/checks', {
       method: 'POST',
@@ -260,6 +274,8 @@ export const usePaymentsService = () => {
     findAvailableChecks,
     findAvailableOwnChecks,
     findAvailableCustomerChecks,
+    findAvailableCollectionChecks,
+    findAvailablePaymentChecks,
     createLightCheck,
     create,
     update,

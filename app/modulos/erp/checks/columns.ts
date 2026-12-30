@@ -45,11 +45,10 @@ function getAvailableStatuses(row: Check, permissions: { canDeposit?: boolean; c
 }
 
 export function hasInactivePaymentLink(check: Check) {
-  return Boolean(check.payment_id && (
-    !check.payment
-    || check.payment.deleted_at
-    || ['CANCELLED', 'REVERSED'].includes(check.payment.status)
-  ))
+  if (!check.payment_id) return false
+  const relatedPayments = getRelatedPayments(check)
+  const hasActiveAssociation = relatedPayments.some(payment => !isInactivePayment(payment))
+  return !hasActiveAssociation && Boolean(!check.payment || isInactivePayment(check.payment))
 }
 
 export function canReleaseInactivePaymentLink(check: Check) {
@@ -67,6 +66,14 @@ function getRelatedPayments(check: Check) {
     if (allocation.payment) relatedPayments.set(allocation.payment.id, allocation.payment)
   }
   return [...relatedPayments.values()]
+}
+
+function getRelatedParties(check: Check) {
+  const parties = new Map<string, NonNullable<NonNullable<Check['payment']>['party']>>()
+  for (const payment of getRelatedPayments(check)) {
+    if (payment.party) parties.set(payment.party.id, payment.party)
+  }
+  return [...parties.values()]
 }
 
 export const checkColumns = (actions: {
@@ -171,13 +178,15 @@ export const checkColumns = (actions: {
       meta: { class: { th: 'text-right', td: 'text-right font-semibold whitespace-nowrap' } }
     },
     {
-      id: 'party_name', label: 'Cliente / Proveedor', accessorFn: row => row.payment?.party?.name ?? '—',
+      id: 'party_name', label: 'Cliente / Proveedor', accessorFn: row => getRelatedParties(row).map(party => party.name).join(' '),
       cell: ({ row }) => {
-        const party = row.original.payment?.party
-        return party ? h('div', { class: 'flex min-w-36 flex-col' }, [
-          h('span', { class: 'text-sm font-medium' }, party.name),
-          h('span', { class: 'text-xs text-muted' }, party.type === 'CUSTOMER' ? 'Cliente' : 'Proveedor')
-        ]) : '—'
+        const parties = getRelatedParties(row.original)
+        return parties.length
+          ? h('div', { class: 'flex min-w-36 flex-col gap-1' }, parties.map(party => h('div', { class: 'flex flex-col' }, [
+              h('span', { class: 'text-sm font-medium' }, party.name),
+              h('span', { class: 'text-xs text-muted' }, party.type === 'CUSTOMER' ? 'Cliente' : 'Proveedor')
+            ])))
+          : '—'
       }
     },
     {

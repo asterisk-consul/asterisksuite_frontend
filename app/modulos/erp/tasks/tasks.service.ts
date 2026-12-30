@@ -32,6 +32,14 @@ export interface TaskLabel {
 export interface TaskCategory extends Omit<TaskLabel, 'name'> {
   name: string
   active: boolean
+  board_id: string
+  board?: { name: string }
+}
+
+export interface TaskBoardMember extends TaskMember {
+  role: 'MANAGER' | 'MEMBER'
+  created_by?: string | null
+  created_at?: string
 }
 
 export type TaskPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
@@ -254,6 +262,8 @@ export interface TaskBoard {
   task_timer_max_hours?: number
   columns?: TaskColumn[]
   _count?: { columns: number; tasks: number }
+  created_by?: string | null
+  members?: Array<{ role: 'MANAGER' | 'MEMBER' }>
 }
 
 export interface TaskBoardTimeSummary {
@@ -295,6 +305,25 @@ export interface TaskRecurrenceSeries extends TaskRecurrenceRuleInput {
   summary: string
   destination_column?: { id: string; name: string }
   source_task?: { id: string; task_number: number; board: { task_key_prefix: string } } | null
+}
+export interface TaskRecurrenceProjection {
+  id: string
+  series_id: string
+  source_task_id: string | null
+  board_id: string
+  title: string
+  description?: string | null
+  party_id: string | null
+  category_id: string | null
+  assigned_to: string | null
+  priority: TaskRecord['priority']
+  start_at: string
+  due_at: string | null
+  destination_column_id: string
+  destination_column_name: string
+  frequency: TaskRecurrenceFrequency
+  interval: number
+  status: 'SCHEDULED'
 }
 
 export interface TaskWorkLog {
@@ -400,6 +429,8 @@ export const useTasksService = () => ({
   updateBoard: (id: string, body: { name: string; description: string | null; party_id: string | null; columns: Array<{ id?: string; name: string }> }) =>
     $fetch<TaskBoard & { columns: TaskColumn[] }>(`/api/backend/erp/tasks/boards/${id}`, { method: 'PATCH', body }),
   updateBoardSettings: (id: string, body: { require_work_log_on_transition: boolean; allow_task_timer: boolean; task_timer_max_hours: number }) => $fetch<Pick<TaskBoard, 'id' | 'require_work_log_on_transition' | 'allow_task_timer' | 'task_timer_max_hours'>>(`/api/backend/erp/tasks/boards/${id}/settings`, { method: 'PATCH', body }),
+  getBoardMembers: (id: string) => $fetch<TaskBoardMember[]>(`/api/backend/erp/tasks/boards/${id}/members`),
+  updateBoardMembers: (id: string, members: Array<{ user_id: string; role: 'MANAGER' | 'MEMBER' }>) => $fetch<TaskBoardMember[]>(`/api/backend/erp/tasks/boards/${id}/members`, { method: 'PUT', body: { members } }),
   getBoard: (id: string, query?: Record<string, string | undefined>) => $fetch<TaskBoard & { columns: TaskColumn[] }>(`/api/backend/erp/tasks/boards/${id}`, {
     query,
   }),
@@ -412,6 +443,7 @@ export const useTasksService = () => ({
   createTaskRecurrence: (taskId: string, body: TaskRecurrenceRuleInput & { destination_column_id: string }) => $fetch<TaskRecurrenceSeries>(`/api/backend/erp/tasks/${taskId}/recurrence`, { method: 'POST', body }),
   updateTaskRecurrence: (id: string, body: Partial<TaskRecurrenceRuleInput> & { destination_column_id?: string; status?: TaskRecurrenceSeries['status'] }) => $fetch<TaskRecurrenceSeries>(`/api/backend/erp/tasks/recurrences/${id}`, { method: 'PATCH', body }),
   getBoardRecurrences: (boardId: string, status = 'ALL') => $fetch<{ items: TaskRecurrenceSeries[]; next_cursor: string | null }>(`/api/backend/erp/tasks/boards/${boardId}/recurrences`, { query: { status } }),
+  getBoardRecurrenceOccurrences: (boardId: string, from: string, to: string) => $fetch<{ items: TaskRecurrenceProjection[]; truncated: boolean }>(`/api/backend/erp/tasks/boards/${boardId}/recurrences/occurrences`, { query: { from, to } }),
   createColumn: (boardId: string, name: string) => $fetch<TaskColumn>(`/api/backend/erp/tasks/boards/${boardId}/columns`, { method: 'POST', body: { name } }),
   moveColumn: (id: string, position: number) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/columns/${id}/position`, { method: 'PATCH', body: { position } }),
   copyColumn: (id: string) => $fetch<TaskColumn & { copied_tasks: number }>(`/api/backend/erp/tasks/columns/${id}/copy`, { method: 'POST' }),
@@ -430,8 +462,9 @@ export const useTasksService = () => ({
   finishTimer: (taskId: string, timerKey: string, description?: string) => $fetch<{ success: boolean; work_log: { id: string; task_id: string; user_id: string; minutes: number; description: string | null; created_at: string } }>(`/api/backend/erp/tasks/${taskId}/timers/finish`, { method: 'POST', body: { timer_key: timerKey, description } }),
   createLabel: (body: { name?: string; color: string }) => $fetch<TaskLabel>('/api/backend/erp/tasks/labels', { method: 'POST', body }),
   updateLabel: (id: string, body: { name?: string | null; color?: string }) => $fetch<TaskLabel>(`/api/backend/erp/tasks/labels/${id}`, { method: 'PATCH', body }),
-  getCategories: () => $fetch<TaskCategory[]>('/api/backend/erp/tasks/categories'),
-  createCategory: (body: { name: string; color: string }) => $fetch<TaskCategory>('/api/backend/erp/tasks/categories', { method: 'POST', body }),
+  getCategories: (boardId?: string) => $fetch<TaskCategory[]>(boardId ? `/api/backend/erp/tasks/boards/${boardId}/categories` : '/api/backend/erp/tasks/categories'),
+  createCategory: (boardId: string, body: { name: string; color: string }) => $fetch<TaskCategory>(`/api/backend/erp/tasks/boards/${boardId}/categories`, { method: 'POST', body }),
+  copyCategoriesToBoard: (boardId: string, categories: Array<{ name: string; color: string }>) => $fetch<{ created: number; reactivated: number; existing: number; total: number }>(`/api/backend/erp/tasks/boards/${boardId}/categories/copy`, { method: 'POST', body: { categories } }),
   updateCategory: (id: string, body: Partial<Pick<TaskCategory, 'name' | 'color' | 'active'>>) => $fetch<TaskCategory>(`/api/backend/erp/tasks/categories/${id}`, { method: 'PATCH', body }),
   getComments: (taskId: string, signal?: AbortSignal) => $fetch<TaskComment[]>(`/api/backend/erp/tasks/${taskId}/comments`, { signal }),
   getCommentReactionUsers: (taskId: string, commentId: string, emoji: string) => $fetch<{ users: string[] }>(`/api/backend/erp/tasks/${taskId}/comments/${commentId}/reactions/users`, { query: { emoji } }),
@@ -450,6 +483,8 @@ export const useTasksService = () => ({
   deleteChecklistItem: (id: string) => $fetch<{ success: boolean }>(`/api/backend/erp/tasks/checklist-items/${id}`, { method: 'DELETE' }),
   convertChecklistItemToTask: (id: string) => $fetch<{ id: string }>(`/api/backend/erp/tasks/checklist-items/${id}/convert-to-task`, { method: 'POST' }),
   createSubtask: (taskId: string, body: { title: string; category_id?: string | null }) => $fetch<{ id: string; title: string; board_id: string; column_id: string; parent_task_id: string; task_number: number; completed_at: string | null }>(`/api/backend/erp/tasks/${taskId}/subtasks`, { method: 'POST', body }),
+  getSubtaskCandidates: (taskId: string, search = '') => $fetch<TaskRelationCandidate[]>(`/api/backend/erp/tasks/${taskId}/subtasks/candidates`, { query: search ? { search } : undefined }),
+  attachSubtasks: (taskId: string, task_ids: string[]) => $fetch<{ attached: number; task_ids: string[] }>(`/api/backend/erp/tasks/${taskId}/subtasks/attach`, { method: 'POST', body: { task_ids } }),
   getTaskRelationCandidates: (taskId: string, search = '') => $fetch<TaskRelationCandidate[]>(`/api/backend/erp/tasks/${taskId}/relations/candidates`, { query: search ? { search } : undefined }),
   getTaskErpLinks: (taskId: string) => $fetch<TaskErpLink[]>(`/api/backend/erp/tasks/${taskId}/erp-links`),
   getTasksForErpRecord: (type: TaskErpRecordType, recordId: string) => $fetch<TaskErpLinkedTask[]>(`/api/backend/erp/tasks/erp-links/record/${type}/${recordId}/tasks`),
