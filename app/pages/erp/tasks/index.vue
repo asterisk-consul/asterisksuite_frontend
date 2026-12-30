@@ -419,10 +419,55 @@ const categoryFilterOptions = computed(() => categories.value.filter(category =>
 const boardFilterMemberOptions = computed(() => [{ label: 'Sin miembros', value: 'NONE' }, { label: 'Asignadas a mí', value: 'ME' }, ...members.value.map(memberOption)])
 const activeBoardFilterCount = computed(() => Number(!!taskFilters.search.trim()) + Number(taskFilters.member_ids.length > 0) + Number(taskFilters.label_ids.length > 0) + Number(taskFilters.category_ids.length > 0) + Number(taskFilters.party_ids.length > 0) + Number(taskFilters.completion !== 'ALL') + Number(taskFilters.priority !== 'ALL') + Number(taskFilters.due_status !== 'ALL'))
 const visibleBoardColumns = computed(() => (board.value?.columns ?? []).filter(isBoardColumnVisible))
+const workspaceHeader = ref<InstanceType<typeof TaskWorkspaceHeader> | null>(null)
+const boardScrollContainer = ref<HTMLElement | null>(null)
+const boardTopScroll = ref<HTMLInputElement | null>(null)
+const boardGridElement = ref<HTMLElement | null>(null)
+const boardScrollLimit = ref(0)
+const boardThumbWidth = ref(0)
+const boardHeaderOffset = ref(0)
 const boardGridTemplateColumns = computed(() => [
   ...visibleBoardColumns.value.map(column => isColumnCollapsed(column) ? '3rem' : boardViewSettings.columnWidth === 'FIXED' ? '340px' : 'minmax(275px, 1fr)'),
   ...(hasTaskPermission('tasks.create') ? [boardViewSettings.columnWidth === 'FIXED' ? '340px' : 'minmax(275px, 1fr)'] : []),
 ].join(' '))
+
+function syncBoardThumb() {
+  const control = boardTopScroll.value
+  const board = boardScrollContainer.value
+  if (control && board) control.valueAsNumber = board.scrollLeft
+}
+
+function scrollBoardFromThumb(event: Event) {
+  const board = boardScrollContainer.value
+  if (board) board.scrollLeft = (event.currentTarget as HTMLInputElement).valueAsNumber
+}
+
+function measureBoardScroll() {
+  const board = boardScrollContainer.value
+  const header = workspaceHeader.value?.$el
+  if (!board) return
+  if (header instanceof HTMLElement) {
+    // AppPageHeader uses a negative sticky inset to cancel its top padding.
+    const inset = parseFloat(getComputedStyle(header).top) || 0
+    boardHeaderOffset.value = Math.max(0, header.getBoundingClientRect().height + inset)
+  }
+  const { clientWidth, scrollWidth } = board
+  boardScrollLimit.value = Math.max(0, scrollWidth - clientWidth)
+  boardThumbWidth.value = Math.max(32, clientWidth * clientWidth / Math.max(1, scrollWidth))
+  void nextTick(syncBoardThumb)
+}
+
+watch([boardGridElement, boardScrollContainer, workspaceHeader], ([grid, board, header], _, onCleanup) => {
+  if (!grid || !board) return
+  measureBoardScroll()
+  const observer = new ResizeObserver(measureBoardScroll)
+  observer.observe(grid)
+  observer.observe(board)
+  if (header?.$el instanceof HTMLElement) observer.observe(header.$el, { box: 'border-box' })
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+// Flexible tracks can overflow without changing the grid's own width.
+watch(boardGridTemplateColumns, measureBoardScroll, { flush: 'post' })
 const boardPeople = computed(() => {
   const ids = new Set((board.value?.columns ?? []).flatMap(column => column.tasks.flatMap(task => [task.assigned_to, ...(task.members ?? []).map(member => member.user_id)]).filter((id): id is string => !!id)))
   return members.value.filter(member => ids.has(member.id)).slice(0, 6)
@@ -3253,6 +3298,7 @@ onBeforeUnmount(() => {
   <UPage :class="boardWorkspaceExpanded ? 'fixed inset-0 z-40 m-0 !block h-dvh w-full min-w-0 max-w-none overflow-y-auto bg-default px-2 pb-20 pt-2 sm:px-3' : 'mx-auto !block w-full min-w-0 max-w-full px-2 pb-28 sm:px-6 sm:pb-28'">
     <div class="flex flex-col" :class="boardWorkspaceExpanded ? 'min-h-[calc(100dvh-6rem)] gap-3' : 'gap-5'">
     <TaskWorkspaceHeader
+      ref="workspaceHeader"
       :title="boardTitle"
       :description="isMyTasksView ? undefined : 'Organizá el trabajo de la empresa y vinculá tareas con clientes cuando haga falta.'"
       :now="boardViewClock"
@@ -3538,8 +3584,23 @@ onBeforeUnmount(() => {
 
       <p v-if="visibleBoardColumns.length > 1" class="inline-flex items-center gap-1.5 text-xs text-muted sm:hidden"><UIcon name="i-lucide-arrow-left-right" class="size-3.5"/>Deslizá para ver las demás listas.</p>
       <p v-if="boardColumnFilterOptions.length && !visibleBoardColumns.length" class="rounded-lg border border-dashed border-default p-4 text-center text-sm text-muted">No hay listas visibles. Seleccioná una o varias arriba para mostrarlas.</p>
-      <div v-if="board" class="task-board-scroll pb-2" :data-scroll-mode="boardViewSettings.scrollMode" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined">
-        <div class="task-board-grid grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
+      <div
+        v-if="board && boardScrollLimit > 0"
+        class="task-board-top-scroll sticky z-[15] w-full min-w-0 max-w-full shrink-0"
+        :style="{ top: `${boardHeaderOffset}px`, '--thumb-width': `${boardThumbWidth}px` }"
+      >
+        <input
+          ref="boardTopScroll"
+          type="range"
+          min="0"
+          :max="boardScrollLimit"
+          aria-label="Desplazar listas del tablero"
+          aria-controls="task-board-columns"
+          @input="scrollBoardFromThumb"
+        />
+      </div>
+      <div v-if="board" id="task-board-columns" ref="boardScrollContainer" class="task-board-scroll w-full min-w-0 max-w-full pb-2" :data-scroll-mode="boardViewSettings.scrollMode" :class="boardViewSettings.scrollMode === 'COLUMNS' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto'" :style="boardViewSettings.scrollMode === 'COLUMNS' ? { height: 'calc(100vh - 18rem)' } : undefined" @scroll.passive="syncBoardThumb">
+        <div ref="boardGridElement" class="task-board-grid grid gap-3" :class="[boardViewSettings.scrollMode === 'COLUMNS' ? 'h-full items-stretch' : 'items-start', boardViewSettings.columnWidth === 'FIXED' ? 'w-max min-w-max' : 'w-full min-w-full']" :style="{ gridTemplateColumns: boardGridTemplateColumns }">
           <section
             v-for="column in visibleBoardColumns"
             :key="column.id"
@@ -4688,15 +4749,118 @@ onBeforeUnmount(() => {
   }
 }
 
+.task-board-top-scroll {
+  --bar-scale: 0.35;
+  --thumb-color: color-mix(in srgb, var(--ui-text-muted) 78%, var(--ui-bg));
+  --bar-motion: transform 180ms ease-out, background-color 180ms ease-out;
+  height: 16px;
+  background: transparent;
+}
+
+.task-board-top-scroll::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  border-radius: 999px;
+  background: var(--ui-bg-accented);
+  transform-origin: top;
+  transform: scaleY(var(--bar-scale));
+  transition: var(--bar-motion);
+}
+
+.task-board-top-scroll:is(:hover, :active, :has(input:focus-visible)) {
+  --bar-scale: 1;
+  --thumb-color: var(--ui-primary);
+}
+
+.task-board-top-scroll input {
+  position: relative;
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.task-board-top-scroll input:active {
+  cursor: grabbing;
+}
+
+.task-board-top-scroll input:focus-visible {
+  outline: 1px solid var(--ui-primary);
+  outline-offset: 0;
+  border-radius: 999px;
+}
+
+.task-board-top-scroll input::-moz-range-track {
+  background: transparent;
+}
+
+.task-board-top-scroll input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb-width);
+  height: 12px;
+  border-radius: 999px;
+  background: var(--thumb-color);
+  transform-origin: top;
+  transform: scaleY(var(--bar-scale));
+  transition: var(--bar-motion);
+}
+
+.task-board-top-scroll input::-moz-range-thumb {
+  width: var(--thumb-width);
+  height: 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--thumb-color);
+  transform-origin: top;
+  transform: scaleY(var(--bar-scale));
+  transition: var(--bar-motion);
+}
+
+@media (hover: none) {
+  .task-board-top-scroll {
+    --bar-scale: 0.75;
+    height: 24px;
+  }
+  .task-board-top-scroll::before {
+    inset-block: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-board-top-scroll {
+    --bar-motion: none;
+  }
+}
+
+.task-board-scroll {
+  scrollbar-width: none;
+}
+
+.task-board-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media (max-width: 639px) {
   .task-board-scroll {
     scroll-snap-type: x proximity;
     overscroll-behavior-x: auto;
-    scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x pan-y;
     width: 100%;
     min-width: 0;
+  }
+
+  .task-board-top-scroll:active + .task-board-scroll {
+    scroll-snap-type: none;
   }
 
   .task-board-scroll[data-scroll-mode='COLUMNS'] {

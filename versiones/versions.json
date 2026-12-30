@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.225.1-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Mejorá la barra de desplazamiento horizontal del tablero CRM para integrarla visualmente con el encabezado y el fondo.",
+  "changes": [
+   { "type": "style", "scope": "crm-tasks", "title": "Integrar la barra horizontal con el fondo del tablero y ampliarla suavemente al pasar el cursor" },
+   { "type": "fix", "scope": "crm-tasks", "title": "Ajustar la posición de la barra al alto del encabezado fijo" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Integrar la barra horizontal del tablero"
+ },
+ {
   "version": "0.225.0-alpha",
   "date": "2026-12-30",
   "stage": "alpha",
