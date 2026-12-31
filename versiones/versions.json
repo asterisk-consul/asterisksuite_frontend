@@ -1,4 +1,17 @@
-[
+ [
+ {
+  "version": "0.229.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Asigná a una tarea del CRM un responsable y otros miembros con roles distintos, tanto al crearla como al editarla.",
+  "changes": [
+   { "type": "feat", "scope": "mcp", "title": "Agregar miembros y roles de colaborador, revisor u observador a la creación y edición de tareas CRM" },
+   { "type": "feat", "scope": "mcp", "title": "Permitir asignar responsables y miembros con roles al crear subtareas" },
+   { "type": "docs", "scope": "mcp", "title": "Documentar responsables, miembros y roles al gestionar tareas CRM desde MCP" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Asignar miembros y roles a tareas CRM desde MCP"
+ },
  {
   "version": "0.228.0-alpha",
   "date": "2026-12-30",

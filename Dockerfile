@@ -2,7 +2,7 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-RUN npm install -g pnpm
+RUN npm install -g pnpm@12.31.0
 
 ARG NUXT_PUBLIC_API_BASE
 ARG NUXT_API_BASE
