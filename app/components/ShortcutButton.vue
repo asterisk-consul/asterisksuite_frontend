@@ -15,7 +15,9 @@ const props = withDefaults(defineProps<{
 const ariaKeyNames: Record<string, string> = {
   Ctrl: 'Control',
   Esc: 'Escape',
-  '↵': 'Enter'
+  '↵': 'Enter',
+  '←': 'ArrowLeft',
+  '→': 'ArrowRight'
 }
 
 const ariaShortcut = computed(() => props.shortcutKeys.length

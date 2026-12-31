@@ -23,8 +23,8 @@
     "@tanstack/vue-table": "^8.21.3",
     "@unovis/ts": "^1.6.7",
     "@unovis/vue": "^1.6.7",
-    "@vueuse/integrations": "^14.3.0",
     "@vueuse/core": "^14.3.0",
+    "@vueuse/integrations": "^14.3.0",
     "@vueuse/nuxt": "^13.9.0",
     "chart.js": "^4.5.1",
     "date-fns": "^4.4.0",
@@ -55,7 +55,7 @@
     "typescript": "^5.9.3",
     "vue-tsc": "^3.3.6"
   },
-  "packageManager": "pnpm@11.5.2",
+  "packageManager": "pnpm@12.31.0",
   "optionalDependencies": {
     "@oxc-parser/binding-linux-x64-gnu": "^0.99.0"
   }

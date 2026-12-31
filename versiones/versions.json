@@ -1,5 +1,48 @@
 [
  {
+  "version": "0.228.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Durante enero de 2027, Asterisk Suite te recibe con un saludo animado de Año Nuevo. Una vez que lo cerrás, no vuelve a aparecer aunque cambies de empresa o dispositivo.",
+  "changes": [
+   { "type": "feat", "scope": "ui", "title": "Mostrar una cuenta regresiva de 2026 a 2027 y un mensaje de agradecimiento al ingresar a la app en enero" },
+   { "type": "feat", "scope": "ui", "title": "Recordar el cierre del saludo en el perfil de cada usuario" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Dar la bienvenida a 2027 con un saludo animado"
+ },
+ {
+  "version": "0.227.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Consultá y editá pagos y cobros desde un detalle más claro, con sus documentos, medios, cheques y adjuntos vinculados.",
+  "changes": [
+   { "type": "feat", "scope": "treasury", "title": "Mostrar en el detalle los documentos, medios de pago o cobro y todos los cheques asociados" },
+   { "type": "feat", "scope": "treasury", "title": "Abrir desde cada medio la caja, cuenta bancaria o cheque relacionado" },
+   { "type": "feat", "scope": "treasury", "title": "Consultar y adjuntar archivos desde la ficha del movimiento, con eliminación según permisos" },
+   { "type": "fix", "scope": "treasury", "title": "Mostrar fechas válidas y compactar la distribución de tarjetas del detalle" },
+   { "type": "docs", "scope": "treasury", "title": "Actualizar las guías de detalle y adjuntos de pagos y cobros" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Mejorar el detalle de pagos y cobros"
+ },
+ {
+  "version": "0.226.0-alpha",
+  "date": "2026-12-30",
+  "stage": "alpha",
+  "notes": "Guiá el alta y la edición de pagos y cobros con navegación fija, pasos dinámicos, resumen y revisión antes de guardar o confirmar.",
+  "changes": [
+   { "type": "feat", "scope": "treasury", "title": "Separar el registro de movimiento, comprobantes, medio de pago o cobro y revisión" },
+   { "type": "feat", "scope": "treasury", "title": "Adaptar el recorrido para movimientos A cuenta, gastos y acceso a Acreedores" },
+   { "type": "feat", "scope": "treasury", "title": "Permitir guardar borrador o confirmar explícitamente desde la revisión" },
+   { "type": "ux", "scope": "treasury", "title": "Fijar la navegación del asistente arriba y mover fecha, moneda y adjuntos fuera del paso inicial" },
+   { "type": "fix", "scope": "treasury", "title": "Advertir antes de cambiar el tipo de movimiento o modalidad y limpiar datos incompatibles" },
+   { "type": "docs", "scope": "treasury", "title": "Actualizar las guías de pagos y cobros con el recorrido paso a paso" }
+  ],
+  "contributors": ["agustin"],
+  "message": "Guiar el registro de pagos y cobros"
+ },
+ {
   "version": "0.225.1-alpha",
   "date": "2026-12-30",
   "stage": "alpha",

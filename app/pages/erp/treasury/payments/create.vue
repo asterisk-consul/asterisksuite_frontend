@@ -6,12 +6,16 @@ import PaymentForm from '~/modulos/erp/payments/components/PaymentForm.vue'
 import type { PaymentFormData } from '~/modulos/erp/payments/components/PaymentForm.vue'
 import { useRoles } from '~/modulos/access-control/composables/useRoles'
 import { useCompanyRole } from '~/composables/useCompanyRole'
+import { useAuthStore } from '~/modulos/auth/auth.store'
 import { useIntakeRecordsService } from '~/modulos/erp/intake/intake-records.service'
 import { useUsersService } from '~/modulos/access-control/services/users.service'
 
 const route = useRoute()
 const { hasPermission } = useRoles()
 const { isOwnerOrAdmin } = useCompanyRole()
+const authStore = useAuthStore()
+const canConfirmPayment = computed(() => authStore.selectedCompany?.role === 'OWNER' || hasPermission('payments.confirm'))
+const canManageAdvance = computed(() => ['OWNER', 'ADMIN'].includes(String(authStore.selectedCompany?.role)) || hasPermission('payments.update'))
 const canCreateCapture = computed(() => isOwnerOrAdmin.value || hasPermission('intake.create'))
 const canUploadCapture = computed(() => isOwnerOrAdmin.value || hasPermission('intake.upload'))
 const canProcessCapture = computed(() => isOwnerOrAdmin.value || hasPermission('intake.process'))
@@ -25,6 +29,7 @@ const missingAttachmentPermissions = computed(() => [
 
 const {
   create,
+  confirm: confirmPayment,
   fetchPendingSalesDocuments,
   fetchPendingPurchaseDocuments,
   fetchAvailableChecks,
@@ -33,8 +38,7 @@ const {
   availableOwnChecks,
   availableCustomerChecks,
   availableCollectionChecks,
-  availablePaymentChecks,
-  loading
+  availablePaymentChecks
 } = usePayments()
 
 const router = useRouter()
@@ -187,7 +191,7 @@ const sendQuickCapture = async () => {
   }
 }
 
-const handleSubmit = async (formData: PaymentFormData) => {
+const handleSubmit = async (formData: PaymentFormData, intent: 'draft' | 'confirm' = 'draft') => {
   // Evita que doble clic o doble submit cree dos borradores iguales.
   if (creatingPayment.value) return
   if (statementReconciliation.value) {
@@ -245,15 +249,51 @@ const handleSubmit = async (formData: PaymentFormData) => {
       bank_charges: formData.bank_charges?.length ? formData.bank_charges : undefined,
     }
     const created = await create(apiPayload)
-    if (created?.id) {
-      paymentFormRef.value?.completeDraft()
-      if (intakeId.value) {
-        await intakeService.complete(intakeId.value, 'PAYMENT', created.id)
-      }
-      await router.push(`/erp/treasury/payments/${created.id}`)
-    } else {
+    if (!created?.id) {
       await router.push('/erp/treasury/payments')
+      return
     }
+
+    const createdId = created.id
+    paymentFormRef.value?.completeDraft()
+    if (intakeId.value) {
+      try {
+        await intakeService.complete(intakeId.value, 'PAYMENT', createdId)
+      } catch (error: any) {
+        toast.add({
+          title: `Se guardó el borrador #${created.number ?? createdId}`,
+          description: `No se pudo vincular la captura. El pago quedó guardado y podés completar el vínculo desde el detalle. ${error?.data?.message || error?.message || ''}`.trim(),
+          color: 'warning'
+        })
+        await router.push(`/erp/treasury/payments/${createdId}`)
+        return
+      }
+    }
+
+    if (intent === 'confirm' && formData.payment_mode === 'ADVANCE') {
+      if (!canManageAdvance.value) {
+        toast.add({ title: 'Borrador guardado', description: 'Tu permiso permite crear el pago, pero no confirmar ni aplicar el saldo a cuenta.', color: 'warning' })
+        await router.push(`/erp/treasury/payments/${createdId}`)
+        return
+      }
+      await router.push(`/erp/treasury/payments/${createdId}?confirm=1`)
+      return
+    }
+
+    if (intent === 'confirm' && canConfirmPayment.value) {
+      try {
+        await confirmPayment(createdId)
+      } catch (error: any) {
+        toast.add({
+          title: `Se guardó el borrador #${created.number ?? createdId}`,
+          description: `No se pudo confirmar. Revisá el movimiento y volvé a intentarlo desde el detalle. ${error?.data?.message || error?.message || ''}`.trim(),
+          color: 'warning'
+        })
+        await router.push(`/erp/treasury/payments/${createdId}`)
+        return
+      }
+    }
+    await router.push(`/erp/treasury/payments/${createdId}`)
   } catch (error: any) {
     toast.add({
       title: 'Error al crear pago',
@@ -264,6 +304,7 @@ const handleSubmit = async (formData: PaymentFormData) => {
     creatingPayment.value = false
   }
 }
+const handleConfirmSubmit = (formData: PaymentFormData) => handleSubmit(formData, 'confirm')
 </script>
 
 <template>
@@ -271,11 +312,7 @@ const handleSubmit = async (formData: PaymentFormData) => {
     <AppPageHeader
       title="Nuevo pago / cobro"
       description="Crear un nuevo pago o cobro"
-    >
-      <template #footer>
-        <div id="payment-form-actions" class="w-full pt-5 pb-3" />
-      </template>
-    </AppPageHeader>
+    />
 
     <UAlert
       v-if="statementReconciliation"
@@ -286,20 +323,36 @@ const handleSubmit = async (formData: PaymentFormData) => {
       description="El extracto indica el impacto neto. Asociá una factura o elegí A cuenta (anticipo); revisá retenciones y gastos porque pueden cambiar el importe que llega al banco. La transferencia impactará al confirmar el pago/cobro; con cheque, después tendrás que depositarlo o debitarlo para registrar el movimiento bancario."
     />
 
-    <UCard class="w-full min-w-0">
-      <div v-if="!quickCaptureActive" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="mx-auto w-full min-w-0 max-w-[1120px]">
+      <PaymentForm
+        ref="paymentFormRef"
+        :allow-creditor-creation="!statementReconciliation && !intakeId"
+        :model-value="initialValues"
+        :pending-sales-documents="pendingSalesDocuments"
+        :pending-purchase-documents="pendingPurchaseDocuments"
+        :available-own-checks="availableOwnChecks"
+        :available-customer-checks="availableCustomerChecks"
+        :available-collection-checks="availableCollectionChecks"
+        :available-payment-checks="availablePaymentChecks"
+        :loading="creatingPayment"
+        @submit="handleSubmit"
+        @confirm="handleConfirmSubmit"
+        @cancel="router.push('/erp/treasury/payments')"
+      >
+        <template #wizard-review-actions>
+          <UButton aria-label="Guardar borrador" icon="i-lucide-save" color="success" size="sm" :loading="creatingPayment" :disabled="creatingPayment" @click="() => { void paymentFormRef?.saveDraft() }"><span class="hidden sm:inline">Guardar borrador</span><span class="sm:hidden">Guardar</span></UButton>
+          <UButton v-if="canConfirmPayment" aria-label="Guardar y confirmar" icon="i-lucide-check" size="sm" :loading="creatingPayment" :disabled="creatingPayment" @click="() => { void paymentFormRef?.confirmDraft() }"><span class="hidden sm:inline">Guardar y confirmar</span><span class="sm:hidden">Confirmar</span></UButton>
+        </template>
+      </PaymentForm>
+    </div>
+
+    <UCard class="mx-auto w-full min-w-0 max-w-[1120px]">
+      <div v-if="!quickCaptureActive" class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <p class="font-medium">Adjuntos del pago (opcional)</p>
           <p class="text-sm text-muted">Podés agregar una foto o PDF para que quede guardado junto con este pago/cobro.</p>
         </div>
-        <UButton
-          label="Adjuntar archivo"
-          icon="i-lucide-paperclip"
-          variant="outline"
-          :loading="quickCaptureLoading"
-          :disabled="!canAttachToPayment"
-          @click="enableQuickCapture"
-        />
+        <UButton label="Adjuntar archivo" icon="i-lucide-paperclip" variant="outline" :loading="quickCaptureLoading" :disabled="!canAttachToPayment" @click="enableQuickCapture" />
       </div>
       <UAlert
         v-if="!quickCaptureActive && !canAttachToPayment"
@@ -314,64 +367,22 @@ const handleSubmit = async (formData: PaymentFormData) => {
           <p class="font-medium">Adjuntos del pago</p>
           <p class="text-sm text-muted">Estos archivos acompañarán al pago cuando lo guardes.</p>
         </div>
-        <UiAttachmentManager
-          entity-type="intake"
-          :entity-id="intakeId"
-          :allow-upload="canUploadCapture"
-          @uploaded="hasUploadedFile = true"
-        />
-
+        <UiAttachmentManager entity-type="intake" :entity-id="intakeId" :allow-upload="canUploadCapture" @uploaded="hasUploadedFile = true" />
         <div v-if="!showAssignment" class="flex justify-end border-t border-default pt-4">
-          <UButton
-            label="Enviar a otro usuario para completar"
-            icon="i-lucide-send"
-            variant="outline"
-            :disabled="!hasUploadedFile || !canSendCapture"
-            @click="openAssignment"
-          />
+          <UButton label="Enviar a otro usuario para completar" icon="i-lucide-send" variant="outline" :disabled="!hasUploadedFile || !canSendCapture" @click="openAssignment" />
         </div>
-
-        <div v-else class="rounded-lg border border-default p-4 space-y-3">
+        <div v-else class="space-y-3 rounded-lg border border-default p-4">
           <div>
             <p class="text-sm font-medium">Enviar para completar</p>
             <p class="text-xs text-muted">El pago no se creará todavía. El usuario elegido recibirá el archivo y completará los datos.</p>
           </div>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <USelect
-              v-model="assignedTo"
-              :items="users.map(user => ({ label: `${user.name} · ${user.email}`, value: user.id }))"
-              placeholder="Seleccionar responsable"
-              class="flex-1"
-            />
-            <UButton
-              label="Enviar para completar"
-              icon="i-lucide-send"
-              :disabled="!assignedTo"
-              :loading="sendingCapture"
-              @click="sendQuickCapture"
-            />
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <USelect v-model="assignedTo" :items="users.map(user => ({ label: `${user.name} · ${user.email}`, value: user.id }))" placeholder="Seleccionar responsable" class="flex-1" />
+            <UButton label="Enviar para completar" icon="i-lucide-send" :disabled="!assignedTo" :loading="sendingCapture" @click="sendQuickCapture" />
             <UButton label="Cancelar envío" variant="ghost" @click="closeAssignment" />
           </div>
         </div>
       </div>
     </UCard>
-
-    <div class="w-full min-w-0">
-      <PaymentForm
-        ref="paymentFormRef"
-        action-bar-target="#payment-form-actions"
-        :allow-creditor-creation="!statementReconciliation && !intakeId"
-        :model-value="initialValues"
-        :pending-sales-documents="pendingSalesDocuments"
-        :pending-purchase-documents="pendingPurchaseDocuments"
-        :available-own-checks="availableOwnChecks"
-        :available-customer-checks="availableCustomerChecks"
-        :available-collection-checks="availableCollectionChecks"
-        :available-payment-checks="availablePaymentChecks"
-        :loading="creatingPayment"
-        @submit="handleSubmit"
-        @cancel="router.push('/erp/treasury/payments')"
-      />
-    </div>
   </UPage>
 </template>

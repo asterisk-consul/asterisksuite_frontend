@@ -44,8 +44,32 @@ const {
 } = usePayments()
 
 const paymentData = ref<PaymentFormData | null>(null)
+const paymentFormRef = ref<{ openFinalizedFinancialEditor: () => void } | null>(null)
 const latestFormData = ref<PaymentFormData | null>(null)
 const currentPayment = ref<Payment | null>(null)
+const financialEquivalent = computed(() => {
+  const payment = currentPayment.value
+  const rate = Number(payment?.exchange_rate ?? 0)
+  if (!payment || rate <= 0 || rate === 1) return null
+  const amount = Number(payment.amount ?? 0)
+  return payment.currency_code?.toUpperCase() === 'ARS'
+    ? { amount: amount / rate, currency: 'USD' }
+    : { amount: Number(payment.converted_amount ?? amount * rate), currency: 'ARS' }
+})
+const formatPaymentDate = (value?: string | null) => {
+  if (!value) return ''
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('es-AR')
+}
+const paymentChecks = computed(() => {
+  const payment = currentPayment.value
+  if (!payment) return []
+  const checks = [
+    ...(payment.checks ?? []),
+    ...(payment.payment_allocations ?? []).map(allocation => allocation.check),
+  ]
+  return [...new Map(checks.filter(check => check && !(check as any).deleted_at).map(check => [check.id, check])).values()]
+})
 const isInitialLoading = ref(true)
 const savedDate = ref('')
 const editingDate = ref('')
@@ -351,7 +375,7 @@ const handleSubmit = async (formData: PaymentFormData) => {
       payment_mode: formData.payment_mode as any,
       amount: formData.amount,
       currency_code: formData.currency_code,
-      exchange_rate: formData.payment_mode === 'ADVANCE' ? formData.exchange_rate : formData.exchange_rate ?? undefined,
+      exchange_rate: formData.exchange_rate ?? undefined,
       rate_type: formData.rate_type ?? undefined,
       converted_amount: formData.converted_amount ?? undefined,
       description: formData.description || undefined,
@@ -672,7 +696,7 @@ const confirmRemoveApplication = async () => {
 </script>
 
 <template>
-  <UPage class="flex w-full min-w-0 flex-col gap-4">
+  <UPage class="flex w-full min-w-0 flex-col gap-3">
     <UAlert v-if="currentPayment?.creditor_loan_payment" color="info" variant="soft" title="Movimiento de financiación" :description="`${currentPayment.creditor_loan_payment.loan.party.name} · ${currentPayment.creditor_loan_payment.loan.name}. El acreedor está asociado; no genera cuenta corriente comercial ni requiere factura.`" :actions="[{ label: 'Ver préstamo', to: `/erp/treasury/creditors/${currentPayment.creditor_loan_payment.loan_id}`, variant: 'link' }]" />
     <AppPageHeader
       :title="paymentPageTitle"
@@ -683,7 +707,7 @@ const confirmRemoveApplication = async () => {
           v-if="currentPayment"
           type="PAYMENT"
           :record-id="currentPayment.id"
-          :record-title="`${currentPayment.type === 'COLLECTION' ? 'Cobro' : currentPayment.type === 'EXPENSE' ? 'Egreso' : 'Pago'} N.º ${currentPayment.number}`"
+          :record-title="`${currentPayment.type === 'COLLECTION' ? 'Cobro' : String(currentPayment.type) === 'EXPENSE' ? 'Egreso' : 'Pago'} N.º ${currentPayment.number}`"
           :party-id="currentPayment.party_id"
           :party-name="currentPayment.party?.name"
           :record-date="currentPayment.date"
@@ -788,7 +812,7 @@ const confirmRemoveApplication = async () => {
       </template>
     </AppPageHeader>
 
-    <div v-if="currentPayment" class="flex min-w-0 items-center gap-3 rounded-xl border border-default bg-elevated/40 px-4 py-3">
+    <div v-if="currentPayment && isDraft" class="flex min-w-0 items-center gap-3 rounded-xl border border-default bg-elevated/40 px-4 py-3">
       <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
         <UIcon :name="isCreditorLoanMovement ? 'i-lucide-hand-coins' : currentPayment.type === 'COLLECTION' ? 'i-lucide-user-round' : 'i-lucide-building-2'" class="size-5" />
       </div>
@@ -804,6 +828,131 @@ const confirmRemoveApplication = async () => {
 
     <template v-else-if="paymentData && currentPayment">
     <div class="flex w-full min-w-0 flex-col gap-4">
+        <section v-if="!isDraft" class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-12" aria-label="Resumen del movimiento">
+          <article class="rounded-xl border border-default bg-elevated/40 p-4 lg:col-span-8">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p class="text-sm text-muted">{{ currentPayment.type === 'COLLECTION' ? 'Importe cobrado' : String(currentPayment.type) === 'EXPENSE' ? 'Importe del egreso' : 'Importe pagado' }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">
+                  {{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: currentPayment.currency_code || 'ARS' }).format(Number(currentPayment.amount ?? 0)) }}
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UBadge :label="currentPayment.payment_mode === 'ADVANCE' ? 'A cuenta' : 'Normal'" color="neutral" variant="subtle" />
+                <UBadge v-if="currentPayment.exchange_rate && Number(currentPayment.exchange_rate) !== 1" :label="`Cotización ${currentPayment.exchange_rate}`" color="info" variant="subtle" />
+              </div>
+            </div>
+            <div class="mt-4 grid grid-cols-2 gap-3 border-t border-default pt-3 sm:grid-cols-3">
+              <div><p class="text-xs text-muted">Fecha</p><p class="mt-1 font-medium">{{ formatPaymentDate(currentPayment.date) || '—' }}</p></div>
+              <div><p class="text-xs text-muted">Movimiento</p><p class="mt-1 font-medium">{{ currentPayment.type === 'COLLECTION' ? 'Cobro' : String(currentPayment.type) === 'EXPENSE' ? 'Egreso' : 'Pago' }} #{{ currentPayment.number }}</p></div>
+              <div><p class="text-xs text-muted">Moneda</p><p class="mt-1 font-medium">{{ currentPayment.currency_code || 'ARS' }}</p></div>
+            </div>
+          </article>
+
+          <article class="rounded-2xl border border-default bg-elevated/40 p-4 lg:col-span-4">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted">{{ counterpartyLabel }}</p>
+            <p class="mt-1.5 break-words font-semibold">{{ currentPayment.party?.name || (isCreditorLoanMovement ? 'Acreedor' : 'Sin tercero asignado') }}</p>
+            <NuxtLink
+              v-if="currentPayment.party_id && !isCreditorLoanMovement"
+              :to="`/erp/treasury/current-accounts/${currentPayment.party_id}?currency=${currentPayment.currency_code || 'ARS'}`"
+              class="mt-3 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            >Ver cuenta corriente <UIcon name="i-lucide-arrow-up-right" class="size-4" />
+            </NuxtLink>
+            <NuxtLink
+              v-else-if="isCreditorLoanMovement && currentPayment.creditor_loan_payment?.loan_id"
+              :to="`/erp/treasury/creditors/${currentPayment.creditor_loan_payment.loan_id}`"
+              class="mt-3 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            >Ver préstamo <UIcon name="i-lucide-arrow-up-right" class="size-4" />
+            </NuxtLink>
+          </article>
+
+          <article v-if="currentPayment.description" class="rounded-xl border border-primary/20 bg-primary/5 p-3.5 lg:col-span-8 lg:col-start-1 lg:row-start-2">
+            <div class="mb-1 flex items-center gap-2"><UIcon name="i-lucide-text" class="size-4 text-primary" /><h2 class="font-semibold">Descripción</h2></div>
+            <p class="break-words text-sm leading-relaxed">{{ currentPayment.description }}</p>
+          </article>
+
+          <article class="rounded-xl border border-default bg-elevated/40 p-4 lg:col-span-8 lg:col-start-1" :class="currentPayment.description ? 'lg:row-start-3' : 'lg:row-start-2'">
+            <div class="mb-3 flex items-center justify-between gap-3">
+              <div><h2 class="font-semibold">Documentos asociados</h2><p class="text-sm text-muted">Abrí cada comprobante para consultar su detalle.</p></div>
+              <UBadge :label="`${activeAppliedDocuments.length} documento${activeAppliedDocuments.length === 1 ? '' : 's'}`" color="info" variant="subtle" />
+            </div>
+            <div v-if="activeAppliedDocuments.length" class="divide-y divide-default">
+              <div v-for="application in activeAppliedDocuments" :key="application.id" class="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div class="min-w-0">
+                  <NuxtLink v-if="application.document" :to="applicationDocumentRoute(application)" class="font-medium text-primary hover:underline">
+                    {{ application.document.document_types?.description ?? 'Comprobante' }} #{{ application.document.number }}
+                  </NuxtLink>
+                  <p v-else class="font-medium">Documento asociado</p>
+                  <p v-if="formatPaymentDate(application.document?.date)" class="text-xs text-muted">{{ formatPaymentDate(application.document?.date) }}</p>
+                </div>
+                <p class="shrink-0 font-semibold tabular-nums">{{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: currentPayment.currency_code || 'ARS' }).format(Number(application.amount_applied ?? 0)) }}</p>
+              </div>
+            </div>
+            <p v-else class="rounded-xl border border-dashed border-default px-4 py-5 text-sm text-muted">{{ isAdvance ? 'Movimiento a cuenta sin aplicaciones pendientes.' : 'Este movimiento no tiene documentos asociados.' }}</p>
+          </article>
+
+          <article class="rounded-xl border border-default bg-elevated/40 p-4 lg:col-span-4 lg:col-start-9 lg:row-start-2" :class="currentPayment.description ? 'lg:row-span-2' : ''">
+            <div class="mb-2 flex items-center gap-2"><UIcon name="i-lucide-landmark" class="size-4 text-primary" /><h2 class="font-semibold">Medio de {{ currentPayment.type === 'COLLECTION' ? 'cobro' : 'pago' }}</h2></div>
+            <p class="text-sm text-muted">{{ currentPayment.payment_method === 'CASH' ? 'Efectivo' : currentPayment.payment_method === 'BANK_TRANSFER' ? 'Transferencia bancaria' : currentPayment.payment_method === 'CHECK' ? 'Cheque' : currentPayment.payment_method === 'MIXED' ? 'Medios combinados' : currentPayment.payment_method || 'No especificado' }}</p>
+            <div v-if="currentPayment.tenders?.length" class="mt-3 space-y-2">
+              <component
+                :is="tender.method === 'CASH' ? 'NuxtLink' : tender.method === 'BANK_TRANSFER' ? 'NuxtLink' : 'div'"
+                v-for="(tender, index) in currentPayment.tenders"
+                :key="`${tender.method}-${index}`"
+                :to="tender.method === 'CASH' && tender.cash_box_id ? `/erp/treasury/cash-boxes/${tender.cash_box_id}` : tender.method === 'BANK_TRANSFER' && tender.bank_account_id ? `/erp/treasury/bank-accounts/${tender.bank_account_id}` : undefined"
+                class="block rounded-lg border border-default bg-default/40 p-2.5 transition-colors hover:border-primary/40 hover:bg-elevated/60"
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="font-semibold">{{ tender.method === 'CASH' ? tender.cash_box?.name || currentPayment.cash_box?.name || 'Caja' : tender.method === 'BANK_TRANSFER' ? tender.bank_account?.bank_name || currentPayment.bank_account?.bank_name || 'Cuenta bancaria' : 'Cheque' }}<span v-if="tender.method === 'BANK_TRANSFER' && tender.bank_account?.account_number"> — {{ tender.bank_account.account_number }}</span></p>
+                    <p class="mt-1 text-sm text-muted">{{ tender.method === 'CASH' ? `Caja · ${tender.cash_box?.currency_code || currentPayment.currency_code}` : tender.method === 'BANK_TRANSFER' ? `Cuenta bancaria · ${tender.bank_account?.currency_code || currentPayment.currency_code}` : 'Instrumento' }}</p>
+                    <p v-if="tender.method === 'BANK_TRANSFER' && tender.bank_account?.name" class="mt-1 text-xs text-muted">{{ tender.bank_account.name }}</p>
+                  </div>
+                  <p class="shrink-0 text-right font-semibold tabular-nums">{{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: currentPayment.currency_code || 'ARS' }).format(Number(tender.amount ?? 0)) }}</p>
+                </div>
+              </component>
+            </div>
+            <NuxtLink v-else-if="currentPayment.bank_account" :to="`/erp/treasury/bank-accounts/${currentPayment.bank_account.id}`" class="mt-3 block rounded-xl border border-default bg-default/40 p-3 transition-colors hover:border-primary/40 hover:bg-elevated/60">
+              <p class="font-semibold">{{ currentPayment.bank_account.bank_name }}<span v-if="currentPayment.bank_account.account_number"> — {{ currentPayment.bank_account.account_number }}</span></p>
+              <p class="mt-1 text-sm text-muted">{{ currentPayment.bank_account.name }} · {{ currentPayment.bank_account.currency_code }}</p>
+              <p v-if="currentPayment.bank_account.alias" class="mt-1 text-sm">Alias {{ currentPayment.bank_account.alias }}</p>
+              <p v-if="currentPayment.bank_account.cbu" class="mt-1 break-all text-xs text-muted">CBU {{ currentPayment.bank_account.cbu }}</p>
+            </NuxtLink>
+            <NuxtLink v-else-if="currentPayment.cash_box" :to="`/erp/treasury/cash-boxes/${currentPayment.cash_box.id}`" class="mt-3 block rounded-xl border border-default bg-default/40 p-3 transition-colors hover:border-primary/40 hover:bg-elevated/60">
+              <p class="font-semibold">{{ currentPayment.cash_box.name }}</p><p class="text-sm text-muted">Caja · {{ currentPayment.cash_box.currency_code || currentPayment.currency_code }}</p>
+            </NuxtLink>
+            <div v-if="paymentChecks.length" class="mt-2 space-y-1.5">
+              <NuxtLink v-for="check in paymentChecks" :key="check.id" :to="`/erp/treasury/checks/${check.id}/edit`" class="block rounded-lg border border-default bg-default/40 p-2.5 transition-colors hover:border-primary/40 hover:bg-elevated/60">
+                <div class="flex items-start justify-between gap-3"><div><p class="font-semibold">Cheque #{{ check.check_number }}</p><p class="text-sm text-muted">{{ check.is_own ? 'Propio' : 'De tercero' }}<span v-if="check.bank_name"> · {{ check.bank_name }}</span></p></div><p class="shrink-0 text-right font-semibold tabular-nums">{{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: check.currency_code || currentPayment.currency_code || 'ARS' }).format(Number(check.amount)) }}</p></div>
+                <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted"><span v-if="check.issuer_name">Emisor {{ check.issuer_name }}</span><span v-if="check.due_date">Vence {{ new Date(`${check.due_date}T00:00:00`).toLocaleDateString('es-AR') }}</span><span v-if="check.status">{{ check.status }}</span></div>
+              </NuxtLink>
+            </div>
+            <p v-if="currentPayment.reference" class="mt-3 border-t border-default pt-3 text-sm"><span class="text-muted">Referencia </span>{{ currentPayment.reference }}</p>
+          </article>
+
+          <article class="rounded-xl border border-default bg-elevated/40 p-4 lg:col-span-4">
+            <div class="flex items-center justify-between gap-3"><h2 class="font-semibold">Datos financieros</h2><UBadge :label="currentPayment.currency_code || 'ARS'" color="neutral" variant="subtle" /></div>
+            <dl class="mt-3 space-y-2 text-sm">
+              <div class="flex justify-between gap-3"><dt class="text-muted">Importe del movimiento</dt><dd class="text-right font-medium tabular-nums">{{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: currentPayment.currency_code || 'ARS' }).format(Number(currentPayment.amount ?? 0)) }}</dd></div>
+              <div v-if="currentPayment.exchange_rate && Number(currentPayment.exchange_rate) !== 1" class="flex justify-between gap-3"><dt class="text-muted">Cotización</dt><dd class="font-medium tabular-nums">{{ currentPayment.exchange_rate }}</dd></div>
+              <div v-if="financialEquivalent" class="flex justify-between gap-3"><dt class="text-muted">Equivalente</dt><dd class="font-medium tabular-nums">{{ new Intl.NumberFormat('es-AR', { style: 'currency', currency: financialEquivalent.currency }).format(financialEquivalent.amount) }}</dd></div>
+              <div class="flex justify-between gap-3"><dt class="text-muted">Cuenta contable</dt><dd class="text-right font-medium">{{ currentPayment.account?.name || 'Sin asignar' }}</dd></div>
+            </dl>
+            <UButton v-if="canEditFinalizedFinancialDetails || canEditFinalizedExchangeRate" class="mt-4" label="Editar" icon="i-lucide-pencil" size="sm" variant="outline" @click="paymentFormRef?.openFinalizedFinancialEditor()" />
+          </article>
+
+          <article class="rounded-xl border border-default bg-elevated/40 p-4 lg:col-span-4">
+            <h2 class="font-semibold">Registro</h2>
+            <dl class="mt-3 space-y-2 text-sm">
+              <div class="flex justify-between gap-3"><dt class="text-muted">Estado</dt><dd class="font-medium">{{ currentPayment.status === 'PAID' ? 'Pagado' : currentPayment.status === 'CONFIRMED' ? 'Confirmado' : currentPayment.status }}</dd></div>
+              <div v-if="currentPayment.confirmed_at" class="flex justify-between gap-3"><dt class="text-muted">Confirmado</dt><dd class="text-right">{{ new Date(currentPayment.confirmed_at).toLocaleString('es-AR') }}</dd></div>
+              <div v-if="currentPayment.payment_date" class="flex justify-between gap-3"><dt class="text-muted">Fecha de pago</dt><dd>{{ new Date(currentPayment.payment_date).toLocaleDateString('es-AR') }}</dd></div>
+            </dl>
+          </article>
+          <div class="min-h-44 lg:col-span-4">
+            <UiAttachmentManager class="h-full" entity-type="payment" :entity-id="paymentId" :readonly="true" :allow-upload="true" :allow-upload-when-readonly="true" heading="Adjuntos" hint="Podés adjuntar archivos a este movimiento." prominent-heading />
+          </div>
+        </section>
         <UAlert
           v-if="isUnassignedNormalPayment"
           color="info"
@@ -838,7 +987,7 @@ const confirmRemoveApplication = async () => {
             />
           </template>
         </UAlert>
-        <section v-if="(isOpeningBalanceCredit || currentPayment.payment_mode === 'NORMAL') && activeAppliedDocuments.length" class="rounded-lg border border-default bg-elevated/30 p-4">
+        <section v-if="isDraft && (isOpeningBalanceCredit || currentPayment.payment_mode === 'NORMAL') && activeAppliedDocuments.length" class="rounded-lg border border-default bg-elevated/30 p-4">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
               <h2 class="font-semibold">Documentos asociados</h2>
@@ -883,24 +1032,10 @@ const confirmRemoveApplication = async () => {
           :description="unsavedChangesDescription"
         />
 
-        <details v-if="!isDraft" class="group rounded-lg border border-warning/20 bg-warning/5">
-          <summary class="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
-            <UIcon name="i-lucide-lock-keyhole" class="size-4 shrink-0 text-warning" />
-            <span class="font-medium">Edición limitada</span>
-            <span class="text-muted">· Ver qué se puede modificar</span>
-            <UIcon
-              name="i-lucide-chevron-down"
-              class="ml-auto size-4 shrink-0 text-muted transition-transform group-open:rotate-180"
-            />
-          </summary>
-          <p class="border-t border-warning/15 px-3 py-2 pl-9 text-sm leading-relaxed text-muted">
-            La fecha, el medio y las facturas aplicadas se bloquean al confirmar. Con permiso, podés ajustar retenciones y cuenta contable; el importe del pago y el saldo de caja o banco se recalculan sobre el movimiento original.
-          </p>
-        </details>
-
         <!-- FORM (readonly when not DRAFT) -->
-        <div class="flex w-full min-w-0 flex-col gap-4">
+        <div v-if="!isDraft" class="hidden" aria-hidden="true">
           <PaymentForm
+            ref="paymentFormRef"
             :model-value="paymentData"
             :creditor-loan-payment="currentPayment?.creditor_loan_payment ?? undefined"
             :save-draft="handleSubmit"
@@ -929,7 +1064,7 @@ const confirmRemoveApplication = async () => {
             @save-finalized-details="handleFinalizedDetailsSave"
             @cancel="router.push('/erp/treasury/payments')"
           >
-            <template #action-bar-actions>
+            <template #wizard-review-actions>
               <ShortcutButton
                 v-if="isDraft && canConfirmPayment && !hasUnsavedChanges"
                 label="Confirmar"
@@ -943,12 +1078,53 @@ const confirmRemoveApplication = async () => {
               />
             </template>
           </PaymentForm>
-          <UiAttachmentManager
-            entity-type="payment"
-            :entity-id="paymentId"
-            :readonly="!isDraft"
-          />
         </div>
+        <div v-else id="payment-editor" class="flex w-full min-w-0 flex-col gap-4 scroll-mt-28">
+          <PaymentForm
+            :model-value="paymentData"
+            :creditor-loan-payment="currentPayment?.creditor_loan_payment ?? undefined"
+            :save-draft="handleSubmit"
+            action-bar-target="#payment-form-actions"
+            :readonly="false"
+            :pending-sales-documents="pendingSalesDocuments"
+            :pending-purchase-documents="pendingPurchaseDocuments"
+            :available-own-checks="availableOwnChecks"
+            :available-customer-checks="availableCustomerChecks"
+            :available-collection-checks="availableCollectionChecks"
+            :available-payment-checks="availablePaymentChecks"
+            :initial-withholdings="initialWithholdings"
+            :allow-finalized-financial-edit="false"
+            :allow-finalized-rate-edit="false"
+            :advance-available-balance="isAdvance ? availableBalance : undefined"
+            :saving-financial-details="isSaving"
+            :local-draft-enabled="false"
+            :save-only-when-dirty="true"
+            :has-pending-changes="hasUnsavedChanges"
+            :save-revision="saveRevision"
+            :loading="isSaving"
+            submit-label="Guardar borrador"
+            @update:model-value="handleFormModelUpdate"
+            @dirty-change="handleDraftDirtyChange"
+            @submit="handleSubmit"
+            @save-finalized-details="handleFinalizedDetailsSave"
+            @cancel="router.push('/erp/treasury/payments')"
+          >
+            <template #wizard-review-actions>
+              <ShortcutButton
+                v-if="canConfirmPayment && !hasUnsavedChanges"
+                label="Confirmar"
+                :shortcut-keys="paymentShortcutKeys('Confirmar') ?? []"
+                icon="i-lucide-check-circle"
+                size="sm"
+                color="info"
+                :loading="isProcessing"
+                :disabled="isProcessing || isSaving"
+                @click="openAction('confirm')"
+              />
+            </template>
+          </PaymentForm>
+        </div>
+        <UiAttachmentManager v-if="isDraft" entity-type="payment" :entity-id="paymentId" :readonly="false" />
       </div>
     </template>
 

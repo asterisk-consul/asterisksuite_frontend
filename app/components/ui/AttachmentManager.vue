@@ -4,14 +4,17 @@ const props = withDefaults(defineProps<{
   entityId: string
   readonly?: boolean
   allowUpload?: boolean
+  allowUploadWhenReadonly?: boolean
   maxFiles?: number
   defaultExpanded?: boolean
   heading?: string
   hint?: string
+  prominentHeading?: boolean
 }>(), { readonly: false, allowUpload: true, maxFiles: 10, defaultExpanded: false })
 
 const gallery = ref<any>()
 const expanded = ref(props.defaultExpanded)
+const attachmentCount = ref(0)
 const toast = useToast()
 const emit = defineEmits<{ uploaded: [file: any] }>()
 
@@ -36,9 +39,10 @@ const onQueued = () => toast.add({
       <div class="flex items-center gap-3">
         <div class="rounded-lg bg-primary/10 p-2 text-primary"><UIcon name="i-lucide-files" class="size-5" /></div>
         <div class="min-w-0 flex-1">
-          <p class="font-medium">{{ heading || 'Archivo del comprobante' }}</p>
+          <p :class="prominentHeading ? 'text-lg font-semibold' : 'font-medium'">{{ heading || 'Archivo del comprobante' }}</p>
           <p class="truncate text-sm text-muted">{{ hint || 'Fotos hasta 5 MB o PDF hasta 10 MB.' }}</p>
         </div>
+        <UBadge :label="`${attachmentCount} ${attachmentCount === 1 ? 'archivo' : 'archivos'}`" color="neutral" variant="subtle" />
         <UButton
           :label="expanded ? 'Contraer' : 'Ver o adjuntar'"
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-paperclip'"
@@ -51,7 +55,7 @@ const onQueued = () => toast.add({
     </template>
     <div class="space-y-4">
       <UiImageUploader
-        v-if="allowUpload && !readonly"
+        v-if="allowUpload && (!readonly || allowUploadWhenReadonly)"
         :entity-type="entityType"
         :entity-id="entityId"
         :max-files="maxFiles"
@@ -61,7 +65,7 @@ const onQueued = () => toast.add({
         @queued="onQueued"
         @error="onError"
       />
-      <UiImageGallery ref="gallery" :entity-type="entityType" :entity-id="entityId" :max-files="maxFiles" :readonly="readonly" />
+      <UiImageGallery ref="gallery" :entity-type="entityType" :entity-id="entityId" :max-files="maxFiles" :readonly="readonly" @loaded="attachmentCount = $event.length" />
     </div>
   </UCard>
 </template>

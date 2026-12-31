@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { es } from '@nuxt/ui/locale'
 import type { ToasterProps } from '#ui/types'
+import { useNewYearGreeting } from '~/composables/useNewYearGreeting'
+
+const NewYearGreeting = defineAsyncComponent(() => import('~/components/NewYearGreeting.vue'))
 
 const colorMode = useColorMode()
 const toaster: ToasterProps = { position: 'top-center', duration: 3000 }
 const color = computed(() => (colorMode.value === 'dark' ? '#1b1718' : 'white'))
 
 const locale = extendLocale(es, { code: 'es-AR' })
+const { greetingOpen, previewGreeting, closeGreeting } = useNewYearGreeting()
 
 useHead({
   titleTemplate: (titleChunk) => {
@@ -48,5 +52,6 @@ useSeoMeta({
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
+    <NewYearGreeting v-if="greetingOpen" :preview="previewGreeting" @close="closeGreeting" />
   </UApp>
 </template>

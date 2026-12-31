@@ -186,6 +186,8 @@ export interface CreatePaymentBankChargeInput {
 export interface PaymentTenderInput {
   method: 'CASH' | 'BANK_TRANSFER' | 'CHECK'
   amount: number
+  cash_box?: { id: string; name: string; type?: string; currency_code?: string | null } | null
+  bank_account?: { id: string; name: string; bank_name: string; account_number?: string | null; currency_code?: string | null } | null
   cash_box_id?: string
   bank_account_id?: string
   cash_box_company_id?: string

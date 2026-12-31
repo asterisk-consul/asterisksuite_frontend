@@ -123,6 +123,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [PaymentFormData]
   submit: [PaymentFormData]
+  confirm: [PaymentFormData]
   'dirty-change': [string[]]
   'save-finalized-details': [{ rate_only?: boolean; account_id?: string | null; party_id?: string | null; withholdings?: PaymentWithholdingPayload[]; exchange_rate?: number | null; rate_type?: string | null }]
   cancel: []
@@ -544,6 +545,146 @@ const showPendingTabs = computed(() => props.allowCreditorCreation && Boolean(cr
   && !props.readonly && !isCreditorLoanMovement.value && !form.withholding_remittance_id
   && form.payment_mode === 'NORMAL' && (form.type === 'PAYMENT' || form.type === 'COLLECTION'))
 const viewingCreditors = computed(() => showPendingTabs.value && pendingTab.value === 'creditors')
+type PaymentWizardStep = 'movement' | 'documents' | 'method' | 'review' | 'creditors'
+const paymentWizardStep = ref<PaymentWizardStep>('movement')
+const paymentWizardSteps = computed(() => {
+  const steps: Array<{ key: PaymentWizardStep; label: string }> = [
+    { key: 'movement', label: 'Movimiento' }
+  ]
+  if (viewingCreditors.value) {
+    steps.push({ key: 'creditors', label: 'Acreedores' })
+    return steps
+  }
+  if (!form.withholding_remittance_id && form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE') {
+    steps.push({ key: 'documents', label: 'Documentos' })
+  }
+  steps.push({ key: 'method', label: isCollection.value ? 'Medio de cobro' : 'Medio de pago' })
+  steps.push({ key: 'review', label: 'Revisión' })
+  return steps
+})
+const paymentWizardCurrentIndex = computed(() => Math.max(0, paymentWizardSteps.value.findIndex(step => step.key === paymentWizardStep.value)))
+const paymentWizardCurrent = computed(() => paymentWizardSteps.value[paymentWizardCurrentIndex.value] ?? paymentWizardSteps.value[0])
+const paymentWizardIsLast = computed(() => paymentWizardCurrent.value?.key === 'review')
+const paymentWizardHasNext = computed(() => paymentWizardCurrentIndex.value < paymentWizardSteps.value.length - 1 && paymentWizardStep.value !== 'creditors')
+const paymentWizardNextLabel = computed(() => {
+  if (paymentWizardIsLast.value) return ''
+  const next = paymentWizardSteps.value[paymentWizardCurrentIndex.value + 1]
+  if (next?.key === 'documents') return 'Elegir documentos'
+  if (next?.key === 'creditors') return 'Ver acreedores'
+  if (next?.key === 'method') return isCollection.value ? 'Elegir medio de cobro' : 'Elegir medio de pago'
+  return 'Revisar movimiento'
+})
+const paymentWizardTitle = computed(() => {
+  if (paymentWizardStep.value === 'movement') return '¿Qué vas a registrar?'
+  if (paymentWizardStep.value === 'documents') return isCollection.value ? '¿Qué vas a cobrar?' : '¿Qué vas a pagar?'
+  if (paymentWizardStep.value === 'method') return isCollection.value ? '¿Cómo recibís el dinero?' : '¿Cómo vas a pagar?'
+  if (paymentWizardStep.value === 'creditors') return 'Acreedores y préstamos'
+  return isCollection.value ? 'Revisá el cobro' : form.type === 'EXPENSE' ? 'Revisá el gasto' : 'Revisá el pago'
+})
+const paymentWizardSummaryRows = computed(() => {
+  const rows: Array<{ label: string; value: string }> = [
+    { label: 'Movimiento', value: form.type === 'COLLECTION' ? (form.payment_mode === 'ADVANCE' ? 'Cobro · A cuenta' : 'Cobro · Documentos') : form.type === 'EXPENSE' ? 'Gasto' : (form.payment_mode === 'ADVANCE' ? 'Pago · A cuenta' : 'Pago · Documentos') },
+    { label: form.type === 'EXPENSE' ? 'Proveedor o entidad' : isCollection.value ? 'Cliente' : 'Proveedor', value: allParties.value.find(party => party.id === form.party_id)?.name ?? form.party?.name ?? (form.type === 'EXPENSE' ? 'Sin asociar (opcional)' : 'Sin elegir') },
+    { label: 'Documentos', value: selectedDocs.value.size ? `${selectedDocs.value.size} seleccionado${selectedDocs.value.size === 1 ? '' : 's'}` : form.payment_mode === 'ADVANCE' ? 'A cuenta' : form.type === 'EXPENSE' ? 'Gasto' : 'Por seleccionar' },
+    { label: isCollection.value ? 'Medio de cobro' : 'Medio de pago', value: isMixedPayment.value ? 'Medios combinados' : paymentMethods.value.find(method => method.value === form.payment_method)?.label ?? 'Por elegir' }
+  ]
+  return rows
+})
+const paymentWizardInstrumentDetail = computed(() => {
+  if (isMixedPayment.value) return (form.tenders ?? []).map(tender => {
+    const name = tender.method === 'CASH'
+      ? cashBoxes.value.find(box => box.id === tender.cash_box_id)?.name
+      : tender.method === 'BANK_TRANSFER'
+        ? bankAccounts.value.find(account => account.id === tender.bank_account_id)?.name
+        : `${selectedChecks.value.size} cheque${selectedChecks.value.size === 1 ? '' : 's'}`
+    return `${tender.method === 'CASH' ? 'Efectivo' : tender.method === 'BANK_TRANSFER' ? 'Transferencia' : 'Cheques'}${name ? ` · ${name}` : ''}${tender.method === 'CHECK' ? '' : ` · ${formatCurrency(tender.amount, form.currency_code)}`}`
+  }).join(' · ')
+  if (form.payment_method === 'CHECK') return [...selectedChecks.value.values()].map(check => `Cheque ${check.check_number} · ${check.bank_name}`).join(' · ') || 'Sin cheque seleccionado'
+  if (form.payment_method === 'BANK_TRANSFER') return bankAccounts.value.find(account => account.id === form.bank_account_id)?.name ?? 'Cuenta bancaria sin elegir'
+  if (form.payment_method === 'CASH') return cashBoxes.value.find(box => box.id === form.cash_box_id)?.name ?? 'Caja sin elegir'
+  if (form.payment_method === 'CREDIT_CARD') return availableCardOptions.value.find(card => card.value === form.credit_card_id)?.label ?? 'Tarjeta o canal sin elegir'
+  return paymentMethods.value.find(method => method.value === form.payment_method)?.label ?? 'Medio sin elegir'
+})
+const paymentWizardAmount = computed(() => formatCurrency(displayedPaymentAmount.value, form.currency_code))
+const goToPaymentWizardStep = (step: PaymentWizardStep) => {
+  const index = paymentWizardSteps.value.findIndex(item => item.key === step)
+  if (index < 0 || index > paymentWizardCurrentIndex.value) return
+  paymentWizardStep.value = step
+}
+const continuePaymentWizard = () => {
+  if (paymentWizardStep.value === 'movement') {
+    if (form.payment_mode === 'ADVANCE' && (!form.party_id || Number(form.amount) <= 0)) {
+      toast.add({ title: 'Completá el tercero y el importe', description: 'Necesitamos esos datos para continuar con el movimiento a cuenta.', color: 'warning' })
+      return
+    }
+    if (form.type === 'EXPENSE' && Number(form.amount) <= 0) {
+      toast.add({ title: 'Ingresá el importe del gasto', description: 'Necesitamos un importe mayor a cero para continuar.', color: 'warning' })
+      return
+    }
+    if (form.type === 'EXPENSE' && !form.description.trim()) {
+      toast.add({ title: 'Agregá una descripción', description: 'La descripción del gasto es obligatoria.', color: 'warning' })
+      return
+    }
+  }
+  if (paymentWizardStep.value === 'documents' && selectedDocs.value.size > 0 && totalApplied.value <= 0) {
+    toast.add({ title: 'Revisá los importes aplicados', description: 'Cada documento seleccionado debe tener un importe mayor a cero.', color: 'warning' })
+    return
+  }
+  if (paymentWizardStep.value === 'method') {
+    if (invalidDraftExchangeRate.value) {
+      void focusExchangeRateField()
+      toast.add({ title: 'Falta ingresar la cotización', description: 'Revisá la cotización antes de continuar.', color: 'warning' })
+      return
+    }
+    if (Number(displayedPaymentAmount.value) <= 0 || !hasInstrumentSelection.value) {
+      toast.add({ title: 'Completá el medio y el importe', description: instrumentValidationMessage.value || 'Ingresá un importe mayor a cero para continuar.', color: 'warning' })
+      return
+    }
+  }
+  const next = paymentWizardSteps.value[paymentWizardCurrentIndex.value + 1]
+  if (next) paymentWizardStep.value = next.key
+}
+const goBackPaymentWizard = () => {
+  const previous = paymentWizardSteps.value[paymentWizardCurrentIndex.value - 1]
+  if (previous) paymentWizardStep.value = previous.key
+}
+const handlePaymentWizardSubmit = () => {
+  if (paymentWizardIsLast.value) void handleSubmit()
+  else continuePaymentWizard()
+}
+watch([() => form.payment_mode, () => form.type, viewingCreditors], () => {
+  if (viewingCreditors.value) paymentWizardStep.value = 'creditors'
+  else if (paymentWizardStep.value === 'creditors' || !paymentWizardSteps.value.some(step => step.key === paymentWizardStep.value)) {
+    paymentWizardStep.value = paymentWizardSteps.value.find(step => step.key === 'documents')?.key ?? 'method'
+  }
+})
+watch(() => props.modelValue, (value, previousValue) => {
+  if (!value || previousValue) return
+  // Wait for the model hydration watcher to populate document and check
+  // selections before choosing the most useful first step.
+  void nextTick(() => {
+    if (props.saveOnlyWhenDirty) {
+      if ((form.type !== 'EXPENSE' && !form.party_id) || (form.type === 'EXPENSE' && !form.description.trim())) {
+        paymentWizardStep.value = 'movement'
+      } else if (Number(displayedPaymentAmount.value) > 0 && hasInstrumentSelection.value) {
+        paymentWizardStep.value = 'review'
+      } else {
+        paymentWizardStep.value = 'method'
+      }
+      return
+    }
+
+    if (value.withholding_remittance_id || value.check_ids?.length || value.documents?.some(document => document.document_id) || value.obligations?.some(obligation => obligation.obligation_id)) {
+      paymentWizardStep.value = 'method'
+    } else if (form.party_id && form.payment_mode === 'NORMAL' && form.type !== 'EXPENSE') {
+      paymentWizardStep.value = 'documents'
+    } else if (form.party_id) {
+      paymentWizardStep.value = 'method'
+    } else {
+      paymentWizardStep.value = 'movement'
+    }
+  })
+}, { immediate: true })
 const canCreateLoanMovement = computed(() => creditorModule.value?.state === 'ENABLED'
   && platformModules.moduleState('TREASURY') === 'ENABLED'
   && (isOwner.value || (hasPermission('creditors.pay') && hasPermission('payments.create'))))
@@ -570,6 +711,9 @@ const focusMissingUsdRateAfterSelection = ref(false)
 const selectedChecks = ref<Map<string, AvailableCheck>>(new Map())
 const checkSearch = ref('')
 const checkStatusTab = ref<'UNACCREDITED' | 'ACCREDITED'>('UNACCREDITED')
+const setCheckStatusTab = (value: 'UNACCREDITED' | 'ACCREDITED') => {
+  checkStatusTab.value = value
+}
 
 type PaymentDraftSnapshot = {
   details: string
@@ -755,6 +899,7 @@ const handleInvoiceCreated = async () => {
 
 // Create vale modal
 const valeModalOpen = ref(false)
+const finalizedFinancialModalOpen = ref(false)
 
 const openValeModal = () => {
   valeModalOpen.value = true
@@ -769,7 +914,7 @@ const handleValeCreated = async () => {
 
 onMounted(async () => {
   // Capture the shortcut so controls that stop keydown propagation cannot swallow Escape.
-  if (props.actionBarTarget) window.addEventListener('keydown', handlePaymentFormShortcut, true)
+  window.addEventListener('keydown', handlePaymentFormShortcut, true)
   initCurrencies()
   accountsStore.fetchAll()
   void reloadBankConcepts()
@@ -1039,19 +1184,56 @@ const paymentModeOptions = [
   { label: 'A cuenta (anticipo)', value: 'ADVANCE' }
 ]
 
+const movementChangeOpen = ref(false)
+const pendingMovementChange = ref<{ type?: PaymentFormData['type']; mode?: PaymentFormData['payment_mode'] } | null>(null)
+const movementChangeHasDetails = () => Boolean(form.party_id || form.reference || form.description || selectedDocs.value.size > 0 || selectedChecks.value.size > 0 || Number(form.amount) > 0 || withholdings.value.length > 0 || bankCharges.value.length > 0)
+const applyMovementChange = () => {
+  const change = pendingMovementChange.value
+  if (!change) return
+  selectedDocs.value = new Map()
+  selectedChecks.value = new Map()
+  form.check_ids = []
+  form.checks = []
+  form.documents = []
+  form.obligations = []
+  form.tenders = []
+  form.amount = 0
+  if (form.payment_method === 'MIXED') form.payment_method = 'CASH'
+  withholdings.value = []
+  bankCharges.value = []
+  if (change.type) {
+    form.type = change.type
+    form.payment_mode = change.type === 'EXPENSE' ? 'NORMAL' : form.payment_mode
+    form.party_id = ''
+    form.party_type = undefined
+    form.cash_box_id = ''
+    form.bank_account_id = ''
+    form.credit_card_id = ''
+    form.description = ''
+    form.reference = ''
+    form.payment_method = 'CASH'
+    if (change.type !== 'COLLECTION' && form.payment_method === 'PAYROLL_DEDUCTION') form.payment_method = 'CASH'
+  } else if (change.mode) {
+    form.payment_mode = change.mode
+  }
+  pendingMovementChange.value = null
+  movementChangeOpen.value = false
+}
+const requestMovementChange = (change: { type?: PaymentFormData['type']; mode?: PaymentFormData['payment_mode'] }) => {
+  if ((change.type && change.type === form.type) || (change.mode && change.mode === form.payment_mode)) return
+  pendingMovementChange.value = change
+  if (movementChangeHasDetails()) movementChangeOpen.value = true
+  else applyMovementChange()
+}
+
 const selectedType = computed({
   get: () => typeOptions.find(o => o.value === form.type) ?? typeOptions[0],
-  set: (val: any) => {
-    form.type = val?.value ?? 'PAYMENT'
-    if (form.type !== 'COLLECTION' && form.payment_method === 'PAYROLL_DEDUCTION') form.payment_method = 'CASH'
-    selectedDocs.value.clear()
-    form.amount = 0
-  }
+  set: (val: any) => requestMovementChange({ type: val?.value ?? 'PAYMENT' })
 })
 
 const selectedPaymentMode = computed({
   get: () => paymentModeOptions.find(o => o.value === form.payment_mode) ?? paymentModeOptions[0],
-  set: (val: any) => { form.payment_mode = val?.value ?? 'NORMAL' }
+  set: (val: any) => requestMovementChange({ mode: val?.value ?? 'NORMAL' })
 })
 
 const selectedPaymentMethod = computed({
@@ -1691,6 +1873,12 @@ const getDocumentAmountFactor = (document: PendingDocument, currencyCode: string
   return null
 }
 
+const remainingDocumentAmount = (selection: { doc: PendingDocument; amount: number }) => {
+  const factor = getDocumentAmountFactor(selection.doc, form.currency_code)
+  if (!factor || factor <= 0) return Number(selection.doc.pending_amount)
+  return Math.max(0, Number((Number(selection.doc.pending_amount) - selection.amount / factor).toFixed(2)))
+}
+
 const manualWithholdingBase = computed(() => {
   const selectedInvoices = Array.from(selectedDocs.value.values())
     .filter(entry => entry.doc.source_type !== 'TREASURY_OBLIGATION')
@@ -2113,6 +2301,20 @@ const updateDocAmount = (docId: string, amount: number) => {
   }
 }
 
+const applyAvailableCheckAmount = () => {
+  if (!selectedDocs.value.size || totalChecksAmount.value <= 0 || isMixedPayment.value) return
+  let remaining = Math.round((totalChecksAmount.value + totalWithheld.value) * 100) / 100
+  const next = new Map<string, { doc: PendingDocument; amount: number }>()
+  for (const [docId, entry] of selectedDocs.value) {
+    const amount = Math.min(Math.max(0, Number(entry.amount) || 0), remaining)
+    if (amount > 0.005) next.set(docId, { ...entry, amount: Math.round(amount * 100) / 100 })
+    remaining = Math.max(0, Math.round((remaining - amount) * 100) / 100)
+  }
+  selectedDocs.value = next
+  syncDocumentAllocationsToForm()
+  toast.add({ title: 'Importe ajustado al cheque', description: 'La aplicación se limitó al importe disponible y el saldo restante sigue pendiente.', color: 'success' })
+}
+
 const handleCheckCreated = async (checkData: CheckFormData) => {
   if (checkSaving.value) return
   checkSaving.value = true
@@ -2155,6 +2357,20 @@ function handlePaymentFormShortcut(event: KeyboardEvent) {
   const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
   if (target?.closest('[role="dialog"], [role="alertdialog"]') || activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return
 
+  const isWizardNavigationShortcut = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  if (isWizardNavigationShortcut && event.key === 'ArrowLeft' && paymentWizardCurrentIndex.value > 0) {
+    event.preventDefault()
+    event.stopPropagation()
+    goBackPaymentWizard()
+    return
+  }
+  if (isWizardNavigationShortcut && event.key === 'ArrowRight' && paymentWizardHasNext.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    continuePaymentWizard()
+    return
+  }
+
   const isSaveShortcut = (event.ctrlKey || event.metaKey)
     && event.key.toLowerCase() === 's'
     && !event.altKey
@@ -2179,7 +2395,7 @@ function handlePaymentFormShortcut(event: KeyboardEvent) {
   emit('cancel')
 }
 
-const handleSubmit = async (): Promise<boolean> => {
+const handleSubmit = async (intent: 'draft' | 'confirm' = 'draft'): Promise<boolean> => {
   if (viewingCreditors.value) return false
   instrumentValidationAttempted.value = true
   if (invalidDraftExchangeRate.value) {
@@ -2304,8 +2520,9 @@ const handleSubmit = async (): Promise<boolean> => {
     obligations: obligationsData
   }
 
-  if (props.saveDraft) return await props.saveDraft(payload as PaymentFormData)
-  emit('submit', payload as any)
+  if (props.saveDraft) return await props.saveDraft(payload as unknown as PaymentFormData)
+  if (intent === 'confirm') emit('confirm', payload as unknown as PaymentFormData)
+  else emit('submit', payload as unknown as PaymentFormData)
   return true
 }
 
@@ -2366,7 +2583,12 @@ const submitFinalizedDetails = async () => {
   })
 }
 
-defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
+defineExpose({
+  completeDraft: completePaymentDraft,
+  saveDraft: () => handleSubmit('draft'),
+  confirmDraft: () => handleSubmit('confirm'),
+  openFinalizedFinancialEditor: () => { finalizedFinancialModalOpen.value = true }
+})
 </script>
 
 <template>
@@ -2520,7 +2742,9 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
     </UCard>
 
-    <UCard v-if="allowFinalizedFinancialEdit || showFinalizedExchangeRate || withholdings.length || form.account_id || form.type === 'EXPENSE'">
+    <UModal v-model:open="finalizedFinancialModalOpen" :title="canEditFinalizedRate && !allowFinalizedFinancialEdit ? 'Editar cotización' : 'Editar datos financieros'" :ui="{ content: 'max-w-3xl' }">
+      <template #body>
+    <UCard v-if="allowFinalizedFinancialEdit || showFinalizedExchangeRate || withholdings.length || form.account_id || form.type === 'EXPENSE'" class="overflow-hidden rounded-2xl">
       <template #header>
         <div class="flex items-center justify-between gap-3">
           <div>
@@ -2530,8 +2754,8 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           <UBadge v-if="!allowFinalizedFinancialEdit && !canEditFinalizedRate" label="Solo lectura" variant="subtle" />
         </div>
       </template>
-      <div class="space-y-4">
-        <div v-if="showFinalizedExchangeRate" ref="exchangeRateSectionRef" class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+      <div class="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-12">
+        <div v-if="showFinalizedExchangeRate" ref="exchangeRateSectionRef" class="grid items-end gap-3 rounded-xl border border-default bg-elevated/30 p-4 sm:grid-cols-[minmax(0,1fr)_auto] lg:col-span-7">
           <UFormField :label="exchangeRateLabel" name="exchange_rate" :description="exchangeRateHint" :error="usdRateIsMissing ? 'Ingresá una cotización mayor a cero para completar la conversión.' : undefined" required>
             <UInput
               v-if="allowFinalizedFinancialEdit || canEditFinalizedRate"
@@ -2546,28 +2770,12 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
               {{ form.exchange_rate ? `${formatCurrency(Number(form.exchange_rate), 'ARS')} por USD` : 'Sin cotización' }}
             </p>
           </UFormField>
-          <dl
-            v-if="(requiresUsdConversion || canQuoteArsAdvance) && conversionPreview"
-            class="flex flex-wrap gap-x-5 gap-y-3 rounded-lg border border-default bg-elevated/40 px-4 py-2.5"
-            aria-live="polite"
-          >
-            <div v-if="conversionPreview.available == null || finalizedGrossApplied > 0">
-              <dt class="text-xs font-medium text-muted">
-                {{ conversionPreview.available == null ? 'Importe bruto equivalente en USD' : 'Importe aplicado equivalente en USD' }}
-              </dt>
-              <dd class="text-lg font-semibold tabular-nums">
-                {{ formatCurrency(conversionPreview.amount, 'USD') }}
-              </dd>
-            </div>
-            <div v-if="conversionPreview.available != null">
-              <dt class="text-xs font-medium text-muted">Saldo disponible en USD</dt>
-              <dd class="text-lg font-semibold tabular-nums">
-                {{ formatCurrency(conversionPreview.available, 'USD') }}
-              </dd>
-            </div>
-          </dl>
         </div>
-        <UFormField v-if="form.type === 'EXPENSE' && !form.party_id && allowFinalizedFinancialEdit" label="Proveedor o entidad" name="party_id" hint="Necesario para registrar retenciones y reflejarlas en su cuenta corriente.">
+        <div v-if="conversionPreview && (requiresUsdConversion || canQuoteArsAdvance)" class="flex items-center justify-between gap-3 rounded-xl border border-default bg-elevated/30 p-4 lg:col-span-5">
+          <div><p class="text-xs font-medium text-muted">Conversión estimada</p><p class="mt-1 text-sm">Según la cotización indicada</p></div>
+          <div class="text-right"><p class="text-xs text-muted">{{ conversionPreview.available == null ? 'Equivalente bruto' : 'Disponible' }}</p><p class="text-lg font-semibold tabular-nums">{{ formatCurrency(conversionPreview.available == null ? conversionPreview.amount : conversionPreview.available, 'USD') }}</p></div>
+        </div>
+        <UFormField v-if="form.type === 'EXPENSE' && !form.party_id && allowFinalizedFinancialEdit" class="rounded-xl border border-default bg-elevated/30 p-4 lg:col-span-6" label="Proveedor o entidad" name="party_id" hint="Necesario para registrar retenciones y reflejarlas en su cuenta corriente.">
           <USelectMenu
             v-model="finalizedParty"
             :items="finalizedPartyOptions"
@@ -2576,11 +2784,11 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             class="w-full"
           />
         </UFormField>
-        <UAlert v-else-if="form.type === 'EXPENSE' && !form.party_id && !allowFinalizedFinancialEdit" color="info" variant="subtle" title="Gasto sin proveedor o entidad" description="Para registrar retenciones debe asociarse a una parte interesada. La cuenta contable se puede editar con el permiso correspondiente." />
-        <UFormField v-else-if="form.type === 'EXPENSE' && form.party_id" label="Proveedor o entidad">
+        <UAlert v-else-if="form.type === 'EXPENSE' && !form.party_id && !allowFinalizedFinancialEdit" class="lg:col-span-6" color="info" variant="subtle" title="Gasto sin proveedor o entidad" description="Para registrar retenciones debe asociarse a una parte interesada. La cuenta contable se puede editar con el permiso correspondiente." />
+        <UFormField v-else-if="form.type === 'EXPENSE' && form.party_id" class="rounded-xl border border-default bg-elevated/30 p-4 lg:col-span-6" label="Proveedor o entidad">
           <p class="text-sm">{{ allParties.find(party => party.id === form.party_id)?.name ?? props.modelValue?.party?.name ?? 'Tercero asociado' }}</p>
         </UFormField>
-        <UFormField label="Cuenta contable" name="account_id">
+        <UFormField class="rounded-xl border border-default bg-elevated/30 p-4 lg:col-span-6" label="Cuenta contable" name="account_id">
           <USelectMenu
             v-if="allowFinalizedFinancialEdit"
             v-model="selectedAccount"
@@ -2592,7 +2800,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           />
           <p v-else class="text-sm">{{ currentPaymentAccountLabel || 'Sin asignar' }}</p>
         </UFormField>
-        <div v-if="form.party_id" class="space-y-3">
+        <div v-if="form.party_id" class="space-y-3 rounded-xl border border-default bg-elevated/30 p-4 lg:col-span-12">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p class="text-sm font-medium">Retenciones aplicadas</p>
@@ -2628,26 +2836,28 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             </div>
           </div>
           <p v-else class="text-sm text-muted">Sin retenciones.</p>
-          <div class="flex flex-wrap justify-between gap-2 border-t border-default pt-3 text-sm">
+          <div class="flex flex-wrap justify-between gap-2 rounded-lg border border-default bg-default/40 px-3 py-3 text-sm">
             <span>Retenciones: <strong>{{ formatCurrency(totalWithheld, form.currency_code) }}</strong></span>
             <span>{{ form.payment_method === 'BANK_TRANSFER' ? 'Neto bancario' : 'Neto de caja' }}: <strong>{{ formatCurrency(Math.max(0, finalizedGrossApplied - totalWithheld), form.currency_code) }}</strong></span>
           </div>
         </div>
-        <UAlert v-else-if="form.type === 'EXPENSE'" color="warning" variant="subtle" title="Falta asociar un proveedor o entidad" description="Las retenciones deben quedar vinculadas a una parte interesada. Seleccionala arriba para habilitar su carga; la cuenta contable puede editarse sin ese dato." />
-        <UAlert v-if="canEditFinalizedRetentions" color="info" variant="subtle" title="Se actualizará el pago" description="El importe neto y el saldo de caja o banco se recalcularán sobre el movimiento original; el importe aplicado al comprobante se conserva." />
-        <UAlert v-else-if="allowFinalizedFinancialEdit && initialWithholdings?.some((item: any) => item.is_locked)" color="warning" variant="subtle" title="Retenciones protegidas" description="Hay retenciones con certificado o remesa asociada. Podés cambiar la cuenta contable, pero primero debés resolver esa trazabilidad para editar las retenciones." />
-        <div v-if="allowFinalizedFinancialEdit || canEditFinalizedRate" class="flex justify-end">
+        <UAlert v-else-if="form.type === 'EXPENSE'" class="lg:col-span-12" color="warning" variant="subtle" title="Falta asociar un proveedor o entidad" description="Las retenciones deben quedar vinculadas a una parte interesada. Seleccionala arriba para habilitar su carga; la cuenta contable puede editarse sin ese dato." />
+        <UAlert v-if="canEditFinalizedRetentions" class="lg:col-span-12" color="info" variant="subtle" title="Se actualizará el pago" description="El importe neto y el saldo de caja o banco se recalcularán sobre el movimiento original; el importe aplicado al comprobante se conserva." />
+        <UAlert v-else-if="allowFinalizedFinancialEdit && initialWithholdings?.some((item: any) => item.is_locked)" class="lg:col-span-12" color="warning" variant="subtle" title="Retenciones protegidas" description="Hay retenciones con certificado o remesa asociada. Podés cambiar la cuenta contable, pero primero debés resolver esa trazabilidad para editar las retenciones." />
+        <div v-if="allowFinalizedFinancialEdit || canEditFinalizedRate" class="flex justify-end lg:col-span-12">
           <UButton :label="canEditFinalizedRate && !allowFinalizedFinancialEdit ? 'Guardar cotización' : 'Guardar cambios financieros'" icon="i-lucide-save" :loading="savingFinancialDetails" :disabled="savingFinancialDetails" @click="submitFinalizedDetails" />
         </div>
       </div>
     </UCard>
+      </template>
+    </UModal>
   </div>
 
   <!-- ═══════════════════════════════════════════════════════ -->
   <!-- MODO EDITABLE (borrador)                              -->
   <!-- ═══════════════════════════════════════════════════════ -->
-  <form v-else class="space-y-5" @submit.prevent="handleSubmit">
-    <Teleport :to="props.actionBarTarget || 'body'" :disabled="!props.actionBarTarget">
+  <form v-else class="space-y-5" @submit.prevent="handlePaymentWizardSubmit">
+    <Teleport v-if="props.actionBarTarget" :to="props.actionBarTarget">
       <section
         class="flex flex-col"
         :class="props.actionBarTarget
@@ -2691,8 +2901,8 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             @click="emit('cancel')"
           />
           <ShortcutButton
-            v-if="!viewingCreditors && (!props.saveOnlyWhenDirty || hasDraftChanges)"
-            :label="props.loading ? 'Guardando…' : (props.submitLabel ?? 'Guardar')"
+            v-if="!viewingCreditors && (!paymentWizardIsLast || (props.saveOnlyWhenDirty && hasDraftChanges))"
+            :label="props.loading ? 'Guardando…' : (props.submitLabel ?? (props.saveOnlyWhenDirty ? 'Guardar cambios' : 'Guardar borrador'))"
             :shortcut-keys="props.actionBarTarget ? ['Ctrl', 'S'] : []"
             type="button"
             :loading="props.loading"
@@ -2704,6 +2914,21 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         </div>
       </section>
     </Teleport>
+
+    <div class="sticky top-16 z-30 flex items-center justify-between gap-3 rounded-xl border border-default bg-default/95 px-3 py-2 shadow-md backdrop-blur sm:px-4">
+      <div class="flex min-w-0 items-center gap-1.5">
+        <ShortcutButton v-if="paymentWizardCurrentIndex > 0" label="Atrás" icon="i-lucide-arrow-left" :shortcut-keys="['Alt', '←']" variant="ghost" :disabled="props.loading" @click="goBackPaymentWizard" />
+        <ShortcutButton v-else label="Salir" icon="i-lucide-x" :shortcut-keys="['Esc']" variant="ghost" :disabled="props.loading" @click="emit('cancel')" />
+      </div>
+      <div class="min-w-0 flex-1 text-center">
+        <p aria-current="step" aria-live="polite" class="truncate text-xs font-medium text-muted sm:text-sm">Paso {{ paymentWizardCurrentIndex + 1 }} de {{ paymentWizardSteps.length }} · {{ paymentWizardCurrent?.label }}</p>
+      </div>
+      <div class="flex shrink-0 items-center gap-2">
+        <ShortcutButton v-if="paymentWizardHasNext" :label="paymentWizardNextLabel" icon="i-lucide-arrow-right" :shortcut-keys="['Alt', '→']" color="primary" :disabled="props.loading" @click="continuePaymentWizard" />
+        <ShortcutButton v-if="paymentWizardIsLast && props.saveOnlyWhenDirty && hasDraftChanges" label="Guardar cambios" icon="i-lucide-save" :shortcut-keys="['Ctrl', 'S']" :loading="props.loading" :disabled="props.loading" @click="handleSubmit" />
+        <slot v-if="paymentWizardIsLast" name="wizard-review-actions" />
+      </div>
+    </div>
 
     <UAlert
       v-if="paymentDraft"
@@ -2724,29 +2949,31 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       <UIcon :name="paymentDraftStatus === 'saving' ? 'i-lucide-loader-circle' : 'i-lucide-check-circle-2'" :class="{ 'animate-spin': paymentDraftStatus === 'saving' }" />
       <span>{{ paymentDraftStatus === 'saving' ? 'Guardando borrador…' : `Borrador guardado en este dispositivo${paymentDraftSavedLabel ? ` · ${paymentDraftSavedLabel}` : ''}` }}</span>
     </div>
-    <section class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
+    <div class="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_20.875rem] xl:items-start">
+      <div class="min-w-0 flex flex-col gap-4">
+        <details class="rounded-xl border border-default bg-elevated/20 p-3 xl:hidden">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3"><span class="text-sm font-medium">Resumen · {{ paymentWizardAmount }} {{ form.currency_code }}</span><UIcon name="i-lucide-chevron-down" class="size-4 text-muted" /></summary>
+          <div class="mt-3 space-y-2 border-t border-default pt-3 text-sm"><div v-for="row in paymentWizardSummaryRows" :key="row.label" class="flex justify-between gap-3"><span class="text-muted">{{ row.label }}</span><span class="max-w-48 truncate text-right font-medium">{{ row.value }}</span></div><div class="grid grid-cols-1 gap-2 pt-2"><UFormField label="Fecha"><DataPicker v-model="form.date" /></UFormField><UFormField label="Moneda"><USelectMenu v-model="selectedCurrency" :items="currencyOptions" :search-input="{ placeholder: 'Buscar moneda...', icon: 'i-lucide-search' }" class="w-full min-w-0" /></UFormField></div></div>
+        </details>
+    <section v-show="paymentWizardStep === 'movement'" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
       <div class="flex items-start gap-3">
-        <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">1</span>
         <div>
-          <h3 class="font-semibold">Definí el movimiento</h3>
-          <p class="text-sm text-muted">Indicá si es un pago, cobro o gasto, su fecha y moneda.</p>
+          <h2 class="text-lg font-semibold">¿Qué vas a registrar?</h2>
+          <p class="text-sm text-muted">Elegí el movimiento para ver los datos que necesitás completar.</p>
         </div>
       </div>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <UFormField label="Tipo" name="type" required>
-          <USelectMenu v-model="selectedType" :items="typeOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Modo" name="payment_mode">
-          <USelectMenu v-model="selectedPaymentMode" :items="paymentModeOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Fecha" name="date" required>
-          <DataPicker v-model="form.date" />
-        </UFormField>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <button v-for="option in typeOptions" :key="option.value" type="button" class="flex min-h-24 items-start gap-3 rounded-xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :class="form.type === option.value ? option.value === 'COLLECTION' ? 'border-success bg-success/10' : option.value === 'EXPENSE' ? 'border-warning bg-warning/10' : 'border-info bg-info/10' : 'border-default bg-default/40 hover:bg-elevated'" :aria-pressed="form.type === option.value" :disabled="props.loading || props.saveOnlyWhenDirty" @click="selectedType = option">
+          <UIcon :name="option.value === 'COLLECTION' ? 'i-lucide-banknote-arrow-down' : option.value === 'EXPENSE' ? 'i-lucide-receipt-text' : 'i-lucide-banknote-arrow-up'" class="mt-0.5 size-5 shrink-0" :class="option.value === 'COLLECTION' ? 'text-success' : option.value === 'EXPENSE' ? 'text-warning' : 'text-info'" />
+          <span class="min-w-0"><span class="block font-semibold">{{ option.value === 'PAYMENT' ? 'Pago' : option.value === 'COLLECTION' ? 'Cobro' : 'Gasto' }}</span><span class="mt-1 block text-xs text-muted">{{ option.value === 'PAYMENT' ? 'Pagar a terceros' : option.value === 'COLLECTION' ? 'Recibir dinero' : 'Registrar un gasto' }}</span></span>
+          <UIcon v-if="form.type === option.value" name="i-lucide-circle-check" class="ml-auto size-5 shrink-0" />
+        </button>
       </div>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <UFormField label="Moneda" name="currency_code">
-          <USelectMenu v-model="selectedCurrency" :items="currencyOptions" placeholder="Seleccionar moneda" class="w-full" />
-        </UFormField>
+      <div v-if="String(form.type) !== 'EXPENSE'" class="space-y-2">
+        <p class="text-sm font-medium">{{ isCollection ? '¿Qué vas a cobrar?' : '¿Qué vas a pagar?' }}</p>
+        <div class="grid grid-cols-2 gap-2 rounded-lg border border-default bg-default/40 p-1"><button v-for="mode in paymentModeOptions" :key="mode.value" type="button" class="min-h-10 rounded-md px-3 text-sm font-medium transition-colors" :class="form.payment_mode === mode.value ? 'bg-elevated text-highlighted shadow-sm' : 'text-muted hover:text-highlighted'" :aria-pressed="form.payment_mode === mode.value" :disabled="props.loading || props.saveOnlyWhenDirty" @click="selectedPaymentMode = mode">{{ mode.value === 'ADVANCE' ? 'A cuenta' : 'Documentos' }}</button></div>
+      </div>
+      <div class="grid grid-cols-1 gap-4">
         <UFormField label="Cuenta contable (opcional)" name="account_id">
           <USelectMenu
             v-model="selectedAccount"
@@ -2757,6 +2984,13 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             class="w-full"
           />
         </UFormField>
+      </div>
+
+      <div v-if="form.payment_mode === 'ADVANCE' || form.type === 'EXPENSE'" class="grid grid-cols-1 gap-4 rounded-lg border border-default bg-default/40 p-3 sm:grid-cols-2">
+        <UFormField :label="form.type === 'EXPENSE' ? 'Proveedor o entidad (opcional)' : isPayment ? 'Proveedor o entidad' : 'Cliente'" name="party_id" :required="form.payment_mode === 'ADVANCE'"><USelectMenu v-model="selectedParty" :items="filteredParties" :placeholder="isPayment ? 'Buscar proveedor, impuesto o servicio...' : 'Buscar cliente...'" searchable ignore-filter :loading="partySearching" class="w-full" v-model:search-term="partySearch" /></UFormField>
+        <UFormField label="Importe" name="amount" required><UInput v-model.number="form.amount" type="number" min="0" step="0.01" size="lg" class="w-full" :disabled="!!form.withholding_remittance_id" placeholder="0,00" /></UFormField>
+        <UFormField v-if="form.type === 'EXPENSE'" label="Descripción del gasto" name="description" required class="sm:col-span-2"><UTextarea v-model="form.description" placeholder="Describí el motivo y detalle del gasto" :rows="3" autoresize class="w-full" /></UFormField>
+        <p v-if="form.payment_mode === 'ADVANCE'" class="text-xs text-muted sm:col-span-2">Podés asociar las facturas más adelante. La fecha original del pago se conserva.</p>
       </div>
 
       <!-- Cotización del movimiento o del pago en ARS aplicado a comprobantes USD -->
@@ -2792,16 +3026,15 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
     </section>
 
-    <section class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
+    <section v-show="paymentWizardStep === 'documents' || paymentWizardStep === 'creditors'" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
       <div class="flex items-start gap-3">
-        <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">2</span>
         <div>
-          <h3 class="font-semibold">{{ isCreditorLoanMovement ? (props.creditorLoanPayment?.purpose === 'DISBURSEMENT' ? 'Ingreso del préstamo' : 'Devolución del préstamo') : '¿Qué vas a pagar o cobrar?' }}</h3>
+          <h2 class="text-lg font-semibold">{{ isCreditorLoanMovement ? (props.creditorLoanPayment?.purpose === 'DISBURSEMENT' ? 'Ingreso del préstamo' : 'Devolución del préstamo') : viewingCreditors ? 'Acreedores y préstamos' : paymentWizardTitle }}</h2>
           <p v-if="!showPendingTabs" class="text-sm text-muted">{{ isCreditorLoanMovement ? 'El movimiento se aplica al préstamo desde Acreedores; no requiere asociar facturas ni comprobantes comerciales.' : 'Elegí el tercero y los comprobantes, o ingresá el importe del movimiento.' }}</p>
         </div>
       </div>
 
-      <div v-if="form.payment_mode === 'ADVANCE' || form.type === 'EXPENSE'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div v-if="!viewingCreditors && form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <UFormField :label="isPayment ? 'Proveedor o entidad' : 'Cliente'" name="party_id" required>
           <USelectMenu
             v-model="selectedParty"
@@ -2875,7 +3108,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         :exchange-rate="form.exchange_rate"
       />
 
-      <div v-if="!viewingCreditors" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div v-if="!viewingCreditors && form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'" class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <UFormField v-if="selectedDocs.size === 0 && selectedChecks.size === 0" label="Monto" name="amount" required>
           <UInput
             v-model.number="form.amount"
@@ -2892,10 +3125,10 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
           <UInput v-model="form.reference" placeholder="Número de operación, recibo o referencia interna" size="lg" class="w-full" />
         </UFormField>
       </div>
-      <UFormField v-if="!viewingCreditors" label="Descripción" name="description" :required="form.type === 'EXPENSE'">
+      <UFormField v-if="!viewingCreditors && form.payment_mode !== 'ADVANCE' && form.type !== 'EXPENSE'" label="Descripción" name="description">
         <UTextarea
           v-model="form.description"
-          :placeholder="form.type === 'EXPENSE' ? 'Describí el motivo y detalle del gasto' : 'Agregá una observación opcional'"
+          placeholder="Agregá una observación opcional"
           :rows="3"
           autoresize
           size="lg"
@@ -2904,11 +3137,10 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </UFormField>
     </section>
 
-    <section v-if="!viewingCreditors" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
+    <section v-show="paymentWizardStep === 'method'" v-if="!viewingCreditors" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
       <div class="flex items-start gap-3">
-        <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">3</span>
         <div>
-          <h3 class="font-semibold">¿Cómo lo vas a pagar o cobrar?</h3>
+          <h2 class="text-lg font-semibold">{{ paymentWizardTitle }}</h2>
           <p class="text-sm text-muted">Seleccioná el medio y la caja, cuenta, cheque o tarjeta que vas a utilizar.</p>
         </div>
       </div>
@@ -3145,7 +3377,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             :variant="checkStatusTab === 'UNACCREDITED' ? 'soft' : 'outline'"
             size="sm"
             :aria-pressed="checkStatusTab === 'UNACCREDITED'"
-            @click="checkStatusTab = 'UNACCREDITED'"
+            @click="setCheckStatusTab('UNACCREDITED')"
           />
           <UButton
             :label="`Acreditados (${accreditedChecks.length})`"
@@ -3153,7 +3385,7 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
             :variant="checkStatusTab === 'ACCREDITED' ? 'soft' : 'outline'"
             size="sm"
             :aria-pressed="checkStatusTab === 'ACCREDITED'"
-            @click="checkStatusTab = 'ACCREDITED'"
+            @click="setCheckStatusTab('ACCREDITED')"
           />
         </div>
         <p v-if="selectedChecksInOtherTab > 0" class="text-xs text-muted">
@@ -3399,8 +3631,6 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
       </div>
     </div>
 
-    </section>
-
     <!-- RETENCIONES (motor fiscal) -->
     <div v-if="!viewingCreditors && form.party_id" class="border border-default rounded-lg p-4 space-y-3">
       <div class="flex items-center justify-between">
@@ -3505,6 +3735,52 @@ defineExpose({ completeDraft: completePaymentDraft, saveDraft: handleSubmit })
         </div>
       </div>
     </div>
+    </section>
+
+    <section v-show="paymentWizardStep === 'review'" class="rounded-xl border border-default bg-elevated/20 p-4 space-y-4 sm:p-5">
+      <div class="flex items-start justify-between gap-3">
+        <div><h2 class="text-lg font-semibold">{{ paymentWizardTitle }}</h2><p class="text-sm text-muted">Verificá los datos. Podés volver a cualquier paso para corregirlos.</p></div>
+        <UBadge :label="props.saveOnlyWhenDirty ? (hasDraftChanges ? 'Cambios sin guardar' : 'Borrador') : 'Listo para guardar'" :color="props.saveOnlyWhenDirty && hasDraftChanges ? 'warning' : 'neutral'" variant="subtle" />
+      </div>
+      <div class="divide-y divide-default overflow-hidden rounded-lg border border-default">
+        <div class="flex items-center justify-between gap-3 p-3"><div class="min-w-0"><p class="font-medium">{{ paymentWizardSummaryRows[0]?.value }}</p><p class="text-xs text-muted">{{ form.date }} · {{ form.currency_code }}<span v-if="form.exchange_rate"> · Cotización {{ form.exchange_rate }}</span></p></div><UButton label="Editar" icon="i-lucide-pencil" size="xs" variant="ghost" :disabled="props.loading" @click="goToPaymentWizardStep('movement')" /></div>
+        <div class="flex items-center justify-between gap-3 p-3"><div class="min-w-0"><p class="text-xs text-muted">{{ isCollection ? 'Cliente' : 'Proveedor o entidad' }}</p><p class="truncate font-medium">{{ paymentWizardSummaryRows[1]?.value }}</p></div><UButton label="Editar" icon="i-lucide-pencil" size="xs" variant="ghost" :disabled="props.loading" @click="goToPaymentWizardStep(form.payment_mode === 'ADVANCE' || form.type === 'EXPENSE' ? 'movement' : 'documents')" /></div>
+        <div v-if="selectedDocs.size" class="divide-y divide-default">
+          <div v-for="[documentId, selection] in selectedDocs" :key="documentId" class="flex items-center justify-between gap-3 p-3"><div class="min-w-0"><p class="truncate font-medium">{{ selection.doc.document_type_description || 'Comprobante' }} · N.º {{ selection.doc.number }}</p><p class="text-xs text-muted">Queda {{ formatCurrency(remainingDocumentAmount(selection), selection.doc.currency_code) }}</p></div><p class="shrink-0 font-semibold">{{ formatCurrency(selection.amount, form.currency_code) }}</p></div>
+        </div>
+        <div v-else-if="form.payment_mode === 'ADVANCE' || form.type === 'EXPENSE'" class="flex items-center justify-between gap-3 p-3"><div><p class="font-medium">{{ form.payment_mode === 'ADVANCE' ? 'Movimiento a cuenta' : 'Gasto' }}</p><p v-if="form.description" class="text-xs text-muted">{{ form.description }}</p></div><p class="font-semibold">{{ formatCurrency(displayedPaymentAmount, form.currency_code) }}</p></div>
+        <div class="flex items-center justify-between gap-3 p-3"><div class="min-w-0"><p class="font-medium">{{ isMixedPayment ? 'Medios combinados' : paymentMethods.find(method => method.value === form.payment_method)?.label }}</p><p class="text-xs text-muted">{{ paymentWizardInstrumentDetail }}</p></div><p class="shrink-0 font-semibold">{{ paymentWizardAmount }}</p><UButton label="Editar" icon="i-lucide-pencil" size="xs" variant="ghost" :disabled="props.loading" @click="goToPaymentWizardStep('method')" /></div>
+      </div>
+      <UAlert v-if="selectedDocs.size && totalApplied > 0 && checkCoverageGap > 0" color="warning" variant="subtle" icon="i-lucide-circle-alert" title="El medio no cubre todo el importe aplicado" :description="`Falta cubrir ${formatCurrency(checkCoverageGap, form.currency_code)}. Aplicá solo lo disponible o combiná medios para cubrir el resto.`">
+        <template #actions><div class="flex flex-wrap gap-2"><UButton label="Aplicar solo lo disponible" size="sm" color="warning" variant="outline" :disabled="props.loading" @click="applyAvailableCheckAmount" /><UButton label="Combinar medios" size="sm" variant="ghost" :disabled="props.loading" @click="goToPaymentWizardStep('method')" /></div></template>
+      </UAlert>
+      <UAlert v-else-if="checkCreditBalance > 0" color="info" variant="subtle" icon="i-lucide-wallet" title="Queda un saldo a favor" :description="`El cheque supera el importe aplicado por ${formatCurrency(checkCreditBalance, form.currency_code)}.`" />
+      <UAlert v-if="isCheck && [...selectedChecks.values()].some(check => check.status === 'CLEARED')" color="info" variant="subtle" icon="i-lucide-landmark" title="Se conserva la acreditación bancaria" description="Asociar estos cheques al movimiento no vuelve a registrar su acreditación." />
+      <div class="grid gap-2 rounded-lg border border-default bg-default/40 p-3 text-sm sm:grid-cols-2"><p>Importe aplicado <strong class="block">{{ formatCurrency(displayedPaymentAmount, form.currency_code) }}</strong></p><p v-if="totalWithheld > 0">Retenciones <strong class="block">{{ formatCurrency(totalWithheld, form.currency_code) }}</strong></p><p v-if="totalWithheld > 0">Neto a entregar o recibir <strong class="block text-success">{{ formatCurrency(netAppliedAmount, form.currency_code) }}</strong></p><p v-if="form.description && String(form.type) !== 'EXPENSE'">Descripción <strong class="block">{{ form.description }}</strong></p></div>
+    </section>
+
+      </div>
+      <aside class="hidden min-w-0 xl:block" aria-label="Resumen del movimiento">
+        <UCard class="sticky top-28">
+          <template #header><div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Resumen</h2><UBadge :label="props.saveOnlyWhenDirty ? 'Borrador' : 'Nuevo'" color="neutral" variant="subtle" /></div></template>
+          <div class="space-y-4">
+            <div><p class="text-sm text-muted">Total {{ isCollection ? 'a cobrar' : 'a pagar' }}</p><p class="mt-1 text-2xl font-bold">{{ paymentWizardAmount }} <span class="text-sm font-normal text-muted">{{ form.currency_code }}</span></p></div>
+            <div class="space-y-2 border-t border-default pt-3 text-sm"><div v-for="row in paymentWizardSummaryRows" :key="row.label" class="flex justify-between gap-3"><span class="text-muted">{{ row.label }}</span><span class="max-w-40 truncate text-right font-medium">{{ row.value }}</span></div></div>
+            <div class="grid grid-cols-1 gap-2 border-t border-default pt-3 text-sm"><UFormField label="Fecha"><DataPicker v-model="form.date" /></UFormField><UFormField label="Moneda"><USelectMenu v-model="selectedCurrency" :items="currencyOptions" :search-input="{ placeholder: 'Buscar moneda...', icon: 'i-lucide-search' }" class="w-full min-w-0" /></UFormField></div>
+            <UAlert color="info" variant="subtle" icon="i-lucide-lock-keyhole" title="Saldos al confirmar" description="Los saldos se actualizan al confirmar el movimiento." />
+          </div>
+        </UCard>
+      </aside>
+    </div>
+
+    <UModal v-model:open="movementChangeOpen" :title="pendingMovementChange?.type ? 'Cambiar tipo de movimiento' : 'Cambiar modalidad'" @update:open="(open) => { if (!open) pendingMovementChange = null }">
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">Se van a quitar las selecciones y los importes del formulario para evitar que queden asociados al movimiento nuevo. Podés cancelar y conservar todo lo que cargaste.</p>
+          <div class="flex justify-end gap-2"><UButton label="Conservar datos" variant="ghost" @click="movementChangeOpen = false; pendingMovementChange = null" /><UButton label="Cambiar y limpiar" color="warning" icon="i-lucide-rotate-ccw" @click="applyMovementChange" /></div>
+        </div>
+      </template>
+    </UModal>
 
     <CheckModal
       v-model:open="checkModalOpen"

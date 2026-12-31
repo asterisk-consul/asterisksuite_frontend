@@ -15,12 +15,14 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   deleted: [photoId: string]
+  loaded: [photos: MediaPhoto[]]
 }>()
 
 const photos = ref<MediaPhoto[]>([])
 const photosService = usePhotosService()
 const toast = useToast()
 const loading = ref(false)
+const loadError = ref('')
 const deletingPhotoId = ref<string | null>(null)
 const selectedPhoto = ref<MediaPhoto | null>(null)
 const previewUrl = ref<string | null>(null)
@@ -93,22 +95,26 @@ async function openPreview(photo: MediaPhoto) {
 async function refreshPhotos() {
   const items = await photosService.findMediaByEntity(props.entityType, props.entityId)
   photos.value = items
+  emit('loaded', items)
   void loadThumbnails(items)
   return items
 }
 
 async function loadPhotos() {
   loading.value = true
+  loadError.value = ''
   try {
     await refreshPhotos()
-  } catch (e) {
+  } catch (e: any) {
     console.error(e)
+    loadError.value = e?.data?.message || e?.message || 'No se pudieron cargar los adjuntos.'
   } finally {
     loading.value = false
   }
 }
 
 onMounted(() => loadPhotos())
+watch(() => [props.entityType, props.entityId] as const, () => loadPhotos())
 onBeforeUnmount(() => {
   clearPreviewUrl()
   clearThumbnailUrls()
@@ -172,6 +178,11 @@ defineExpose({ loadPhotos })
       <ULoader size="sm" />
     </div>
 
+    <div v-else-if="loadError" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
+      <p class="text-muted">{{ loadError }}</p>
+      <UButton label="Volver a cargar" icon="i-lucide-refresh-cw" size="xs" variant="soft" @click="loadPhotos" />
+    </div>
+
     <!-- Empty -->
     <div v-else-if="photos.length === 0" class="rounded-lg border border-dashed border-default py-8 text-center text-muted text-sm">
       <UIcon name="i-lucide-paperclip" class="size-8 mx-auto mb-2" />
@@ -225,7 +236,7 @@ defineExpose({ loadPhotos })
             external
           />
           <UButton
-            v-if="!readonly"
+            v-if="!readonly || photo.can_delete"
             icon="i-lucide-trash-2"
             size="xs"
             color="error"
